@@ -1,6 +1,7 @@
 import { AUDIO_SPEAKER } from './audioUpload'
 import { t } from './i18n'
 import type { LiveWord } from './liveWords'
+export { joinSaid, unspaced } from './said'
 /** A transcript line as the view needs it */
 type Said = { track: 'me' | 'them'; startMs: number; endMs: number; speaker: string | null; speakerColor?: number }
 

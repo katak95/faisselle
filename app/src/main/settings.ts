@@ -12,6 +12,12 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   introSeen?: boolean
   /** The optional bigger notes model stays off until explicitly downloaded again. */
   notesUpgradeSkipped?: boolean
+  /** no screen sets this: "whisper" turns Parakeet off and transcribes as before it existed (also YOGURT_ASR=whisper) */
+  asr?: string
+  /** a meeting was in a language Parakeet doesn't cover: the bigger whisper for this computer is kept (and fetched where it is missing) */
+  asrWhisperWanted?: boolean
+  /** meetings the small whisper read while the bigger one was still downloading: read again from their recordings once it is in (asr/reread.ts) */
+  asrReread?: string[]
   /** Windows and Linux: the notes engine found the graphics card with Vulkan, not its default (CUDA) build (#32) */
   notesGpuBackend?: 'vulkan'
   /** Windows and Linux: the most layers this notes model may put on the graphics card, after it ran out of memory with more (#165); 0: the processor */
@@ -60,6 +66,11 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   spoken?: Spoken
   /** the default for newly written summaries; the meeting's language when left out */
   summaryLanguage?: string
+  /** a copy of each meeting goes to autoExportFolder as Markdown (autoExport.ts); off unless turned on */
+  autoExport?: boolean
+  autoExportFolder?: string
+  /** the folder whose "Also save your earlier meetings?" was answered: asked again only for a new folder */
+  autoExportAsked?: string
   /** new versions download by themselves; on unless turned off */
   autoUpdate?: boolean
   /** when the updater last fetched latest*.yml (ms): checks happen about once a day (updates.ts) */
