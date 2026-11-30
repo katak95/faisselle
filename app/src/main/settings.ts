@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
+import type { TranscriptionTiming, SummaryTiming } from '../shared/types'
 
 /** theme: light or dark regardless of the system; follows the system when left out. language: the interface's, the computer's when left out */
 export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what the person is called in their meetings; their Mac's full name when left out */ myName?: string
@@ -8,6 +9,12 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   welcomed?: boolean
   /** Windows and Linux: private calendar addresses (iCal), sealed with the system's keychain where it has one (calendarLink) */
   calendarLinks?: Array<{ id: string; name: string; host: string; url: string }>
+  granolaPromptHidden?: boolean
+  /** Ciphertext from Electron safeStorage. Never returned to the renderer. */
+  granolaKey?: string
+  granolaConnection?: string
+  /** An unfinished connected import. Zero means it can resume immediately. */
+  granolaResumeAt?: number
   /** the intro screens were read or skipped (kept apart, so a restart halfway through goes on with the permissions) */
   introSeen?: boolean
   /** The optional bigger notes model stays off until explicitly downloaded again. */
@@ -46,8 +53,12 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   aiAppChanges?: boolean
   /** a recording stops by itself when its call ends; on unless turned off (false: ask first) */
   stopWhenCallEnds?: boolean
+  detectMeetingsAutomatically?: boolean
   /** a quiet reminder to ask everyone before recording; on unless turned off */
   recordingReminder?: boolean
+  liveTranscript?: boolean
+  transcriptionTiming?: TranscriptionTiming
+  summaryTiming?: SummaryTiming
   /** Credit on copied summaries and saved Markdown; on unless turned off. */
   includeRecordingCredit?: boolean
   /** keep audio after its transcript and summary are saved; on unless turned off */
@@ -79,10 +90,15 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
 /** "English only" unless Multi-language was picked */
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
 
+export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
+  s.transcriptionTiming === 'manual' || s.transcriptionTiming === 'after-call' || s.transcriptionTiming === 'live' ? s.transcriptionTiming : s.liveTranscript === false ? 'after-call' : 'live'
+export const summaryTimingSetting = (s: Settings): SummaryTiming => s.summaryTiming === 'manual' ? 'manual' : 'after-call'
+
 export const summaryLanguageSetting = (s: Settings): string => isLocale(s.summaryLanguage) ? s.summaryLanguage : ''
 
 /** "Stop recording when the call ends": on by default */
 export const stopsWhenCallEnds = (s: Settings): boolean => s.stopWhenCallEnds !== false
+export const detectsMeetings = (s: Settings): boolean => s.detectMeetingsAutomatically !== false
 export const includesRecordingCredit = (s: Settings): boolean => s.includeRecordingCredit !== false
 export const recordingReminderOn = (s: Settings): boolean => s.recordingReminder !== false
 /** Old recordings stay, even if their summaries are saved or rewritten after opting out. */
