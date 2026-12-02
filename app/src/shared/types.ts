@@ -1,3 +1,4 @@
+import type { ModelInventory, RemoveModelResult } from './models'
 export type TranscriptionTiming = 'live' | 'after-call' | 'manual'
 export type SummaryTiming = 'after-call' | 'manual'
 import type { CompanionStatus } from './companion'
@@ -40,8 +41,12 @@ export type YogurtApi = {
   capabilities: Capabilities
   /** test mode: stand-ins for models, audio and calendars */
   fake: boolean
-  /** the iPhone companion is turned on (shared/companion.ts PHONE_COMPANION, or YOGURT_PHONE=1); Settings → Phone shows only then */
+  /** whether to show iPhone pairing in Settings */
   phone: boolean
+  models: {
+    list(): Promise<ModelInventory>
+    remove(id: string): Promise<RemoveModelResult>
+  }
   setup: {
     state(): Promise<SetupState>
     /** called with each change; returns the way to stop listening */
@@ -50,6 +55,11 @@ export type YogurtApi = {
     skipUpgrade(): Promise<void>
     downloadUpgrade(): Promise<void>
     removeUpgrade(): Promise<void>
+  }
+  voiceModel: {
+    state(): Promise<import('./beta').VoiceModelState>
+    onState(cb: (state: import('./beta').VoiceModelState) => void): () => void
+    retry(): Promise<void>
   }
   /** the "Take notes?" and "Stop recording?" card */
   prompt: {
@@ -175,8 +185,9 @@ export type YogurtApi = {
     setChanges(on: boolean): Promise<McpStatus>
     onClients(fn: (clients: string[]) => void): () => void
   }
-  /** Settings → Phone: pairing the iPhone app with this computer over the local network; null when it isn't running */
+  /** Settings → iPhone: pairing the iPhone app with this computer over the local network; null when it isn't running */
   companion: {
+    openNetworkSettings(): Promise<void>
     status(): Promise<CompanionStatus | null>
     /** ok: false when it couldn't (the status says why when it knows: keychain, listen) */
     startPairing(): Promise<{ ok: boolean; status: CompanionStatus | null }>
@@ -201,8 +212,10 @@ export type YogurtApi = {
     /** on without a folder asks for one; cancelled stays off */
     set(on: boolean): Promise<AutoExportState>
     choose(): Promise<AutoExportState>
+    /** the recordings too, next to each Markdown file */
+    audio(on: boolean): Promise<AutoExportState>
     open(): Promise<void>
-    /** answers "Also save your earlier meetings?": true saves them now */
+    /** answers "Save earlier meetings": true saves them now */
     earlier(save: boolean): Promise<{ saved: number; failed: boolean }>
     onState(fn: (s: AutoExportState) => void): () => void
     onProgress(fn: (p: { done: number; total: number }) => void): () => void
@@ -326,7 +339,7 @@ export type YogurtApi = {
   settings: {
     /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
     setDetectMeetingsAutomatically(on: boolean): Promise<void>
-    get(): Promise<{ detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
+    get(): Promise<{ detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
@@ -341,6 +354,8 @@ export type YogurtApi = {
     setSummaryTiming(value: SummaryTiming): Promise<void>
     setRecordingReminder(on: boolean): Promise<void>
     setIncludeRecordingCredit(on: boolean): Promise<void>
+    /** switches a beta feature on or off (shared/beta.ts) */
+    setBeta(key: import('./beta').BetaKey, on: boolean): Promise<void>
     setKeepRecordings(on: boolean): Promise<void>
     /** saves the whole list; gives back what was kept */
     setJargon(terms: string[]): Promise<string[]>
@@ -440,8 +455,8 @@ export type SearchResult = {
  * Where a meeting's enhanced notes are: idle (none yet, the meeting may still be on), waiting (for the transcript or
  * the model), writing (draft streaming in), done (enhanced saved), failed, or empty (nothing was said or typed)
  */
-/** failed: the folder couldn't be written last time (tried again on the next change) */
-export type AutoExportState = { on: boolean; folder: string | null; failed: boolean; offerEarlier: boolean }
+/** failed: the folder couldn't be written last time (tried again on the next change); audio: recordings are saved there too */
+export type AutoExportState = { on: boolean; folder: string | null; failed: boolean; offerEarlier: boolean; audio: boolean }
 export type NoteStatus = 'idle' | 'waiting' | 'writing' | 'done' | 'failed' | 'empty' | 'stopped'
 export type NoteSide = 'mine' | 'enhanced'
 export type NoteSaveResult = { revision: number; status: 'saved' | 'failed'; retained?: boolean; reason?: 'too-long' }

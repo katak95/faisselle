@@ -24,10 +24,10 @@ There's no App Store version yet. You install it yourself from Xcode onto your o
 
 ## Connect it to Yogurt on your computer (optional)
 
-Pairing needs the desktop build from this branch (`ios-companion`) until it's released.
+On Mac, pairing is available in Settings. For development on Windows or Linux, start Yogurt with `YOGURT_PHONE=1`.
 
-1. On the computer, run Yogurt from this branch: `pnpm install`, then `pnpm dev`.
-2. In Yogurt on the computer, open **Settings → Phone** and click **Pair a phone**. A 6-digit code shows.
+1. Open Yogurt on your computer.
+2. In Yogurt on the computer, open **Settings → iPhone** and click **Pair a phone**. A 6-digit code shows.
 3. On the iPhone, tap the status pill at the top of Home ("On this iPhone only"), or go to Settings → Connect to your computer.
 4. Tap **Allow** when the iPhone asks to find devices on your network, pick your computer, and type the code.
 
@@ -79,3 +79,9 @@ Useful launch arguments (DEBUG builds only):
 - `-openMeeting <id>` (with `-openAtMs <ms>`: the transcript at that moment), `-openTab summary|mine|transcript`
 - `-openSearch <words>`, `-openAsk <question>` (empty: just the Ask screen), `-previewNoAppleIntelligence YES`
 - `-openSettings YES`, `-openConnect YES`, `-openRecord YES -previewRecording YES`
+
+### Launch, lock and unlock
+
+`LaunchGradient.storyboard` and `LaunchCover` share the gradient and the white mark, and lock and unlock use the same cover. After Face ID succeeds, the lock window hides and the cover fades over 200 ms. Everyone gets the same quiet fade, including with Reduce Motion on.
+
+Run `python3 ios/Tests/check-lock.py` to check the launch resources and the lock controller's lifecycle without opening the app or a simulator. Add `--disable-macro-sandbox` if the Swift macro host can't create a nested sandbox.
