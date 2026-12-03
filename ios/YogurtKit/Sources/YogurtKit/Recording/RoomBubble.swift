@@ -2,6 +2,7 @@ import Foundation
 
 /// A single-microphone recording has one incoming side, even when several people speak.
 public struct RoomBubble: Identifiable, Sendable, Equatable {
+    public static let maxCharacters = LiveTranscript.maxLine + 60
     public let id: Int
     public let startMs: Int
     public let showsTime: Bool
@@ -14,20 +15,36 @@ public struct RoomBubble: Identifiable, Sendable, Equatable {
     }
 
     public static func append(_ line: LocalRecording.Line, live: Bool = false, to bubbles: inout [Self]) {
-        let words = line.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let words = line.text.split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return }
         let gap = bubbles.last.map { line.startMs - $0.endMs } ?? .max
         if gap >= LiveTranscript.newLineAfterMs {
             bubbles.append(Self(id: bubbles.count, startMs: line.startMs,
                                 showsTime: gap >= ShareExport.newTurnAfterMs, endMs: line.endMs))
         }
-        let i = bubbles.count - 1
-        bubbles[i].endMs = line.endMs
-        if live {
-            bubbles[i].liveText = words
-        } else {
-            if !bubbles[i].text.isEmpty { bubbles[i].text += " " }
-            bubbles[i].text += words
+        for word in words {
+            var rest = word
+            while !rest.isEmpty {
+                let end = rest.index(rest.startIndex, offsetBy: maxCharacters, limitedBy: rest.endIndex) ?? rest.endIndex
+                let part = String(rest[..<end])
+                let last = bubbles[bubbles.count - 1]
+                let count = last.text.count + last.liveText.count + (last.text.isEmpty || last.liveText.isEmpty ? 0 : 1)
+                let sentenceEnded = (last.liveText.isEmpty ? last.text : last.liveText).last.map { ".!?。！？".contains($0) } ?? false
+                // Split at word boundaries, or at a whole character for text without spaces.
+                if count > 0 && (count >= LiveTranscript.maxLine && sentenceEnded || count + 1 + part.count > maxCharacters) {
+                    bubbles.append(Self(id: bubbles.count, startMs: line.startMs, showsTime: false, endMs: line.endMs))
+                }
+                let i = bubbles.count - 1
+                bubbles[i].endMs = line.endMs
+                if live {
+                    if !bubbles[i].liveText.isEmpty { bubbles[i].liveText += " " }
+                    bubbles[i].liveText += part
+                } else {
+                    if !bubbles[i].text.isEmpty { bubbles[i].text += " " }
+                    bubbles[i].text += part
+                }
+                rest = rest[end...]
+            }
         }
     }
 }

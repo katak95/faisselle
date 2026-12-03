@@ -370,6 +370,22 @@ public final class Store {
         }
     }
 
+    /// The receipt marker and recording commit together, including across a later meeting deletion.
+    public func importWatchRecording(_ rec: LocalRecording, fingerprint: String) throws {
+        try db.transaction {
+            let key = "watchReceipt:" + rec.id
+            if let saved = meta(key) {
+                guard saved == fingerprint else { throw DatabaseError(code: SQLITE_CONSTRAINT, message: "watch recording identity conflict") }
+                return
+            }
+            guard try localRecording(rec.id) == nil, meeting(rec.id) == nil else {
+                throw DatabaseError(code: SQLITE_CONSTRAINT, message: "recording identity already exists")
+            }
+            try saveLocalRecording(rec)
+            try setMeta(key, fingerprint)
+        }
+    }
+
     /// Keeps (or updates) a recording and shows it as a draft meeting until the desktop sends its own.
     public func saveLocalRecording(_ rec: LocalRecording) throws {
         try db.transaction {

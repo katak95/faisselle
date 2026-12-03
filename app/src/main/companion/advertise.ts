@@ -15,7 +15,12 @@ export function bonjourAdvertiser(log: (...parts: unknown[]) => void): Advertise
   let bonjour: Bonjour | null = null
   let service: Service | null = null
   let current = ''
+  let network = ''
+  let watch: NodeJS.Timeout | undefined
   let failed = false
+  // Bonjour caches address records; its multicast membership polling does not rebuild them.
+  const networkKey = () => JSON.stringify(Object.entries(networkInterfaces()).flatMap(([name, addresses]) =>
+    (addresses ?? []).filter(a => !a.internal).map(a => `${name}/${a.family}/${a.address}/${a.netmask}/${a.mac}/${'scopeid' in a ? a.scopeid : ''}`)).sort())
   const failure = (err: NodeJS.ErrnoException, where: string) => {
     log('COMPANION', where, err.code ?? err.name)
     if (!current || failed || !['EHOSTUNREACH', 'EPERM', 'EACCES'].includes(err.code ?? '')) return
@@ -25,6 +30,8 @@ export function bonjourAdvertiser(log: (...parts: unknown[]) => void): Advertise
     adv.onFailure?.()
   }
   const stop = () => {
+    clearInterval(watch)
+    watch = undefined
     const s = service
     service = null
     current = ''
@@ -35,11 +42,28 @@ export function bonjourAdvertiser(log: (...parts: unknown[]) => void): Advertise
     publish(a) {
       // the same advert again: nothing to do (re-announcing churns the network)
       const key = JSON.stringify(a)
-      if (key === current) { if (failed) adv.onFailure?.(); return }
+      const nextNetwork = networkKey()
+      if (key === current && network === nextNetwork) { if (failed) adv.onFailure?.(); return }
       stop()
       current = key
+      watch = setInterval(() => {
+        if (!current || networkKey() !== network) adv.publish(a)
+      }, 2000)
+      watch.unref?.()
       try {
-        bonjour ??= new Bonjour(undefined, (err: NodeJS.ErrnoException) => failure(err, 'mdns error'))
+        if (network !== nextNetwork) {
+          const old = bonjour
+          bonjour = null
+          network = nextNetwork
+          old?.destroy()
+          if (old) log('COMPANION', 'network changed, refreshing advert')
+        }
+        // Keep watching while offline, but do not announce an unreachable service.
+        if (network === '[]') return
+        if (!bonjour) {
+          const b = new Bonjour(undefined, (err: NodeJS.ErrnoException) => { if (bonjour === b) failure(err, 'mdns error') })
+          bonjour = b
+        }
         const s = service = bonjour.publish({ name: a.name, type: 'yogurt', protocol: 'tcp', port: a.port, txt: a.txt })
         // The dependency patch forwards send errors and emits up only after a successful announcement.
         s.on('error', (err: NodeJS.ErrnoException) => { if (service === s) failure(err, 'advert error') })
@@ -54,6 +78,8 @@ export function bonjourAdvertiser(log: (...parts: unknown[]) => void): Advertise
     },
     stop,
     async destroy() {
+      clearInterval(watch)
+      watch = undefined
       const b = bonjour
       bonjour = null
       if (!b) return

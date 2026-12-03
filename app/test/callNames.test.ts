@@ -6,6 +6,7 @@ import { join } from 'node:path'
 import { openStore, type Meeting, type Store } from '../src/main/store'
 import { hookCallNames, watchIds, type WatchLine } from '../src/main/callNames'
 import { readCall, type AxNode } from '../src/main/callNames/parse'
+import { attendeeMembership } from '../src/shared/people'
 
 const dirs: string[] = [], stores: Store[] = []
 afterEach(() => { stores.splice(0).forEach((s) => s.close()); dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true })) })
@@ -17,6 +18,10 @@ const zoomLine = (t: number, people: string[], talking?: string, me?: string): W
     ...(me ? [{ r: 'AXOutline', d: 'Participants list', k: [{ r: 'AXRow', k: [{ r: 'AXStaticText', v: `${me} (me)` }] }] } as AxNode] : []),
   ] } }],
 })
+
+/** Zoom's meeting window with these tiles, each described word for word as Zoom writes it */
+const zoomTiles = (...tiles: string[]): WatchLine['windows'] =>
+  [{ id: 'zm.meeting.window.main', tree: { r: 'AXWindow', k: tiles.map((d): AxNode => ({ r: 'AXTabGroup', d })) } }]
 
 const webexWindows = (): WatchLine['windows'] => [{ title: 'Webex meeting', tree: { r: 'AXWindow', k: [{ r: 'AXOutline', d: 'Participants', k: [
   { r: 'AXCell', d: 'Participants group, 2 participants', k: [{ r: 'AXUnknown', i: 'GenericParticipantListGroupCellView' }] },
@@ -96,6 +101,30 @@ describe('watchIds: only the call app the meeting is in', () => {
     // Dia (The Browser Company, Chromium) too (#131)
     expect(watchIds('Dia')).toEqual(['company.thebrowser.dia'])
     expect(watchIds(null)).toContain('company.thebrowser.dia')
+  })
+})
+
+describe('Zoom tiles', () => {
+  // Zoom 7.2.5 appends a reaction to the tile of whoever has one. Reading the status only from the end stopped at
+  // that unknown word and dropped the whole tile: a real call of six read as five people.
+  it('a tile carrying a status Zoom did not use to write (a reaction) is still a person in the call', () => {
+    expect(readCall('zoom', zoomTiles(
+      'Alex Morgan, Computer audio muted, Video on',
+      'Dana Smith, Computer audio unmuted, Video on, Reaction: Raise hand',
+    )!)).toEqual({ speaking: [], participants: ['Alex Morgan', 'Dana Smith'], me: null })
+  })
+
+  it('a tile with a reaction and the active-speaker mark still reads as talking, in either order', () => {
+    const tiles = (dana: string) => zoomTiles('Alex Morgan, Computer audio muted, Video on', 'Ann Lee, Computer audio muted, Video off', dana)!
+    expect(readCall('zoom', tiles('Dana Smith, Computer audio unmuted, Video on, Active speaker, Reaction: Raise hand')).speaking).toEqual(['Dana Smith'])
+    expect(readCall('zoom', tiles('Dana Smith, Computer audio unmuted, Video on, Reaction: Raise hand, Active speaker')).speaking).toEqual(['Dana Smith'])
+  })
+
+  // "No audio connected" was 170 of 1744 tiles read on a real call: someone who never joined audio is in it as much
+  // as the muted and unmuted people, and dropping them broke the counts the same way the reaction did
+  it('a person who never connected their audio is a person in the call', () => {
+    expect(readCall('zoom', zoomTiles('Alex Morgan, Computer audio muted, Video on', 'Bo Park, No audio connected, Video off')!))
+      .toEqual({ speaking: [], participants: ['Alex Morgan', 'Bo Park'], me: null })
   })
 })
 
@@ -377,6 +406,84 @@ describe('hookCallNames', () => {
     expect(s.logs.some((l) => /talking 1 of 3/.test(l))).toBe(true)
   })
 
+  it('fills an email-only invitee, learns the name, and preserves summary membership and dismissal', async () => {
+    const email = 'jquill@example.test', name = 'Jamie Quill'
+    const s = setup({ attendees: [{ name: email, email }] })
+    const membership = attendeeMembership(s.m.attendees)
+    s.store.setNotes(s.m.id, { enhanced: 'Saved summary' })
+    s.store.setWrittenWith(s.m.id, membership)
+    s.store.setDismissedAttendees(s.m.id, membership)
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Alex Morgan', name], name, 'Alex Morgan'))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    const attendees = s.store.meeting(s.m.id)!.attendees
+    expect(attendees).toEqual([{ name, email }])
+    expect(attendeeMembership(attendees)).toBe(membership)
+    expect(s.store.writtenWith(s.m.id)).toBe(membership)
+    expect(s.store.attendeeNoticeDismissed(s.m.id, membership)).toBe(true)
+    const person = s.store.db.prepare('SELECT display_name, seen_names FROM people WHERE email = ?').get(email)!
+    expect(person.display_name).toBeNull()
+    expect(JSON.parse(String(person.seen_names))).toContain(name)
+    expect(s.store.searchPeople()).toEqual([{ name, email }])
+    expect(s.changed).toEqual([s.m.id])
+  })
+
+  it('keeps ambiguous invitees and adds the call name separately', async () => {
+    const s = setup({ attendees: ['jamie', 'jquill'].map(local => ({ name: `${local}@example.test`, email: `${local}@example.test` })) })
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Jamie Quill']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([...s.m.attendees, { name: 'Jamie Quill', email: null }])
+  })
+
+  it.each([false, true])('preserves a real name at call end (renamed: %s)', async renamed => {
+    const email = 'jquill@example.test'
+    const s = setup({ attendees: [{ name: renamed ? email : 'Jamie Quinn', email }] })
+    // Even an explicit rename that looks exactly like the email fallback is protected.
+    if (renamed) s.store.renameAttendee(s.m.id, 0, 'Jquill')
+    const before = s.store.meeting(s.m.id)!.attendees
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Jamie Quill']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([...before, { name: 'Jamie Quill', email: null }])
+    expect(s.store.db.prepare('SELECT seen_names FROM people WHERE email = ?').get(email)!.seen_names).not.toContain('Jamie Quill')
+  })
+
+  it('allows only one call name to claim an address', async () => {
+    const email = 'jquill@example.test'
+    const s = setup({ attendees: [{ name: email, email }] })
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Jamie Quill', 'Jordan Quill']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([{ name: 'Jamie Quill', email }, { name: 'Jordan Quill', email: null }])
+  })
+
+  it('does not resolve an ambiguous name just because an earlier name claimed one candidate', async () => {
+    const s = setup({ attendees: ['jamie', 'jquill'].map(local => ({ name: `${local}@example.test`, email: `${local}@example.test` })) })
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Jamie North', 'Jamie Quill']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([
+      { name: 'Jamie North', email: 'jamie@example.test' }, s.m.attendees[1], { name: 'Jamie Quill', email: null },
+    ])
+  })
+
+  it('never merges or adds the owner by their Mac name, configured name, or own email', async () => {
+    const email = 'amorgan@example.test'
+    const s = setup({ attendees: [{ name: email, email }], myNames: ['Alex Morgan', 'Alex Parker'] })
+    s.store.updateMeeting(s.m.id, { eventId: 'fixture-event', ownEmail: email })
+    s.start()
+    s.emit(zoomLine(1_000_000, ['Alex Morgan', 'Alex Parker', email.toUpperCase(), 'Avery Morgan']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([...s.m.attendees, { name: 'Avery Morgan', email: null }])
+  })
+
   it('without Accessibility, or with nothing read, every line stays Them and nothing changes', async () => {
     const s = setup()
     s.start()
@@ -446,12 +553,95 @@ describe('hookCallNames', () => {
     expect(s.logs.join('\n')).not.toContain('Dana Smith')
   })
 
+  it('a calendar name in "family, given" order is the person the call shows as "given family", not someone new', async () => {
+    const s = setup({ attendees: [{ name: 'Smith, Dana', email: 'dana@example.com' }] })
+    s.start()
+    s.audio(0, 1_000_100)
+    s.store.addSegments([{ meetingId: s.m.id, track: 'them', startMs: 1000, endMs: 3000, text: 'early', speaker: null }])
+    for (let t = 1_000_000; t < 1_010_000; t += 500) s.emit(zoomLine(t, ['Alex Morgan', 'Dana Smith'], 'Dana Smith', 'Alex Morgan'))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.segments(s.m.id)[0].speaker).toBe('Dana Smith')
+    // the calendar's form is kept, and the call's form is not added beside it
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([{ name: 'Smith, Dana', email: 'dana@example.com' }])
+    expect(s.logs.some((l) => /0 people added/.test(l))).toBe(true)
+  })
+
+  it('a call that stayed Them says in the log why, in counts', async () => {
+    const s = setup()
+    s.start()
+    s.audio(0, 1_000_100)
+    s.store.addSegments([{ meetingId: s.m.id, track: 'them', startMs: 1000, endMs: 3000, text: 'hello', speaker: null }])
+    // the app was read every time and showed three people, but never marked one of them talking
+    for (let t = 1_000_000; t < 1_005_000; t += 500) s.emit(zoomLine(t, ['Alex Morgan', 'Dana Smith', 'Ann Lee']))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.segments(s.m.id)[0].speaker).toBeNull()
+    const summary = s.logs.find((l) => /lines of the other side named/.test(l))!
+    expect(summary).toContain('0 of 1 lines of the other side named')
+    expect(summary).toContain('10 of 10 readings read the app')
+    expect(summary).toContain('at most 3 in the call')
+    expect(summary).toContain('0 marked the other side talking')
+  })
+
+  it('the app marking only the person using Faisselle does not count as marking the other side', async () => {
+    const s = setup()
+    s.start()
+    s.audio(0, 1_000_100)
+    s.store.addSegments([{ meetingId: s.m.id, track: 'them', startMs: 1000, endMs: 3000, text: 'hello', speaker: null }])
+    // Zoom marks Alex (the person using Faisselle, from myNames) as the active speaker and nobody else: whoAt drops
+    // that mark, so counting it would say the app named a speaker when nothing it said could have named one
+    for (let t = 1_000_000; t < 1_005_000; t += 500) s.emit(zoomLine(t, ['Alex Morgan', 'Dana Smith', 'Ann Lee'], 'Alex Morgan', 'Alex Morgan'))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.segments(s.m.id)[0].speaker).toBeNull()
+    const summary = s.logs.find((l) => /lines of the other side named/.test(l))!
+    expect(summary).toContain('10 of 10 readings read the app')
+    expect(summary).toContain('0 marked the other side talking')
+  })
+
+  it('a calendar name with a space before the comma still matches the call\'s form', async () => {
+    const s = setup({ attendees: [{ name: 'Smith , Dana', email: 'dana@example.com' }] })
+    s.start()
+    s.audio(0, 1_000_100)
+    s.store.addSegments([{ meetingId: s.m.id, track: 'them', startMs: 1000, endMs: 3000, text: 'early', speaker: null }])
+    for (let t = 1_000_000; t < 1_010_000; t += 500) s.emit(zoomLine(t, ['Alex Morgan', 'Dana Smith'], 'Dana Smith', 'Alex Morgan'))
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    expect(s.store.segments(s.m.id)[0].speaker).toBe('Dana Smith')
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([{ name: 'Smith , Dana', email: 'dana@example.com' }])
+  })
+
+  it('a call that was never read says so, apart from one that was read and marked nobody', async () => {
+    const s = setup()
+    s.start()
+    s.audio(0, 1_000_100)
+    s.store.addSegments([{ meetingId: s.m.id, track: 'them', startMs: 1000, endMs: 3000, text: 'hello', speaker: null }])
+    for (let t = 1_000_000; t < 1_005_000; t += 500) s.emit({ t, error: 'no-call-window' })
+    s.stop(); s.transcribed()
+    await s.hook.finished(s.m.id)
+    const summary = s.logs.find((l) => /lines of the other side named/.test(l))!
+    expect(summary).toContain('0 of 10 readings read the app')
+    expect(summary).toContain('at most 0 in the call')
+  })
+
   it('a meeting in an app it can\'t read starts no watch', async () => {
     const s = setup({ app: 'FaceTime' })
     s.start()
     expect(s.watched).toEqual([])
     s.stop(); s.transcribed()
     await s.hook.finished(s.m.id)
+  })
+
+  it('the person with their hand up still counts, so a call of two is still named (Zoom 7.2.5)', () => {
+    const s = setup()
+    s.start()
+    s.audio(0, 1_000_100)
+    // dropping Dana's tile over its reaction left a call of one, where there is no other side to name
+    for (let t = 1_000_000; t < 1_005_000; t += 500) {
+      s.emit({ t, app: 'us.zoom.xos', windows: zoomTiles('Alex Morgan, Computer audio muted, Video on', 'Dana Smith, Computer audio unmuted, Video on, Reaction: Raise hand') })
+    }
+    expect(s.hook.nameFor(s.m.id, 1000, 3000)).toBe('Dana Smith')
   })
 
   it('the name in Settings is never given to the other side', async () => {

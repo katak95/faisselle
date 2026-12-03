@@ -14,6 +14,7 @@ public struct LiveTranscript: Sendable, Equatable {
     private var volatileStart = 0
     private var volatileEnd = 0
     private var recognizerOffsetMs = 0
+    private var finalizedBubbles: [RoomBubble] = []
 
     public init() {}
 
@@ -22,6 +23,7 @@ public struct LiveTranscript: Sendable, Equatable {
         lines = settled
         volatile = ""
         recognizerOffsetMs = offsetMs
+        finalizedBubbles = RoomBubble.group(lines)
     }
 
     public mutating func update(_ text: String, startMs relativeStart: Int, endMs relativeEnd: Int, isFinal: Bool) {
@@ -44,6 +46,7 @@ public struct LiveTranscript: Sendable, Equatable {
         } else {
             lines.append(.init(startMs: start, endMs: end, text: t))
         }
+        finalizedBubbles = RoomBubble.group(lines)
     }
 
     /// Everything heard, the still-changing words too: what is saved if the recording stops now.
@@ -56,6 +59,13 @@ public struct LiveTranscript: Sendable, Equatable {
         guard !volatile.isEmpty else { return nil }
         let start = max(volatileStart, lines.last?.endMs ?? 0)
         return .init(startMs: start, endMs: max(volatileEnd, start), text: volatile)
+    }
+
+    /// Read finals and the partial from one snapshot so finalization never leaves a frame without its words.
+    public func bubbles(live: Bool = true) -> [RoomBubble] {
+        var result = finalizedBubbles
+        if let pendingLine { RoomBubble.append(pendingLine, live: live, to: &result) }
+        return result
     }
 
     private func joins(_ last: LocalRecording.Line, _ next: String, _ start: Int) -> Bool {

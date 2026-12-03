@@ -49,6 +49,23 @@ async function paired(o: Partial<CompanionDeps> = {}) {
 const frame = (payload: Uint8Array) => { const b = Buffer.alloc(2 + payload.length); b.writeUInt16BE(payload.length); b.set(payload, 2); return b }
 
 describe('companion sessions', () => {
+  it('sends a renamed desktop on reconnect without changing the pairing', async () => {
+    let name = "Alex's MacBook Pro"
+    const { store, connect } = await paired({ deviceName: () => name })
+    const identity = () => store.db.prepare('SELECT id, public_key, paired_at FROM companion_devices').get()
+    const before = identity()
+    const first = await connect()
+    try {
+      expect(await first.request('hello', { schema: 1 })).toMatchObject({ body: { desktopName: name } })
+    } finally { first.close(); await first.raw.closed }
+    name = '李明的 MacBook Pro'
+    const next = await connect()
+    try {
+      expect(await next.request('hello', { schema: 1 })).toMatchObject({ body: { desktopName: name } })
+      expect(identity()).toEqual(before)
+    } finally { next.close(); await next.raw.closed }
+  })
+
   it('refreshes an already-paired phone model on hello without replacing its identity', async () => {
     const { c, store, connect } = await paired()
     const identity = () => store.db.prepare('SELECT id, public_key, paired_at FROM companion_devices').get()

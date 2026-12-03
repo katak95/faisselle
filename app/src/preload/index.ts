@@ -202,6 +202,7 @@ const api: YogurtApi = {
     list: () => ipcRenderer.invoke('conversations:list'),
     get: (id) => ipcRenderer.invoke('conversations:get', id),
     ask: (id, q) => ipcRenderer.invoke('conversations:ask', id, q),
+    regenerate: (id, turnId) => ipcRenderer.invoke('conversations:regenerate', id, turnId),
     stop: (id) => { ipcRenderer.send('conversations:stop', id) },
     warm: (id) => { ipcRenderer.send('conversations:warm', id) },
     rename: (id, title) => ipcRenderer.invoke('conversations:rename', id, title),

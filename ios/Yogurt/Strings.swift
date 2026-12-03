@@ -6,7 +6,6 @@ import Foundation
 enum S {
     // Onboarding (the desktop's first run, in the same voice: one idea per screen, each can wait)
     static let getStarted = String(localized: "Get started")
-    static let welcomeTitle = String(localized: "Take note.")
     static let welcomeText = String(localized: "Private AI meeting notes that stay on your iPhone. No bot joins your meetings.")
     static let micTitle = String(localized: "Microphone")
     static let micText = String(localized: "Allow microphone access so Yogurt can record your meetings.")
@@ -30,18 +29,9 @@ enum S {
     static let startUsing = String(localized: "Start using Yogurt")
     static func stepOf(_ n: Int, _ total: Int) -> String { String(localized: "Step \(n) of \(total)") }
 
-    // Art (made-up examples in the onboarding pictures)
-    static let artMeeting = String(localized: "Design review")
-    static let artWhen = String(localized: "Today · 10:00")
-    static let artPoint1 = String(localized: "Ship the beta on Thursday")
-    static let artPoint2 = String(localized: "Maya writes the post")
-    static let artOnPhone = String(localized: "On this iPhone")
-    static let artYou = String(localized: "You and the room")
+    // A sample transcript in onboarding
     static let artLine1 = String(localized: "I'll send a draft by Friday.")
     static let artLine2 = String(localized: "Great, I'll review it that afternoon.")
-    static let artWritten = String(localized: "Written on this iPhone")
-    static let artMeeting2 = String(localized: "Weekly planning")
-    static let artWhen2 = String(localized: "Yesterday · 9:30")
 
     // Connecting to a computer
     static let pairTitle = String(localized: "Connect to your computer")

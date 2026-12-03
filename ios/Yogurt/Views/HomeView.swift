@@ -21,6 +21,7 @@ struct HomeView: View {
     @State private var trashNotice: (id: UUID, text: String)?
     @State private var showSettings = false
     @State private var showConnect = false
+    @AccessibilityFocusState private var recordFocused: Bool
     @State private var showRecord = false
     @Environment(\.scenePhase) private var phase
 
@@ -172,6 +173,12 @@ struct HomeView: View {
             Label(S.record, systemImage: "mic.fill")
         }
         .buttonStyle(PrimaryButtonStyle())
+        .background {
+            RecordRevealAnchor(available: path.isEmpty && !showSettings && !showConnect && !showRecord) {
+                recordFocused = true
+            }
+        }
+        .accessibilityFocused($recordFocused)
         .padding(.horizontal, 20)
         .accessibilityIdentifier("record")
         .padding(.bottom, 12)
@@ -306,5 +313,53 @@ struct EmptyMeetings: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.horizontal, 24)
+    }
+}
+
+/// Measures only the styled capsule, before HomeView adds its outer padding.
+private struct RecordRevealAnchor: UIViewRepresentable {
+    let available: Bool
+    let focus: () -> Void
+    func makeUIView(context: Context) -> RecordRevealTarget {
+        let view = RecordRevealTarget()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        return view
+    }
+    func updateUIView(_ view: RecordRevealTarget, context: Context) {
+        view.available = available
+        view.focus = focus
+    }
+}
+
+final class RecordRevealTarget: UIView {
+    var available = false
+    var focus: () -> Void = {}
+
+    static func find(in overlay: UIWindow) -> RecordRevealTarget? {
+        func find(_ view: UIView) -> RecordRevealTarget? {
+            if let target = view as? RecordRevealTarget, target.frame(in: overlay) != nil { return target }
+            for child in view.subviews { if let target = find(child) { return target } }
+            return nil
+        }
+        for window in overlay.windowScene?.windows ?? [] where window !== overlay && window.windowLevel == .normal && !window.isHidden {
+            window.layoutIfNeeded()
+            if let target = find(window) { return target }
+        }
+        return nil
+    }
+
+    func frame(in overlay: UIWindow) -> CGRect? {
+        guard available, let window, window.windowScene === overlay.windowScene,
+              window.rootViewController?.presentedViewController == nil else { return nil }
+        var ancestor: UIView? = self
+        while let view = ancestor {
+            if view.isHidden || view.alpha <= 0.01 { return nil }
+            ancestor = view.superview
+        }
+        let frame = convert(bounds, to: overlay)
+        guard frame.width > 0, frame.height > 0, !frame.isInfinite, !frame.isNull,
+              overlay.bounds.contains(frame) else { return nil }
+        return frame
     }
 }

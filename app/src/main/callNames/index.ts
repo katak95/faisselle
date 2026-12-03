@@ -1,6 +1,7 @@
 import type { RecordingStart } from '../meeting'
 import type { Meeting, Store } from '../store'
-import { nameFor, othersIn, type CallSample } from './attribute'
+import { matchingEmailAttendee, personEmail } from '../../shared/people'
+import { markedOther, nameFor, norm, othersIn, type CallSample } from './attribute'
 import { readCall, summarize, type AxWindow, type CallKind } from './parse'
 
 /**
@@ -70,7 +71,7 @@ type Sample = Omit<CallSample, 'ms'> & { t: number }
 type Session = { app: string | null; ids: string[]; pids?: number[]; heardAt: number; quietMs: number; restarts: number; samples: Sample[]; priorLines: Set<number>; watch?: { stop(): void }; everyApp: boolean; offset?: number; startedAt: number; pictured: boolean; missPictured?: boolean; picturedPeople?: boolean; picturedTalking?: boolean; errors: Set<string>; last: string; logged: number; /** a call window with people was read (Zoom, Teams) */ windowSeen?: CallKind; /** since when the readings say that window is gone, and the last one that said so */ goneSince?: number; goneAt?: number }
 
 export function hookCallNames(p: {
-  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers'>
+  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers' | 'hasPersonDisplayName'>
   watch: Watch
   /** the person's own names (Settings, the Mac's full name): never given to the other side */
   myNames: () => string[]
@@ -227,19 +228,42 @@ export function hookCallNames(p: {
       await p.transcribed(m.id)
       const tl = timeline(s)
       if (m.transcriptionDeferred) p.store.saveRecordingSpeakers(m.id, tl)
-      const o = { myNames: p.myNames() }
+      const cur = p.store.meeting(m.id)
+      const o = { myNames: [...p.myNames(), cur?.ownEmail ?? ''] }
       // every line of the other side again, now that the whole call is known
       const lines = p.store.segments(m.id, { hidden: true }).filter((x) => x.track === 'them' && !s.priorLines.has(x.id))
       const names = lines.map((x) => ({ id: x.id, speaker: nameFor(x, tl, o) }))
       const moved = names.filter((x, i) => x.speaker !== lines[i].speaker)
       if (moved.length) p.store.setSegmentSpeakers(moved)
       // everyone seen in the call is one of the people at the meeting
-      const cur = p.store.meeting(m.id)
-      const known = new Set(cur?.attendees.map((a) => a.name.toLocaleLowerCase()) ?? [])
-      const added = othersIn(tl, o).filter((n) => !known.has(n.toLocaleLowerCase()))
-      if (cur && added.length) p.store.updateMeeting(m.id, { attendees: [...cur.attendees, ...added.map((name) => ({ name, email: null }))] })
-      log(`call names: ${s.samples.length} readings, ${names.filter((x) => x.speaker).length} of ${lines.length} lines of the other side named, ${added.length} people added`)
-      if (moved.length || added.length) p.changed(m.id)
+      // the same name the calendar already gave: "Okafor, Riley" from Exchange is the "Riley Okafor" the call shows
+      const known = new Set(cur?.attendees.map((a) => norm(a.name)) ?? [])
+      const attendees = [...cur?.attendees ?? []]
+      const candidates = attendees.filter(a => a.email && personEmail(a.email) !== personEmail(cur?.ownEmail ?? '') && !p.store.hasPersonDisplayName(a.email))
+      const claimed = new Set<string>()
+      let added = 0, merged = 0
+      for (const name of othersIn(tl, o)) {
+        if (known.has(norm(name))) continue
+        // Match against the original candidates: claiming one must not make an ambiguous name unique.
+        const match = matchingEmailAttendee(name, candidates)
+        if (match && !claimed.has(personEmail(match.email!))) {
+          attendees[attendees.indexOf(match)] = { ...match, name }
+          claimed.add(personEmail(match.email!)); merged++
+        } else { attendees.push({ name, email: null }); added++ }
+        known.add(norm(name))
+      }
+      if (cur && (added || merged)) p.store.updateMeeting(m.id, { attendees })
+      // A call that stayed Them throughout says nothing about why, and the readings are gone once the session ends.
+      // Counts only, no names: main.log is pasted into public issues. Enough to tell "the app was never read" from
+      // "it was read, and it marked nobody on the other side". Left off when nothing was read at all, where the
+      // leading "0 readings" already says it, and kept to the numbers the per-reading lines above do not total.
+      const read = s.samples.filter((x) => x.ok !== false)
+      const most = read.reduce((n, x) => Math.max(n, x.participants.length), 0)
+      const why = lines.length && s.samples.length && !names.some((x) => x.speaker)
+        ? `; nobody named: ${read.length} of ${s.samples.length} readings read the app, at most ${most} in the call, ${markedOther(read, o)} marked the other side talking`
+        : ''
+      log(`call names: ${s.samples.length} readings, ${names.filter((x) => x.speaker).length} of ${lines.length} lines of the other side named, ${added} people added, ${merged} names filled${why}`)
+      if (moved.length || added || merged) p.changed(m.id)
     })().catch((e) => console.error('call names after the meeting failed', e)).finally(() => { sessions.delete(m.id); finals.delete(m.id) })
     finals.set(m.id, final)
   })

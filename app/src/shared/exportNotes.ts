@@ -1,4 +1,5 @@
 import { transcriptSpeaker } from './transcript'
+import { tidyCitations } from './citations'
 /**
  * Notes out of Faisselle: plain text and simple HTML for the clipboard (Gmail, Docs and Slack paste them cleanly), and a
  * Markdown file with the notes and the transcript. Built from the same document the editor uses (markdown.ts), so
@@ -102,6 +103,12 @@ export function toClipboard(md: string, includeCredit = false): { text: string; 
     text: `${text}\n\n${recordedWith('Faisselle')} · ${siteName}`,
     html: `${html}<p style="margin:1em 0 0;color:#767676"><small>${recordedWith(link)} · ${siteName}</small></p>`,
   }
+}
+
+/** The question is literal user text; only the answer is Markdown. Citation numbers stay in Faisselle. */
+export function questionAnswerClipboard(question: string, answer: string): { text: string; html: string } {
+  const body = toClipboard(tidyCitations(answer, []))
+  return { text: `${question}\n\n${body.text}`, html: `<p style="white-space:pre-wrap">${esc(question)}</p>${body.html}` }
 }
 
 /** The same for a transcript */

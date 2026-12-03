@@ -63,3 +63,102 @@ it.each([
   if (typeof cleanup === 'function') cleanup()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+// Model replacement compositing, including delayed effects and forwards fill, from the real submitted keyframes.
+function meterTimeline({ height = 16, restOpacity = .45, reduced = false, stillBars = false, paused = false } = {}) {
+  vi.useFakeTimers(); vi.setSystemTime(0)
+  vi.stubGlobal('performance', { now: () => Date.now(), timeOrigin: 0 })
+  vi.stubGlobal('document', Object.assign(new EventTarget(), { visibilityState: 'visible' }))
+  let receive!: (packet: MeterPacket) => void
+  const media = Object.assign(new EventTarget(), { matches: reduced })
+  vi.stubGlobal('window', { matchMedia: () => media, yogurt: { widget: { onLevel: (cb: typeof receive) => { receive = cb; return () => {} } } } })
+  type Frame = { transform: string; opacity: number }
+  const bars = Array.from({ length: 5 }, () => {
+    const effects: { frames: Frame[]; timing: KeyframeAnimationOptions; startTime: number; cancelled: boolean }[] = []
+    const style = { transform: '', opacity: '' }
+    return { style, animate(frames: Frame[], timing: KeyframeAnimationOptions) {
+      const effect = { frames, timing, startTime: 0, cancelled: false }
+      effects.push(effect)
+      return Object.assign(effect, { cancel: () => { effect.cancelled = true } })
+    }, read() {
+      const fromScale = (value: string) => 1.75 + Number(value.slice(7, -1)) * (height - 1.75)
+      let result = { height: fromScale(style.transform), opacity: Number(style.opacity) }
+      for (const effect of effects) {
+        const elapsed = Date.now() - effect.startTime - Number(effect.timing.delay ?? 0)
+        if (effect.cancelled || elapsed < 0) continue
+        const duration = Number(effect.timing.duration)
+        const progress = effect.timing.iterations === Infinity ? elapsed % duration / duration : Math.min(1, elapsed / duration)
+        const index = progress * (effect.frames.length - 1), a = Math.floor(index), b = Math.min(a + 1, effect.frames.length - 1)
+        const start = effect.frames[a], end = effect.frames[b], mix = index - a
+        result = { height: fromScale(start.transform) + (fromScale(end.transform) - fromScale(start.transform)) * mix,
+          opacity: start.opacity + (end.opacity - start.opacity) * mix }
+      }
+      return result
+    } }
+  })
+  const svg = { querySelectorAll: () => bars, dataset: { live: '', level: '' } }
+  vi.mocked(useRef).mockImplementation((value: unknown) => ({ current: value === null ? svg : value }) as never)
+  LevelBars({ height, restOpacity, stillBars, paused, testId: 'meter' })
+  const cleanup = vi.mocked(useEffect).mock.calls[0][0]()
+  return { receive: (speech: MeterPacket['speech']) => receive({ me: 0, them: 0, speech }),
+    read: () => bars.map(bar => bar.read()), cleanup, svg }
+}
+
+it.each([
+  { name: 'widget', height: 16, restOpacity: .45 },
+  { name: 'note header', height: 14, restOpacity: .7 },
+  { name: 'return indicator', height: 16, restOpacity: .45, stillBars: true },
+  { name: 'reduced motion', height: 16, restOpacity: .45, reduced: true },
+].flatMap(props => [0, 120].map(delay => ({ ...props, delay }))))('keeps displayed height and opacity continuous across the gate: $name, delay $delay ms', props => {
+  const meter = meterTimeline(props)
+  let source = silentSpeech
+  const packets = Array.from({ length: 12 }, (_, i) => {
+    // Cross the learned floor's opening/closing thresholds at the capture packet cadence.
+    source = speechSample(source, { me: ((i % 2 ? -44.5 : -39.5) + 60) / 60, them: 0 }, i * 100, -50)
+    return source
+  })
+  expect(packets.map(packet => packet.speaking)).toEqual(Array.from({ length: 12 }, (_, i) => i % 2 === 0))
+  for (const packet of packets) setTimeout(() => meter.receive(packet), packet.at + props.delay)
+  let previous = meter.read(), maxHeight = 0, maxOpacity = 0
+  // Sample the submitted compositor timeline, not just the latest inline style.
+  for (let frame = 1; frame <= 140; frame++) {
+    vi.advanceTimersByTime(frame * 1000 / 60 - Date.now())
+    const current = meter.read()
+    current.forEach((bar, i) => {
+      maxHeight = Math.max(maxHeight, Math.abs(bar.height - previous[i].height))
+      maxOpacity = Math.max(maxOpacity, Math.abs(bar.opacity - previous[i].opacity))
+    })
+    previous = current
+  }
+  // Maximum smoothstep-envelope and wave velocity over one 60 Hz frame, with sampling tolerance.
+  expect.soft(maxOpacity, 'opacity step between consecutive display frames').toBeLessThan((1 - props.restOpacity) * 1.5 / 300 * (1000 / 60) + .002)
+  expect.soft(maxHeight, 'height step between consecutive display frames').toBeLessThan((props.height - 3) * .7 * (1.5 / 300 + .89 * Math.PI / 900) * (1000 / 60) + .02)
+  for (const bar of meter.read()) { expect(bar.height).toBeCloseTo(3); expect(bar.opacity).toBeCloseTo(props.restOpacity) }
+  if (typeof meter.cleanup === 'function') meter.cleanup()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('lets a stale stream settle before restarting smoothly from rest', () => {
+  const meter = meterTimeline()
+  meter.receive(speechSample(silentSpeech, { me: .7, them: 0 }, 0))
+  vi.advanceTimersByTime(2000)
+  const before = meter.read()
+  meter.receive({ at: 1880, drive: .8, phase: 700, speaking: true })
+  expect(meter.read()).toEqual(before)
+  vi.advanceTimersByTime(100)
+  expect(meter.read()[0].opacity).toBeGreaterThan(.45)
+  if (typeof meter.cleanup === 'function') meter.cleanup()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each([{ reduced: true }, { paused: true }])('preserves the still marker when %s', state => {
+  const meter = meterTimeline({ ...state, stillBars: true })
+  meter.receive(speechSample(silentSpeech, { me: .7, them: 0 }, 0))
+  const marker = meter.read()
+  expect(marker.map(bar => bar.opacity)).toEqual(Array(5).fill(.835))
+  expect(marker.map(bar => bar.height)).toEqual([.35, .525, .7, .525, .35].map(value => 3 + value * 13))
+  vi.advanceTimersByTime(2000)
+  expect(meter.read()).toEqual(marker)
+  expect(meter.svg.dataset.live).toBe('0')
+  if (typeof meter.cleanup === 'function') meter.cleanup()
+})

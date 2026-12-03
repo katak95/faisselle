@@ -70,7 +70,7 @@ function speechOff(s: Session, why: string) {
 /** what the Mac's speech can do, read once at start-up (nothing where it is not available) */
 let speechLocales: SpeechLocales = { available: false, supported: [], installed: [] }
 let speechDeps: { ui: () => string; last: () => string | null; install: (locale: string) => Promise<boolean> } | undefined
-/** the spoken language picked (English only or Multi-language), read each time it matters */
+/** the spoken language picked (English only, another language or Multi-language), read each time it matters */
 let spokenNow: () => Spoken = () => 'en'
 const installing = new Set<string>()
 /**
@@ -99,11 +99,11 @@ function decide(): string | null {
 }
 /**
  * The spoken language was changed (the note's footer or Settings): whisper hears it from the next chunk on. A recording
- * switched to English only whose Apple speech listens in another language gets whisper's quick readings back instead.
+ * switched to a language other than the one its Apple speech listens in gets whisper's quick readings back instead.
  */
 export function spokenChanged() {
   const spoken = spokenNow()
-  for (const s of sessions.values()) if (s.speech && !speechFits(spoken, s.speech)) speechOff(s, 'English only was picked')
+  for (const s of sessions.values()) if (s.speech && !speechFits(spoken, s.speech)) speechOff(s, `${spoken} was picked`)
 }
 /** segments and hideSegments: the echo sweep after the meeting (tests may leave them out) */
 type SessionStore = Pick<Store, 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting' | 'deleteSegments'>>
@@ -349,15 +349,27 @@ export function hookTranscription(p: {
         // relaunches spent: nothing more goes to whisper this meeting
         const gaveUp = () => { if (!later) pauseLive('whisper-server will not be started again this meeting') }
         /** a server beside the main whisper: on the processor and slower than the audio, live transcription pauses (the recording finishes it) */
-        const beside = (x: WhisperServer, name: string): Target => {
-          const slow = () => { if (!later && x.tooSlow) pauseLive(`${name} on the processor reads at ${x.cpuRtf ? `${x.cpuRtf.toFixed(2)} x` : 'more than'} the audio's length`) }
+        const beside = (x: WhisperServer, name: string, onSlow = pauseLive): Target => {
+          const slow = () => { if (!later && x.tooSlow) onSlow(`${name} on the processor reads at ${x.cpuRtf ? `${x.cpuRtf.toFixed(2)} x` : 'more than'} the audio's length`) }
           return { url: () => url(x), recover: (reason, used) => recoverer(x, { slow, gaveUp: () => { if (!later) pauseLive(`${name} will not be started again this meeting`) } })(reason, used),
             timeoutMs: (n) => (later && x.cpuOnly ? Math.max(x.timeoutMs(n), Math.round((n / 16) * 10)) : x.timeoutMs(n)), onTimed: (n, ms, used) => { x.timed(n, ms, used); slow() } }
         }
+        /**
+         * Parakeet on the processor slower than the audio, while whisper is on the graphics card (#217: a modest processor
+         * beside an RTX 5070): whisper reads both tracks for the rest of the meeting instead of live transcription pausing.
+         */
+        let handedOff = false
+        const parakeetSlow = (why: string) => {
+          if (handedOff) return
+          if (srv.cpuOnly) return pauseLive(why)
+          handedOff = true
+          console.warn(`ASR ${why}: whisper on the graphics card reads both tracks for the rest of this meeting`)
+          try { p.wantWhisper?.() } catch (e) { console.error('asking for the bigger whisper failed', e) }
+        }
         // parakeet-server that can't be brought back pauses nothing: the transcriber hands its chunks, then its track, to whisper
-        const pkTarget = pkSrv && { ...beside(pkSrv, 'parakeet-server'), recover: (reason: 'gone' | 'timeout', used?: string) => recoverer(pkSrv, { slow: () => { if (!later && pkSrv.tooSlow) pauseLive('parakeet-server on the processor is slower than the audio') } })(reason, used) }
+        const pkTarget = pkSrv && { ...beside(pkSrv, 'parakeet-server', parakeetSlow), recover: (reason: 'gone' | 'timeout', used?: string) => recoverer(pkSrv, { slow: () => { if (!later && pkSrv.tooSlow) parakeetSlow('parakeet-server on the processor is slower than the audio') } })(reason, used) }
         const parakeet = pkTarget && {
-          ...pkTarget, ...(lidSrv ? { lid: beside(lidSrv, 'whisper-server') } : {}),
+          ...pkTarget, ...(lidSrv ? { lid: beside(lidSrv, 'whisper-server') } : {}), handedOff: () => handedOff,
           onFailed: (f: { track: Track; error: unknown; never: boolean }) => {
             const why = f.error instanceof Error ? f.error.message : String(f.error)
             if (f.never && !parakeetTrouble) { parakeetTrouble = why; console.warn('ASR', `parakeet-server never answered in this meeting (${why}): the next meetings start on whisper, and it is tried again when Faisselle is next started`) }

@@ -1,4 +1,4 @@
-import { CONTEXT } from '../../shared/engine-protocol'
+import { CANCEL_MODEL, CONTEXT } from '../../shared/engine-protocol'
 /**
  * readahead: reading a meeting into the model ahead of what will ask about it (while it is recorded, readAhead.ts; when
  * its Ask opens, chat.ts warm); it comes late, never while a small Mac records, and is never run again.
@@ -188,7 +188,7 @@ export function createQueue(o: {
       for (const e of waiting.filter(matches)) { waiting.splice(waiting.indexOf(e), 1); e.cancelled = true; e.resolve() }
       if (!running || !matches(running.entry)) return Promise.resolve()
       const { entry, abort } = running
-      entry.cancelled = true; abort.abort()
+      entry.cancelled = true; abort.abort(CANCEL_MODEL)
       return entry.done.catch(() => {})
     },
     /** call when any recording starts or stops */

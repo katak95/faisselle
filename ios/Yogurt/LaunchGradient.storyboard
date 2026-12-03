@@ -15,9 +15,6 @@
                         <rect key="frame" x="0.0" y="0.0" width="402" height="874"/>
                         <autoresizingMask key="autoresizingMask" widthSizable="YES" heightSizable="YES"/>
                         <subviews>
-                            <imageView userInteractionEnabled="NO" contentMode="scaleToFill" image="LaunchGradient" translatesAutoresizingMaskIntoConstraints="NO" id="launch-background">
-                                <rect key="frame" x="0.0" y="0.0" width="402" height="874"/>
-                            </imageView>
                             <imageView userInteractionEnabled="NO" contentMode="scaleAspectFit" image="LaunchMark" translatesAutoresizingMaskIntoConstraints="NO" id="launch-symbol">
                                 <rect key="frame" x="177" y="415.511436738" width="48" height="42.977126524"/>
                                 <constraints>
@@ -29,10 +26,6 @@
                         <viewLayoutGuide key="safeArea" id="launch-safe-area"/>
                         <color key="backgroundColor" name="LaunchPurple"/>
                         <constraints>
-                            <constraint firstItem="launch-background" firstAttribute="top" secondItem="launch-view" secondAttribute="top" id="background-top"/>
-                            <constraint firstItem="launch-background" firstAttribute="bottom" secondItem="launch-view" secondAttribute="bottom" id="background-bottom"/>
-                            <constraint firstItem="launch-background" firstAttribute="leading" secondItem="launch-view" secondAttribute="leading" id="background-leading"/>
-                            <constraint firstItem="launch-background" firstAttribute="trailing" secondItem="launch-view" secondAttribute="trailing" id="background-trailing"/>
                             <constraint firstItem="launch-symbol" firstAttribute="centerX" secondItem="launch-view" secondAttribute="centerX" id="symbol-center-x"/>
                             <constraint firstItem="launch-symbol" firstAttribute="centerY" secondItem="launch-view" secondAttribute="centerY" id="symbol-center-y"/>
                         </constraints>
@@ -43,10 +36,9 @@
         </scene>
     </scenes>
     <resources>
-        <image name="LaunchGradient" width="402" height="874"/>
         <image name="LaunchMark" width="64" height="57.302835365"/>
         <namedColor name="LaunchPurple">
-            <color red="0.396963894367218" green="0.06350919604301453" blue="0.9608615040779114" alpha="1" colorSpace="custom" customColorSpace="displayP3"/>
+            <color red="0.435294117647059" green="0" blue="1" alpha="1" colorSpace="custom" customColorSpace="sRGB"/>
         </namedColor>
     </resources>
 </document>

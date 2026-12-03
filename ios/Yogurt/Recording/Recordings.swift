@@ -72,13 +72,8 @@ final class RecordingController {
         self.model = model
         if AVAudioApplication.shared.recordPermission == .undetermined { _ = await AVAudioApplication.requestRecordPermission() }
         guard AVAudioApplication.shared.recordPermission == .granted else { state.fail(S.micOff); return }
-        // asked before the recording starts, so the prompt never sits over a meeting being recorded: it's how Yogurt
-        // says so if a call pauses the recording while the phone is in a pocket
-        let center = UNUserNotificationCenter.current()
-        if await center.notificationSettings().authorizationStatus == .notDetermined {
-            _ = try? await center.requestAuthorization(options: [.alert, .sound])
-        }
-        let notificationsOff = await center.notificationSettings().authorizationStatus == .denied
+        // Never asks for notifications here: Record starts a meeting, and nothing stands between the tap and the recording.
+        let notificationsOff = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
         let space = freeSpace()
         if let space, space < Self.noSpace { state.fail(S.recordingNoSpace); return }
         if let space, space < Self.lowSpace { transcriptNotice = S.recordingLowSpace } else if notificationsOff { transcriptNotice = S.notificationsOff }
@@ -278,7 +273,9 @@ final class RecordingController {
         transcript = .roomPreview
         previewLevel = 0.55
     }
-    func previewVolatile(_ text: String) { transcript.update(text, startMs: 56_000, endMs: 59_000, isFinal: false) }
+    func previewTranscript(_ text: String, startMs: Int = 56_000, endMs: Int = 59_000, isFinal: Bool = false) {
+        transcript.update(text, startMs: startMs, endMs: endMs, isFinal: isFinal)
+    }
     #endif
 
     // MARK: - Kept as it goes

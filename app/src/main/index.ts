@@ -49,7 +49,7 @@ import { trayWindowEnd } from './trayMenu'
 import { asrFor, SetupController } from './setup'
 import { fakeMeasure, fakeParakeetMeasure, fakeParakeetTry, measureParakeet, measureSpeed, speedClipPath, speedStore, stopTiming } from './asr/speedCheck'
 import { killStale, parakeetServerPath, vadModelPath, whisperServerPath } from './asr/server'
-import { asrKillSwitch, parakeetCovers } from './asr/parakeet'
+import { asrKillSwitch, needsWhisper } from './asr/parakeet'
 import { createRereads } from './asr/reread'
 import { openStore, type Store } from './store'
 import { calendars, eventIds, matchesEvent, setCalendarSelection, setCalendarOwnEmail, calendarStatus, createHelperRunner, helperPath, killAllHelpers, refreshCalendarStatus, requestCalendarAccess, runHelper, setCalendarLinkSource, systemCalendarStatus, setCalendarSupported, setHelper, upcoming, type CalEvent } from './calendar'
@@ -89,6 +89,8 @@ import type { ContextChip } from '../shared/askContext'
 import { Library } from './library/store'
 import { createEmbedder } from './library/embedder'
 import { createIndexer } from './library/indexer'
+import { betaOn } from '../shared/beta'
+import { agentEnabled } from './library/agent'
 import { hookConversations } from './library/conversations'
 import { hookShare } from './share'
 import { hookBackup } from './backupIpc'
@@ -106,6 +108,7 @@ import { deleteRecording } from './deleteRecording'
 import { AUDIO_SCHEME, audioExts, createAudioHandler, playbackFile, trackFile, type AudioExt } from './audio'
 import { helperDecode, wavDecode } from './asr/backfill'
 import { finishQuit, hookUpdates, isPreviewBuild, updatesOn } from './updates'
+import { companionDeviceName } from './companion/deviceName'
 import { createCompanion, type Companion } from './companion'
 import { askSources } from './companion/handlers'
 import { hookCompanion } from './companion/ipc'
@@ -270,12 +273,12 @@ function createSetup(): SetupController {
 const parakeetOff = (): string | null => asrKillSwitch(process.env, loadSettings(join(userDataDir(), 'settings.json')))
   ?? (isFake() || existsSync(parakeetServerPath()) ? null : 'parakeet-server is not in this build')
 /**
- * The bigger whisper is wanted next to Parakeet: a meeting was in a language Parakeet doesn't cover, or Multi-language
- * is picked on a computer whose own language is one (so its first such meeting is already read well).
+ * The bigger whisper is wanted next to Parakeet: a meeting was in a language Parakeet doesn't cover, or the spoken
+ * language picked needs it (needsWhisper).
  */
 const wantsWhisper = (): boolean => {
   const s = loadSettings(join(userDataDir(), 'settings.json'))
-  return s.asrWhisperWanted === true || (spokenSetting(s) === 'multi' && !parakeetCovers(localeOf(s, systemLocale())))
+  return s.asrWhisperWanted === true || needsWhisper(spokenSetting(s), localeOf(s, systemLocale()))
 }
 /** the speech program being timed keeps its pid here: one left running when Faisselle quit mid-timing is ended at the next start */
 const timingPid = () => join(userDataDir(), 'speech-timing.pid')
@@ -672,7 +675,7 @@ app.whenReady().then(() => {
   // set once the voice model's download exists, further down
   let speakersApartChanged: (() => void) | undefined
   const preferences = hookPreferences({
-    betaChanged: (key) => { if (key === 'tellSpeakersApart') speakersApartChanged?.() },
+    betaChanged: (key) => { if (key === 'tellSpeakersApart') speakersApartChanged?.(); if (key === 'askAgent') conversations.refresh() },
     detectionChanged: on => detectionChanged(on),
     usedGranola,
     recordingPillChanged: on => recordingPillChanged(on),
@@ -1038,6 +1041,9 @@ app.whenReady().then(() => {
   }
   // Both Ask surfaces share saved conversations and the same recording-first model queue.
   const conversations = hookConversations({
+    betaEnabled: () => betaOn(loadSettings(settingsFile), 'askAgent'),
+    locale: () => app.getSystemLocale(),
+    agentEnabled: () => agentEnabled(true, bundledCatalog.models.find(m => m.builds.some(b => basename(setup.notesPath() ?? '') === b.url.split('/').pop()))?.id),
     store, library, indexer, embedder, queue, model,
     send: (v) => {
       win?.webContents.send('conversations:changed', v)
@@ -1087,6 +1093,12 @@ app.whenReady().then(() => {
     return result.waitsForTranscript ? { waitsForTranscript: true } : result.id
   })
   ipcMain.on('conversations:stop', (_e, id: unknown) => { if (isId(id)) conversations.stop(id) })
+  ipcMain.handle('conversations:regenerate', (_e, id: unknown, turnId: unknown) => {
+    if (!isId(id) || typeof turnId !== 'number' || !Number.isSafeInteger(turnId) || turnId <= 0) return null
+    if (askUnavailable()) return { waitsForMeeting: true }
+    const result = conversations.regenerate(id, turnId)
+    return result.waitsForTranscript ? { waitsForTranscript: true } : result.id
+  })
   ipcMain.on('conversations:warm', (_e, id: unknown) => { if (isId(id)) conversations.warm(id) })
   ipcMain.handle('conversations:rename', (_e, id: unknown, title: unknown) => { if (isId(id) && typeof title === 'string') conversations.rename(id, title) })
   ipcMain.handle('conversations:delete', (_e, id: unknown) => { if (isId(id)) conversations.remove(id) })
@@ -1400,7 +1412,7 @@ app.whenReady().then(() => {
   if (companionOn && !safeStorage.isEncryptionAvailable()) console.warn('COMPANION key not sealed: no system keychain')
   const companionReady = !companionOn ? Promise.resolve(undefined) : createCompanion({
     store, userDataDir: userDataDir(), seal: sealSecret, open: openSecret, appVersion: app.getVersion(),
-    deviceName: () => os.hostname().replace(/\.local$/i, ''), recording: () => !!activeMeeting(),
+    deviceName: companionDeviceName, recording: () => !!activeMeeting(),
     log: (...parts) => console.info(...parts),
     // the phone's question asked like one in Ask (it is kept there too), answered once it's written
     ask: async (question, scope) => {

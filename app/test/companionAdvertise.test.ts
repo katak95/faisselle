@@ -1,14 +1,24 @@
 import { EventEmitter } from 'node:events'
 import dgram from 'node:dgram'
+import { createRequire } from 'node:module'
 import { networkInterfaces } from 'node:os'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { bonjourAdvertiser, type Advertiser } from '../src/main/companion/advertise'
 
 vi.mock('node:os', () => ({ networkInterfaces: vi.fn() }))
+const require = createRequire(import.meta.url)
+const systemOs: typeof import('node:os') = require('node:os')
+const dns: { decode(buffer: Buffer): { answers?: { type: string; data: unknown; ttl: number }[] } } = require('dns-packet')
+const interfaces = (address: string, name = 'en0'): ReturnType<typeof networkInterfaces> => ({ [name]: [{ family: 'IPv4', internal: false, address, netmask: '255.255.255.0', cidr: `${address}/24`, mac: '02:00:00:00:00:01' }] })
+function network(value: ReturnType<typeof networkInterfaces>) {
+  vi.mocked(networkInterfaces).mockReturnValue(value)
+  vi.mocked(systemOs.networkInterfaces).mockReturnValue(value)
+}
 
 class Socket extends EventEmitter {
   error: NodeJS.ErrnoException | null = null
   sent = 0
+  packets: ReturnType<typeof dns.decode>[] = []
   close = vi.fn((cb?: () => void) => cb?.())
   bind(_port: number, _address: unknown, cb: () => void) { setTimeout(() => { this.emit('listening'); cb() }, 0) }
   address() { return { port: 5353 } }
@@ -19,19 +29,27 @@ class Socket extends EventEmitter {
   setMulticastInterface() {}
   send(_buffer: Buffer, _offset: number, _length: number, _port: number, _address: string, cb: (error: NodeJS.ErrnoException | null) => void) {
     this.sent++
+    this.packets.push(dns.decode(_buffer))
     const error = this.error
     setTimeout(() => cb(error), 0)
   }
 }
 
 let socket: Socket
+let sockets: Socket[]
 let adv: Advertiser
 const advert = { name: 'Faisselle test', port: 50500, txt: { pairing: '1' } }
 beforeEach(() => {
   vi.useFakeTimers()
   socket = new Socket()
-  vi.spyOn(dgram, 'createSocket').mockReturnValue(socket as unknown as ReturnType<typeof dgram.createSocket>)
-  vi.mocked(networkInterfaces).mockReturnValue({ en0: [{ family: 'IPv4', internal: false, address: '192.0.2.2', netmask: '255.255.255.0', cidr: '192.0.2.2/24', mac: '00:00:00:00:00:00' }] })
+  sockets = []
+  vi.spyOn(dgram, 'createSocket').mockImplementation(() => {
+    const next = sockets.length ? new Socket() : socket
+    sockets.push(next)
+    return next as unknown as ReturnType<typeof dgram.createSocket>
+  })
+  vi.spyOn(systemOs, 'networkInterfaces')
+  network(interfaces('192.0.2.2'))
   adv = bonjourAdvertiser(vi.fn())
   adv.onFailure = vi.fn()
   adv.onRecovery = vi.fn()
@@ -125,4 +143,72 @@ it('stops retries and ignores late send results after cancellation or destructio
   expect(socket.close).toHaveBeenCalledTimes(1)
   expect(adv.onFailure).toHaveBeenCalledTimes(1)
   expect(adv.onRecovery).not.toHaveBeenCalled()
+})
+
+
+const addresses = (s: Socket) => s.packets.flatMap(p => p.answers ?? []).filter(r => r.type === 'A' && r.ttl > 0).map(r => r.data)
+it('rebuilds the advert and socket after an address change, without restarting the companion', async () => {
+  adv.publish(advert)
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(addresses(socket)).toContain('192.0.2.2')
+  expect(sockets).toHaveLength(1)
+  network(interfaces('198.51.100.9'))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(addresses(sockets.at(-1)!)).toContain('198.51.100.9')
+  expect(sockets).toHaveLength(2)
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(addresses(sockets[1])).toContain('198.51.100.9')
+  expect(addresses(sockets[1])).not.toContain('192.0.2.2')
+  expect(sockets[1].packets.flatMap(p => p.answers ?? []).find(r => r.type === 'SRV' && r.ttl > 0)?.data).toMatchObject({ port: advert.port })
+  const recovered = vi.mocked(adv.onRecovery!).mock.calls.length
+  socket.emit('error', Object.assign(new Error('old socket'), { code: 'EACCES' }))
+  expect(adv.onFailure).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(sockets).toHaveLength(2)
+  expect(adv.onRecovery).toHaveBeenCalledTimes(recovered)
+})
+
+it('handles Wi-Fi off and back on, including the same address, and a newly named interface', async () => {
+  adv.publish(advert)
+  await vi.advanceTimersByTimeAsync(2000)
+  network({})
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(socket.close).toHaveBeenCalledOnce()
+  expect(sockets).toHaveLength(1)
+  expect(adv.onFailure).not.toHaveBeenCalled()
+  network(interfaces('192.0.2.2'))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(sockets).toHaveLength(2)
+  expect(addresses(sockets[1])).toContain('192.0.2.2')
+  network(interfaces('192.0.2.2', 'en5'))
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(sockets).toHaveLength(3)
+  expect(sockets[1].close).toHaveBeenCalledOnce()
+  expect(addresses(sockets[2])).toContain('192.0.2.2')
+})
+
+it('does not republish for reordered interfaces, and cannot resurrect after stop or destroy', async () => {
+  const first = interfaces('192.0.2.2'), second = interfaces('198.51.100.9', 'en5')
+  network({ ...first, ...second })
+  adv.publish(advert)
+  await vi.advanceTimersByTimeAsync(2000)
+  network({ ...second, ...first })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(sockets).toHaveLength(1)
+  expect(adv.onRecovery).toHaveBeenCalledOnce()
+  adv.stop()
+  network(interfaces('203.0.113.8'))
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(sockets).toHaveLength(1)
+  adv.publish(advert)
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(sockets).toHaveLength(2)
+  expect(addresses(sockets[1])).toContain('203.0.113.8')
+  const done = adv.destroy?.()
+  await vi.advanceTimersByTimeAsync(10)
+  await done
+  network(interfaces('198.51.100.7'))
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(sockets).toHaveLength(2)
+  expect(sockets[1].close).toHaveBeenCalledOnce()
 })

@@ -16,21 +16,26 @@ export function LevelBars({ height, className = '', testId, paused = false, stil
     const media = window.matchMedia('(prefers-reduced-motion: reduce)')
     const clock = () => performance.timeOrigin + performance.now()
     let playing = false, animations: Animation[] = [], deadline: ReturnType<typeof setTimeout> | undefined
+    let presented: ((at: number) => ReturnType<typeof speechAt>) | undefined
     const cancel = () => { for (const animation of animations) animation.cancel(); animations = [] }
 
     function sync() {
       clearTimeout(deadline)
       cancel()
-      const now = clock(), anchor = recent.current, voice = speechAt(anchor, now)
+      const now = clock(), anchor = recent.current, voice = presented?.(now) ?? speechAt(anchor, now)
       const visible = document.visibilityState === 'visible'
       playing = visible && !paused && anchor.speaking && now < anchor.at + SPEECH_PACKET_TIMEOUT
       const marker = stillBars && (paused || media.matches)
       const drive = visible && !paused ? voice.drive : 0
       const duration = playing ? (1 - drive) * RISE : drive * FALL
-      const planAt = (ms: number) => speechBars({
-        drive: Math.min(1, Math.max(0, drive + ms / (playing ? RISE : -FALL))),
-        phase: voice.phase + ms,
-      }, media.matches, restOpacity)
+      const rising = playing
+      const stateAt = (ms: number) => ({
+        drive: Math.min(1, Math.max(0, drive + ms / (rising ? RISE : -FALL))),
+        phase: voice.phase + (rising ? ms : Math.min(ms, duration)),
+      })
+      // Packet gates retarget the displayed envelope; late capture anchors must not skip its rise or fall.
+      presented = at => stateAt(Math.max(0, at - now))
+      const planAt = (ms: number) => speechBars(stateAt(ms), media.matches, restOpacity)
       const plan = planAt(0)
       bars.forEach((bar, i) => {
         const value = marker ? [.35, .525, .7, .525, .35][i] : plan.heights[i]

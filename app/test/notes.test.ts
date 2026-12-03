@@ -7,7 +7,7 @@ import { hookNotes, NOTES_MAX } from '../src/main/notes'
 import { createQueue } from '../src/main/notes/queue'
 import type { Llm } from '../src/main/notes/enhance'
 import type { NoteView } from '../src/shared/types'
-import { attendeeMembership } from '../src/shared/people'
+import { attendeeMembership, matchingEmailAttendee } from '../src/shared/people'
 
 const dirs: string[] = []
 const stores: Store[] = []
@@ -551,6 +551,20 @@ describe('a title from the notes', () => {
     await s.notes.writeAgain(s.m.id); await wait(30)
     expect(s.store.meeting(s.m.id)).toMatchObject({ title: 'Title 2', titleSource: 'auto' })
   })
+})
+
+it('filling an email-only attendee name neither shows the change notice nor rewrites the Summary', async () => {
+  const s = setup(), email = 'jquill@example.test'
+  s.store.updateMeeting(s.m.id, { attendees: [{ name: email, email }] })
+  const before = s.store.meeting(s.m.id)!.attendees
+  s.store.setNotes(s.m.id, { enhanced: 'Saved summary' })
+  s.store.setWrittenWith(s.m.id, attendeeMembership(before))
+  const match = matchingEmailAttendee('Jamie Quill', before)!
+  s.store.updateMeeting(s.m.id, { attendees: [{ ...match, name: 'Jamie Quill' }] })
+  s.notes.applyPeople(s.m.id)
+  await wait(60)
+  expect(s.notes.view(s.m.id)).toMatchObject({ peopleChanged: false, enhanced: 'Saved summary' })
+  expect(s.prompts).toEqual([])
 })
 
 it('inline renaming never rewrites a Summary, even while it is being generated', async () => {

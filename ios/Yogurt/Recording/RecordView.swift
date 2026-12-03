@@ -49,9 +49,25 @@ struct RecordView: View {
             if preview {
                 recording.startPreview()
                 pickingLanguage = UserDefaults.standard.bool(forKey: "openRecordLanguage")
+                if UserDefaults.standard.bool(forKey: "previewLongTranscript") {
+                    var partial = ""
+                    for i in 0..<240 {
+                        guard !Task.isCancelled, recording.state.phase == .recording else { break }
+                        partial += partial.isEmpty ? "We can review the next part of the plan." : " We can review the next part of the plan."
+                        let start = 56_000 + (i / 40) * 40_000
+                        let end = 57_000 + i * 1000
+                        recording.previewTranscript(partial, startMs: start, endMs: end)
+                        try? await Task.sleep(for: .milliseconds(250))
+                        if i % 40 == 39 {
+                            recording.previewTranscript(partial, startMs: start, endMs: end, isFinal: true)
+                            partial = ""
+                        }
+                    }
+                    return
+                }
                 for phrase in ["Leo said he", "Leo says he can", "Leo said he can review it on"] {
                     guard !Task.isCancelled, recording.state.phase == .recording else { break }
-                    recording.previewVolatile(phrase)
+                    recording.previewTranscript(phrase)
                     try? await Task.sleep(for: .milliseconds(750))
                 }
                 return
@@ -105,19 +121,8 @@ struct RecordView: View {
                     .accessibilityIdentifier("record-more")
                 }
             }
-            HStack(alignment: .center, spacing: 14) {
-                TimelineView(.periodic(from: .now, by: 0.25)) { context in
-                    Text(elapsed(recording.state.elapsed(at: context.date)))
-                        .font(.largeTitle.weight(.semibold).monospacedDigit())
-                        .foregroundStyle(Theme.heading)
-                        .contentTransition(.numericText())
-                        .accessibilityLabel(S.recordedTime)
-                        .accessibilityValue(elapsed(recording.state.elapsed(at: context.date)))
-                }
-                LevelMeter(level: { recording.level }, still: recording.state.phase != .recording)
-                    .frame(height: 24)
-                    .accessibilityLabel(S.micLevel)
-            }
+            RecordingMeter(elapsedAt: { recording.state.elapsed(at: $0) },
+                           level: { recording.level }, still: recording.state.phase != .recording)
             if let notice = recording.transcriptNotice {
                 Text(notice).font(.footnote).foregroundStyle(Theme.muted).multilineTextAlignment(.leading)
                     .padding(.top, 4)
@@ -261,38 +266,91 @@ struct RecordView: View {
             if moveToTrash { trashed(id) } else { saved(id) }
         }
     }
+}
 
-    private func elapsed(_ s: TimeInterval) -> String { Format.offset(Int(s * 1000)) }
+/// The recording timer and its live microphone meter, also shown in onboarding.
+struct RecordingMeter: View {
+    let elapsedAt: (Date) -> TimeInterval
+    let level: () -> Double
+    let still: Bool
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 14) {
+            TimelineView(.periodic(from: .now, by: 0.25)) { context in
+                Text(Format.offset(Int(elapsedAt(context.date) * 1000)))
+                    .font(.largeTitle.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(Theme.heading)
+                    .contentTransition(.numericText())
+                    .accessibilityLabel(S.recordedTime)
+                    .accessibilityValue(Format.offset(Int(elapsedAt(context.date) * 1000)))
+            }
+            LevelMeter(level: level, still: still)
+                .frame(height: 24)
+                .accessibilityLabel(S.micLevel)
+        }
+    }
 }
 
 struct LiveTranscriptView: View {
     let transcript: LiveTranscript
     let live: Bool
-    @State private var settled: [RoomBubble] = []
-
-    private var bubbles: [RoomBubble] {
-        guard let pending = transcript.pendingLine else { return settled }
-        var result = settled
-        RoomBubble.append(pending, live: live, to: &result)
-        return result
-    }
+    @State private var position = ScrollPosition(edge: .bottom)
+    @State private var following = true
+    @State private var atBottom = true
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 5) {
+            VStack(alignment: .leading, spacing: 5) {
                 if transcript.lines.isEmpty && transcript.volatile.isEmpty {
                     Text(live ? S.listening : S.transcriptWaiting)
                         .font(.subheadline).foregroundStyle(Theme.muted)
                 }
-                ForEach(bubbles) { bubble in
+                ForEach(transcript.bubbles(live: live)) { bubble in
                     RoomTranscriptBubble(bubble: bubble)
+                        .accessibilityIdentifier("record-bubble-\(bubble.id)")
                 }
             }
             .padding(.top, 16).padding(.bottom, 24)
         }
-        .onChange(of: transcript.lines, initial: true) { _, lines in settled = RoomBubble.group(lines) }
-        .defaultScrollAnchor(.bottom)
+        .scrollPosition($position)
         .defaultScrollAnchor(.top, for: .alignment)
+        .onScrollGeometryChange(for: Bool.self) { geometry in
+            geometry.contentSize.height - geometry.visibleRect.maxY <= 44
+        } action: { _, bottom in
+            atBottom = bottom
+        }
+        .onScrollPhaseChange { _, phase, context in
+            switch phase {
+            case .tracking, .interacting, .decelerating:
+                following = false
+            case .idle:
+                following = context.geometry.contentSize.height - context.geometry.visibleRect.maxY <= 44
+                if following { position.scrollTo(edge: .bottom) }
+            case .animating: break
+            @unknown default: break
+            }
+        }
+        .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+            if following { position.scrollTo(edge: .bottom) }
+        }
+        .overlay(alignment: .bottomTrailing) {
+            if !following && !atBottom {
+                Button {
+                    following = true
+                    position.scrollTo(edge: .bottom)
+                } label: {
+                    Label(S.jumpToLatest, systemImage: "arrow.down")
+                        .labelStyle(.iconOnly)
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(Theme.ink)
+                        .frame(width: 44, height: 44)
+                        .background(Theme.card, in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("record-jump-to-latest")
+                .padding(.bottom, 8)
+            }
+        }
         .scrollIndicators(.hidden)
     }
 }

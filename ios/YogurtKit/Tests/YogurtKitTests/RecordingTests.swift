@@ -292,6 +292,107 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
 }
 
 @Suite struct RoomTranscriptTests {
+    private func words(_ bubble: RoomBubble) -> String {
+        [bubble.text, bubble.liveText].filter { !$0.isEmpty }.joined(separator: " ")
+    }
+
+    @Test func everySnapshotKeepsTheLiveBubbleThroughCorrectionsAndFinalization() throws {
+        var transcript = LiveTranscript()
+        transcript.update("The first topic is ready.", startMs: 0, endMs: 1000, isFinal: true)
+        for (partial, final) in [("Next we", false), ("Next we can review", false), ("Next we could review it.", true)] {
+            transcript.update(partial, startMs: 3000, endMs: 5000, isFinal: final)
+            let bubbles = transcript.bubbles()
+            #expect(bubbles.map(\.id) == [0, 1])
+            #expect(bubbles.map(words) == ["The first topic is ready.", partial])
+            #expect(bubbles.allSatisfy { !words($0).isEmpty })
+            #expect(bubbles.last?.startMs == 3000)
+        }
+        #expect(try #require(transcript.bubbles().last).liveText.isEmpty)
+    }
+
+    @Test func continuousSpeechSplitsWithoutRemovingEarlierBubbles() {
+        var transcript = LiveTranscript()
+        var expected = [String]()
+        for i in 0..<200 {
+            let phrase = "We can review the next part of the plan."
+            let before = transcript.bubbles()
+            transcript.update(phrase, startMs: i * 1000, endMs: i * 1000 + 900, isFinal: false)
+            let partial = transcript.bubbles()
+            #expect(Array(partial.map(\.id).prefix(before.count)) == before.map(\.id))
+            #expect(Array(partial.dropLast().map(words).prefix(max(0, before.count - 1))) == before.dropLast().map(words))
+            transcript.update(phrase, startMs: i * 1000, endMs: i * 1000 + 900, isFinal: true)
+            let final = transcript.bubbles()
+            #expect(final.map(\.id) == partial.map(\.id))
+            #expect(final.map(words) == partial.map(words))
+            #expect(final.allSatisfy { !words($0).isEmpty && words($0).count <= RoomBubble.maxCharacters })
+            expected.append(phrase)
+            #expect(final.map(words).joined(separator: " ") == expected.joined(separator: " "))
+        }
+        #expect(transcript.bubbles().count > 20)
+    }
+
+    @Test func oneLongPartialAndFinalHaveTheSameBoundaries() {
+        var transcript = LiveTranscript()
+        let sentence = "We can review this part of the plan."
+        let text = Array(repeating: sentence, count: 100).joined(separator: " ")
+        transcript.update(text, startMs: 0, endMs: 60_000, isFinal: false)
+        let partial = transcript.bubbles()
+        transcript.update(text, startMs: 0, endMs: 60_000, isFinal: true)
+        let final = transcript.bubbles()
+        #expect(partial.map(\.id) == final.map(\.id))
+        #expect(partial.map(words) == final.map(words))
+        #expect(final.map(words).joined(separator: " ") == text)
+        #expect(final.allSatisfy { words($0).count <= RoomBubble.maxCharacters })
+        #expect(final == RoomBubble.group(transcript.settled))
+        // Greedy whole-word boundaries do not depend on how the recognizer batches its results.
+        var phrases = LiveTranscript()
+        for i in 0..<100 { phrases.update(sentence, startMs: i * 600, endMs: (i + 1) * 600, isFinal: true) }
+        #expect(phrases.bubbles().map(words) == final.map(words))
+    }
+
+    @Test func aGrowingPartialKeepsCompletedParagraphsAndSplitsAtASentence() {
+        var transcript = LiveTranscript()
+        let sentence = "We can review this part of the plan."
+        var text = ""
+        for i in 0..<100 {
+            let before = transcript.bubbles()
+            text += text.isEmpty ? sentence : " " + sentence
+            transcript.update(text, startMs: 0, endMs: (i + 1) * 1000, isFinal: false)
+            let after = transcript.bubbles()
+            #expect(Array(after.map(\.id).prefix(before.count)) == before.map(\.id))
+            #expect(Array(after.map(words).prefix(max(0, before.count - 1))) == before.dropLast().map(words))
+            #expect(after.allSatisfy { !words($0).isEmpty && words($0).count <= RoomBubble.maxCharacters })
+        }
+        #expect(transcript.bubbles().first?.liveText == Array(repeating: sentence, count: 8).joined(separator: " "))
+    }
+
+    @Test(arguments: ["你好世界", "กขคง", "👩🏽‍💻", "a"])
+    func textWithoutSpacesHasABoundAndKeepsWholeCharacters(_ unit: String) {
+        let text = String(repeating: unit, count: 400)
+        var transcript = LiveTranscript()
+        transcript.update(text, startMs: 0, endMs: 60_000, isFinal: false)
+        let partial = transcript.bubbles()
+        #expect(partial.count > 1)
+        #expect(partial.allSatisfy { !words($0).isEmpty && words($0).count <= RoomBubble.maxCharacters })
+        #expect(partial.map(words).joined() == text)
+        transcript.update(text, startMs: 0, endMs: 60_000, isFinal: true)
+        #expect(transcript.bubbles().map(words) == partial.map(words))
+        #expect(transcript.bubbles().map(\.id) == partial.map(\.id))
+    }
+
+    @Test func pauseAndLanguageRestartKeepTheDisplayedWordsAndIds() {
+        var transcript = LiveTranscript()
+        transcript.update("One more point", startMs: 0, endMs: 900, isFinal: false)
+        let live = transcript.bubbles()
+        #expect(transcript.bubbles(live: false).map(words) == live.map(words))
+        transcript.restart(at: 1000)
+        #expect(transcript.bubbles().map(\.id) == live.map(\.id))
+        #expect(transcript.bubbles().map(words) == live.map(words))
+        transcript.update("and the next point", startMs: 2000, endMs: 2900, isFinal: false)
+        #expect(transcript.bubbles().map(\.id) == [0, 1])
+        #expect(transcript.bubbles().first?.text == "One more point")
+    }
+
     @Test func bubblesAndTimeLabelsUseDifferentPausesFromThePreviousEnd() {
         let bubbles = RoomBubble.group([
             .init(startMs: 2000, endMs: 6000, text: "One."),

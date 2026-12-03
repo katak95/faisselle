@@ -1,6 +1,7 @@
 // Faisselle's Mac helper: the calendars this Mac already has (iCloud, Google, Exchange… added in System Settings →
 // Internet Accounts) through EventKit, and which apps are using the microphone (Core Audio, macOS 14+).
 // Prints JSON; errors go to stderr with exit 1.
+//   yogurt-mac computer-name         → {"name":string}: the name in System Settings, or empty if unavailable
 //   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
 //   yogurt-mac calendar-auth         → asks once (the system's own prompt), then the status
 //   yogurt-mac events FROM TO        → meetings between two ISO dates (all-day and cancelled ones left out)
@@ -29,6 +30,7 @@ import AppKit
 import CoreAudio
 import EventKit
 import Foundation
+import SystemConfiguration
 
 let store = EKEventStore()
 let iso = ISO8601DateFormatter()
@@ -620,6 +622,9 @@ func watchMic() {
 
 let args = Array(CommandLine.arguments.dropFirst())
 switch args.first {
+case "computer-name":
+  let name = SCDynamicStoreCopyComputerName(nil, nil) as String?
+  out(["name": name ?? ""])
 case "calendar-status":
   out(["status": status()])
 case "calendar-auth":
@@ -709,5 +714,5 @@ case "call-watch":
 case "mic-devices":
   out(["devices": inputDevices()])
 default:
-  fail("usage: yogurt-mac calendar-status | calendar-auth | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
+  fail("usage: yogurt-mac computer-name | calendar-status | calendar-auth | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
 }

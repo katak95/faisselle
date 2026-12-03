@@ -70,8 +70,11 @@ private struct LiveBubbleText: View {
     }
 
     private var inlineText: Text {
+        // Render this snapshot immediately; onChange retains arrival times for the next update.
+        var current = arrivals
+        current.update(partial, at: .now)
         var result = Text(verbatim: settled.isEmpty ? "" : settled + " ")
-        for word in arrivals.words {
+        for word in current.words {
             let fragment = Text(verbatim: word.text).foregroundStyle(Theme.muted).customAttribute(Arrival(date: word.arrived))
             result = Text("\(result)\(fragment)")
         }

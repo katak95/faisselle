@@ -106,7 +106,7 @@ function Recording({ view }: { view: WidgetView }) {
   const card = useRef<HTMLDivElement>(null)
   const muted = micIsOff(view.micState)
   const showFeedback = view.micState === 'unconfirmed' || view.micState === 'still-off'
-  const hover = useWidgetMorph(card, !!view.note || showFeedback, time, muted)
+  const hover = useWidgetMorph(card, (!!view.note && !view.note.passed) || showFeedback, time, muted)
   const press = useDragOrClick(() => window.yogurt.widget.open(), hover)
   return <RecordingPill ref={card} time={time} expanded={hover.open} muted={muted} data-testid="widget" data-kind="recording" role={hover.open ? 'group' : 'button'} tabIndex={0}
     className="widget-morph" {...press}
@@ -114,8 +114,8 @@ function Recording({ view }: { view: WidgetView }) {
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) hover.focus(false) }}
     onMouseMove={e => hover.pointer(e.clientX, e.clientY)}
     onMouseLeave={() => hover.pointer(-1, -1)}
-    aria-label={[t('Open {title}', { title: view.title }), muted && t('Mic off in Faisselle')].filter(Boolean).join('. ')} title={view.note?.text ?? t('Recording {title}', { title: view.title })}>
-    {hover.open && <MicToggle pill id={view.meetingId} state={view.micState} />}
+    aria-label={[t('Recording {title}', { title: view.title }), muted && t('Mic off in Faisselle')].filter(Boolean).join('. ')} title={view.note?.text ?? t('Recording {title}', { title: view.title })}>
+    <div className="widget-mic-control" inert={!hover.open}><MicToggle pill id={view.meetingId} state={view.micState} /></div>
     <Preview view={view} open={hover.open} />
   </RecordingPill>
 }

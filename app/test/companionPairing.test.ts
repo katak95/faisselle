@@ -37,6 +37,41 @@ async function make(o: Partial<CompanionDeps> = {}) {
 const devices = (store: ReturnType<typeof openStore>) => store.db.prepare('SELECT id, name, public_key FROM companion_devices').all()
 
 describe('companion pairing', () => {
+  it('reads the current desktop name at pairing and keeps it out of the advert', async () => {
+    let name = 'Old fixture name'
+    const { c, adverts } = await make({ deviceName: () => name })
+    name = "Alex's MacBook Pro"
+    const { code } = await c.startPairing()
+    const result = await pairAsPhone(c.port()!, code, generateKeyPair())
+    expect(result.result.type).toBe('pairOk')
+    expect(result.desktop!.name).toBe(name)
+    expect(JSON.stringify(result.start)).not.toContain(name)
+    for (const advert of adverts.filter(a => a !== null)) {
+      expect(advert.name).toBe(`Faisselle ${c.desktopId.slice(0, 8)}`)
+      expect(Object.keys(advert.txt).sort()).toEqual(['id', 'pairing', 'v'])
+    }
+  })
+
+  it('binds the default listener to every IPv4 interface rather than the startup address', async () => {
+    const realListen = Server.prototype.listen
+    using listen = vi.spyOn(Server.prototype, 'listen').mockImplementation(function (this: Server, ...args: unknown[]) {
+      expect(args[1]).toBe('0.0.0.0')
+      // Exercise the listener with synthetic clients without exposing the test on the LAN.
+      return Reflect.apply(realListen, this, [args[0], '127.0.0.1', args[2]])
+    })
+    const { c } = await make({ host: undefined })
+    const { code } = await c.startPairing()
+    const port = c.port()
+    const phone = generateKeyPair()
+    const paired = await pairAsPhone(port!, code, phone)
+    expect(paired.result.type).toBe('pairOk')
+    const connection = await session(port!, phone, paired.desktop!.key)
+    expect((await connection.request('hello', { schema: 1 })).type).toBe('ok')
+    connection.close()
+    expect(c.port()).toBe(port)
+    expect(listen).toHaveBeenCalledOnce()
+  })
+
   it.each([
     ['iPhone18,1', 'iPhone 17 Pro'],
     ['iPhone999,1', 'iPhone'],

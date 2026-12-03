@@ -1,6 +1,7 @@
 import LocalAuthentication
 import SwiftUI
 import UIKit
+import os
 import YogurtKit
 
 @main
@@ -89,6 +90,7 @@ final class AppModel {
     let library: Library
     /// the real sync with the paired computer
     let sync: SyncEngine
+    @ObservationIgnored private var watchReceiver: WatchReceiver?
     #if DEBUG
     /// "Try with sample meetings" and the screenshot launch arguments, in a file of their own
     let preview: PreviewSyncEngine
@@ -145,10 +147,23 @@ final class AppModel {
         guard let samples = try? Library(folder: support.appending(path: "Yogurt samples", directoryHint: .isDirectory)) else { return nil }
         let model = AppModel(library: library, sync: sync, preview: PreviewSyncEngine(store: samples.store), samples: samples)
         model.applyLaunchArguments()
+        model.startWatchReceiver()
         return model
         #else
-        return AppModel(library: library, sync: sync)
+        let model = AppModel(library: library, sync: sync)
+        model.startWatchReceiver()
+        return model
         #endif
+    }
+
+    private func startWatchReceiver() {
+        do { watchReceiver = try WatchReceiver(model: self) }
+        catch { Logger(subsystem: "so.yogurt.ios", category: "watch-transfer").error("Watch inbox unavailable: \(String(describing: error), privacy: .public)") }
+    }
+
+    func resumeWatchTransfers() {
+        if watchReceiver == nil { startWatchReceiver() }
+        watchReceiver?.process()
     }
 
     #if DEBUG
@@ -236,14 +251,14 @@ struct RootView: View {
         .onChange(of: phase, initial: true) { _, now in
             lock.phaseChanged(now)
             // sync runs only while Yogurt is on screen; a brief inactive (Control Centre) keeps the connection
-            if now == .active { model.sync.setForeground(true) }
+            if now == .active { model.resumeWatchTransfers(); model.sync.setForeground(true) }
             if now == .background { model.sync.setForeground(false); ShareFiles.clearOld() }
         }
     }
 }
 
-// Launch assets use P3; in-app lock surfaces retain the original sRGB purple.
-private let lockPurple = Color(.sRGB, red: 111.0 / 255, green: 0, blue: 1, opacity: 1)
+// The storyboard, opaque window backing and drip share the Record button's appearance colors.
+private let lockPurple = Color("LaunchPurple")
 
 /// The Face ID lock, above sheets. Background snapshots get a cover; temporary system alerts leave the UI alone.
 @MainActor @Observable
@@ -363,7 +378,7 @@ final class LockController: NSObject {
         if let reveal {
             revealing = true
             revealWindow?.makeKey()
-            reveal.began = .now
+            if let revealWindow { reveal.start(in: revealWindow) }
         } else {
             restoreKeyWindow()
         }
@@ -376,7 +391,7 @@ final class LockController: NSObject {
         w.windowLevel = .alert + 0.5
         let host = UIHostingController(rootView: UnlockReveal(state: state) { [weak self, weak state] in
             guard let self, self.reveal === state else { return }
-            self.finishReveal()
+            self.finishReveal(focusRecord: true)
         })
         host.view.backgroundColor = .clear
         w.backgroundColor = .clear
@@ -386,12 +401,24 @@ final class LockController: NSObject {
         w.isHidden = false
     }
 
-    private func finishReveal() {
+    private func finishReveal(focusRecord: Bool = false) {
+        let target = focusRecord && !showing ? reveal?.recordTarget : nil
+        let destination = revealWindow
+        reveal?.cancel()
         revealWindow?.isHidden = true
         revealWindow = nil
         reveal = nil
         revealing = false
         if !showing { restoreKeyWindow() }
+        if UIAccessibility.isVoiceOverRunning, let target, let destination {
+            Task { @MainActor [weak self, weak target] in
+                // Let SwiftUI unhide the real accessibility tree before moving focus.
+                await Task.yield()
+                guard let self, !self.showing, !self.revealing,
+                      let target, target.frame(in: destination) != nil else { return }
+                target.focus()
+            }
+        }
     }
 
     private func restoreKeyWindow() {
@@ -433,7 +460,6 @@ struct LaunchCover: View {
             .background { LockBackground() }
             .ignoresSafeArea()
             .accessibilityHidden(true)
-            .preferredColorScheme(.dark)
     }
 }
 
@@ -448,7 +474,7 @@ struct LockLogo: View {
 
 struct LockBackground: View {
     var body: some View {
-        Image("LaunchGradient").resizable().ignoresSafeArea()
+        lockPurple.ignoresSafeArea()
     }
 }
 
@@ -478,7 +504,6 @@ struct LockView: View {
                     }
             }
         }
-        .preferredColorScheme(.dark)
         .accessibilityAddTraits(.isModal)
     }
 

@@ -1,6 +1,7 @@
 // Compiled by check-lock.py with the unmodified production controller and phase enum.
 import Foundation
 import Observation
+import SwiftUI
 
 enum ScenePhase { case active, inactive, background }
 struct Transaction { var disablesAnimations = false }
@@ -12,7 +13,9 @@ let lockPurple = 0
 @MainActor final class UserDefaults {
     static let standard = UserDefaults()
     var lockEnabled = true
-    func bool(forKey key: String) -> Bool { precondition(key == "lockWithFaceID"); return lockEnabled }
+    func bool(forKey key: String) -> Bool {
+        precondition(key == "lockWithFaceID"); return lockEnabled
+    }
 }
 struct LAError: Error {
     enum Code { case userCancel, systemCancel, appCancel, authenticationFailed }
@@ -41,31 +44,60 @@ struct LAError: Error {
     var connectedScenes: [UIScene] = [UIWindowScene()]
 }
 @MainActor class UIView {
+    var frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+    var bounds: CGRect { CGRect(origin: .zero, size: frame.size) }
+    var isHidden = false
+    var alpha = 1.0
+    var traitCollection = 0
+    weak var superview: UIView?
+    var subviews: [UIView] = [] { didSet { for child in subviews { child.superview = self } } }
+    var window: UIWindow? { (self as? UIWindow) ?? superview?.window }
+    func addSubview(_ view: UIView) { subviews.append(view) }
+    func convert(_ rect: CGRect, to other: UIView) -> CGRect {
+        func origin(_ view: UIView) -> CGPoint {
+            let parent = view.superview.map(origin) ?? .zero
+            return CGPoint(x: parent.x + view.frame.minX, y: parent.y + view.frame.minY)
+        }
+        let from = origin(self), to = origin(other)
+        return rect.offsetBy(dx: from.x - to.x, dy: from.y - to.y)
+    }
     var backgroundColor: UIColor?
+    var transform = CGAffineTransform.identity
     var layouts = 0
     func setNeedsLayout() {}
     func layoutIfNeeded() { layouts += 1 }
     static func performWithoutAnimation(_ body: () -> Void) { body() }
 }
-@MainActor class UIViewController { let view = UIView() }
+@MainActor class UIViewController { let view = UIView(); var presentedViewController: UIViewController? }
 @MainActor final class UIHostingController<Content>: UIViewController {
     var rootView: Content
     init(rootView: Content) { self.rootView = rootView }
 }
-struct UIColor { init(_ value: Int) {}; static let clear = UIColor(0) }
+struct UIColor: Equatable {
+    let value: Int
+    init(_ value: Int) { self.value = value }
+    init(_ color: Color) { value = 3 }
+    func resolvedColor(with traits: Int) -> UIColor { self }
+    static let clear = UIColor(0)
+}
+extension Color { init(_ color: UIColor) { self = .purple } }
+enum Theme { static let accent = Color.purple }
+@MainActor enum UIAccessibility { static var isVoiceOverRunning = false }
 extension Double { static var alert: Double { 2000 }; static var normal: Double { 0 } }
-@MainActor final class UIWindow {
+@MainActor final class UIWindow: UIView {
     let windowScene: UIWindowScene?
     var windowLevel = 0.0
-    var backgroundColor: UIColor?
-    var rootViewController: UIViewController?
-    var isHidden = true
+    var rootViewController: UIViewController? { didSet { subviews = rootViewController.map { [$0.view] } ?? [] } }
     var isKey = false
-    init(windowScene: UIWindowScene) { self.windowScene = windowScene; windowScene.windows.append(self) }
+    init(windowScene: UIWindowScene) {
+        self.windowScene = windowScene
+        super.init()
+        isHidden = true
+        windowScene.windows.append(self)
+    }
     func makeKey() { windowScene?.windows.forEach { $0.isKey = false }; isKey = true }
 }
 @MainActor struct LockLayer { let lock: LockController }
-@MainActor @Observable final class UnlockRevealState { var began: Date? }
 @MainActor struct UnlockReveal { let state: UnlockRevealState; let finished: () -> Void }
 
 // PRODUCTION CONTROLLER
@@ -104,7 +136,7 @@ extension Double { static var alert: Double { 2000 }; static var normal: Double 
             precondition(lock.presentation.showsControls == (index != 0))
             precondition(lock.failure == (index == 5 ? S.unlockFailed : nil))
 
-            // Repeat the complete background/return sequence after each authentication result.
+            // This is Review's exact Replay sequence, also the background/return sequence.
             lock.phaseChanged(.background)
             precondition(lock.covered && lock.locked && lock.presentation == .waiting)
             let replay = await begin(lock)
@@ -201,12 +233,85 @@ extension Double { static var alert: Double { 2000 }; static var normal: Double 
         UserDefaults.standard.lockEnabled = false
         revealLock.phaseChanged(.active)
         precondition(!revealLock.showing && !revealLock.revealing && scene.windows.last!.isHidden && base.isKey)
-        precondition(UnlockMotion.duration == 0.2)
-        for (elapsed, expected) in [(-1.0,1.0),(0,1),(0.05,0.75),(0.1,0.5),(0.15,0.25),(0.2,0),(1,0)] {
-            precondition(abs(UnlockMotion.opacity(elapsed: elapsed) - expected) < 1e-12)
+        UserDefaults.standard.lockEnabled = true
+        for present in [true, false] {
+            let scene = UIWindowScene()
+            UIApplication.shared.connectedScenes = [scene]
+            let base = UIWindow(windowScene: scene)
+            base.isHidden = false
+            base.rootViewController = UIViewController()
+            let parent = UIView(); parent.frame = CGRect(x: 7,y: 31,width: 388,height: 840)
+            base.rootViewController!.view.addSubview(parent)
+            let target = RecordRevealTarget()
+            target.frame = CGRect(x: 13,y: 745,width: 362,height: 52)
+            target.available = present
+            parent.addSubview(target)
+            var focused = false
+            target.focus = { focused = true }
+            UIAccessibility.isVoiceOverRunning = true
+            let lock = LockController(); lock.attach()
+            let overlay = scene.windows.last!
+            let host = overlay.rootViewController as! UIHostingController<UnlockReveal>
+            precondition(host.rootView.state.recordTarget == nil, "Do not find a target before auth")
+            let attempt = await begin(lock)
+            attempt.finish(.success(true)); await waitUntil { !lock.locked }
+            let expected = CGRect(x: 20,y: 776,width: 362,height: 52)
+            precondition(host.rootView.state.landing == (present ? expected : nil), "Convert from actual view hierarchy, not screen constants")
+            if present {
+                target.frame.origin.y -= 11
+                precondition(host.rootView.state.landing == expected.offsetBy(dx: 0,dy: -11), "Follow current layout, not a stale frame")
+                parent.isHidden = true
+                precondition(host.rootView.state.landing == nil)
+                parent.isHidden = false
+                parent.alpha = 0
+                precondition(host.rootView.state.landing == nil)
+                parent.alpha = 1
+                base.rootViewController!.presentedViewController = UIViewController()
+                precondition(host.rootView.state.landing == nil, "Do not land behind a presented sheet")
+                base.rootViewController!.presentedViewController = nil
+                target.available = false
+                precondition(host.rootView.state.landing == nil && host.rootView.state.lostLanding, "Navigation or recording removed the button")
+                target.available = true
+                target.frame.origin.y = 1000
+                precondition(host.rootView.state.landing == nil, "Offscreen button is not a destination")
+                target.frame.origin.y = 745
+            }
+            host.rootView.finished()
+            await waitUntil { !lock.revealing }
+            if present { await waitUntil { focused } }
+            else { for _ in 0..<20 { await Task.yield() }; precondition(!focused) }
+            precondition(host.rootView.state.landing == nil && host.rootView.state.recordTarget == nil && !host.rootView.state.lostLanding, "Release target on completion")
+            // Background cancellation must never move focus behind the lock.
+            focused = false
+            lock.phaseChanged(.background)
+            let next = await begin(lock)
+            let interrupted = scene.windows.last!.rootViewController as! UIHostingController<UnlockReveal>
+            next.finish(.success(true)); await waitUntil { !lock.locked }
+            interrupted.rootView.finished()
+            lock.phaseChanged(.background)
+            for _ in 0..<20 { await Task.yield() }
+            precondition(!focused && interrupted.rootView.state.recordTarget == nil)
+            UIAccessibility.isVoiceOverRunning = false
         }
-        print("PASS: production lock states: cold launch, Replay/return, success/false/cancels/error, duplicate triggers, stale results, prompts on/off, background notification/layout, unavailable auth")
-        print("PASS: product fade: held until lock window hides, key window restored, background cancels/rearms, stale completion ignored, inactive alert does not interrupt/replay, disabling the lock removes a prepared reveal")
-        print("PASS: actual reveal opacity: the same 200ms fade for everyone, clamped endpoints and quarter-duration samples")
+        for size in [CGSize(width: 375,height: 667), CGSize(width: 402,height: 874), CGSize(width: 874,height: 402)] {
+            let rect = CGRect(origin: .zero,size: size)
+            for target in [CGRect(x: 20,y: size.height-98,width: size.width-40,height: 52),
+                           CGRect(x: 40,y: size.height-140,width: size.width-90,height: 92)] {
+                for step in 0...120 {
+                    let progress = Double(step)/120
+                    let path = UnlockMotion.buttonFlow(progress: progress,landing: target,in: rect)
+                    precondition(path.contains(CGPoint(x: target.midX,y: target.midY)), "Always cover the real button until takeover")
+                    if progress >= 0.86 { precondition(path.boundingRect == target, "Exact final landing frame") }
+                }
+                let offscreen = UnlockMotion.buttonFlow(progress: 1,landing: nil,in: rect)
+                precondition(!offscreen.boundingRect.intersects(rect), "Absent target must clear below the screen")
+            }
+        }
+        print("PASS: real target discovery, nested coordinate conversion, changing layout, hidden/transparent/offscreen/sheet/navigation rejection, completion focus and interrupted-focus cancellation; exact capsule bounds and absent-target drain")
+        precondition(UnlockMotion.duration == 0.64 && UnlockMotion.fade == 0.2)
+        for elapsed in [-1.0, 0, 0.05, 0.1, 0.15, 0.2, 1] {
+            precondition(abs(UnlockMotion.opacity(elapsed: elapsed) - max(0, min(1, 1 - elapsed / 0.2))) < 1e-12)
+        }
+        print("PASS: production auth lifecycle, unlock-window sequencing, cancellation, 640ms drip and stationary 200ms Reduce Motion fade")
     }
 }

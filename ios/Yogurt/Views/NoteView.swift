@@ -384,7 +384,7 @@ struct SummaryPane: View {
             VStack(alignment: .leading, spacing: 14) {
                 if let notes, notes.summarySource == .phoneDraft {
                     let localOnly = model.store.staysOnPhone(notes.meetingId)
-                    Label(model.engine.status.isPaired && !localOnly ? S.draftSummary : S.writtenHere, systemImage: "iphone")
+                    Text(model.engine.status.isPaired && !localOnly ? S.draftSummary : S.writtenHere)
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                 }
@@ -553,22 +553,7 @@ struct TranscriptPane: View {
             LazyVStack(alignment: .leading, spacing: 18) {
                 ForEach(all, id: \.first.index) { turn in
                     let marked = markedIndex == turn.first.index
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(speaker(turn.first.speaker))
-                                .font(.subheadline.weight(.semibold))
-                                .foregroundStyle(Theme.ink)
-                            Spacer(minLength: 8)
-                            Text(Format.offset(turn.first.startMs))
-                                .font(.caption.monospacedDigit())
-                                .foregroundStyle(Theme.muted)
-                        }
-                        Text(turn.text)
-                            .font(.body)
-                            .foregroundStyle(Theme.written)
-                            .lineSpacing(4)
-                            .textSelection(.enabled)
-                    }
+                    TranscriptRow(speaker: speaker(turn.first.speaker), startMs: turn.first.startMs, text: turn.text)
                     .padding(marked ? 10 : 0)
                     .background(marked ? Theme.accentSoft : .clear, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     .padding(marked ? -10 : 0)
@@ -606,6 +591,32 @@ struct TranscriptPane: View {
         case "me": S.me
         case nil: S.them
         case let name?: name
+        }
+    }
+}
+
+/// The app's speaker-labelled transcript turn, shared with the onboarding example.
+struct TranscriptRow: View {
+    let speaker: String
+    let startMs: Int
+    let text: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(speaker)
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Theme.ink)
+                Spacer(minLength: 8)
+                Text(Format.offset(startMs))
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(Theme.muted)
+            }
+            Text(text)
+                .font(.body)
+                .foregroundStyle(Theme.written)
+                .lineSpacing(4)
+                .textSelection(.enabled)
         }
     }
 }
