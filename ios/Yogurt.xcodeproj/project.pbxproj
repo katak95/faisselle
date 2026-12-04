@@ -23,6 +23,7 @@
 		4753F314D1EB272A4D70D03E /* HomeView.swift in Sources */ = {isa = PBXBuildFile; fileRef = D35E15A3EBA272FE2D6D787F /* HomeView.swift */; };
 		4F8851260C794EEAF1DA9B1C /* YogurtWatch.app in Embed Watch Content */ = {isa = PBXBuildFile; fileRef = 311C3F4CBBB5E4FA438635DE /* YogurtWatch.app */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
 		5373797ED2F260544B28A634 /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 64BFDD76097A79C483E29D66 /* SettingsView.swift */; };
+		5964B7AD8DEE51D9192E428B /* SearchResultsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B88B556DA73D47DE78585D46 /* SearchResultsView.swift */; };
 		5E88B3A265FA85268F29258A /* MeetingRow.swift in Sources */ = {isa = PBXBuildFile; fileRef = 7BA35211C46B373A5CCC62A3 /* MeetingRow.swift */; };
 		5EE47038534951C04EF93B35 /* YogurtApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 23DB405B9B69CF24999A7B52 /* YogurtApp.swift */; };
 		68970BB3D06AA3C2DC83C1D2 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = EAA8325E00A74524DD35E91F /* InfoPlist.xcstrings */; };
@@ -57,9 +58,11 @@
 		D7FA1CBC0E4DB608CD729DD0 /* AskStrings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 52F38E04BCC449A1C985FB59 /* AskStrings.swift */; };
 		D9132D82CE7F90CAFE46448F /* PreviewSyncEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = 716BFD1AB3274305EF4F7DB1 /* PreviewSyncEngine.swift */; };
 		D9ABBAFB9CFE3643DAE2BF97 /* PhoneDraftNotice.swift in Sources */ = {isa = PBXBuildFile; fileRef = C1F7C61B3AED6B44D7037B6C /* PhoneDraftNotice.swift */; };
+		E0DAD207F30D72970B2BBF83 /* SearchStrings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 8F4DBAEFFEB4407CAE06B449 /* SearchStrings.swift */; };
 		E3F4BED18846E30CC77E81AF /* WatchRecorderContent.swift in Sources */ = {isa = PBXBuildFile; fileRef = D2C7EE022912DF0AA3FFC14D /* WatchRecorderContent.swift */; };
 		E4BF15F8623827C621739B3B /* WatchAppearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = D10B0EB46E694D019ECAB79C /* WatchAppearance.swift */; };
 		F133B854C9AAAE2305B800A8 /* YogurtWatchApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = ADD77526AEB3643DE9FE23A9 /* YogurtWatchApp.swift */; };
+		F25C0E011DF840D85EB0145B /* SearchFilterSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2FE2AA28AA6EC5442CF3AA4B /* SearchFilterSheet.swift */; };
 		F7AEE1B5918CDE4AD7A91502 /* LevelMeter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C8EE02215C45758AAA1A19 /* LevelMeter.swift */; };
 		FABCB276664D859893A432D9 /* WatchGooControls.swift in Sources */ = {isa = PBXBuildFile; fileRef = BF729B0E919843C833E79EB9 /* WatchGooControls.swift */; };
 /* End PBXBuildFile section */
@@ -100,6 +103,7 @@
 		23DB405B9B69CF24999A7B52 /* YogurtApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YogurtApp.swift; sourceTree = "<group>"; };
 		241D527F4F705BB09AF74AAC /* WatchGooGeometry.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchGooGeometry.swift; sourceTree = "<group>"; };
 		29351F36D09342F2FB6A2C99 /* OnboardingArt.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingArt.swift; sourceTree = "<group>"; };
+		2FE2AA28AA6EC5442CF3AA4B /* SearchFilterSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchFilterSheet.swift; sourceTree = "<group>"; };
 		311C3F4CBBB5E4FA438635DE /* YogurtWatch.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = YogurtWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		36C8EE02215C45758AAA1A19 /* LevelMeter.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LevelMeter.swift; sourceTree = "<group>"; };
 		3BBC2A90EA8B16AB6EDB926E /* OnboardingView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = OnboardingView.swift; sourceTree = "<group>"; };
@@ -123,6 +127,7 @@
 		8267D7C896FBD13433688E40 /* Info.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist; path = Info.plist; sourceTree = "<group>"; };
 		8A7C2B8779B19B1D9E01D9CA /* PlayerBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayerBar.swift; sourceTree = "<group>"; };
 		8E9B7944363E15CDACFA7416 /* UnlockReveal.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnlockReveal.swift; sourceTree = "<group>"; };
+		8F4DBAEFFEB4407CAE06B449 /* SearchStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchStrings.swift; sourceTree = "<group>"; };
 		926FDCB2952E51696433D3A7 /* RecordStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordStrings.swift; sourceTree = "<group>"; };
 		9C12DEE3D0C6EF5500BF7470 /* StatusPill.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusPill.swift; sourceTree = "<group>"; };
 		9E204A100FBF0B8A731ABA52 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
@@ -131,6 +136,7 @@
 		ADD77526AEB3643DE9FE23A9 /* YogurtWatchApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YogurtWatchApp.swift; sourceTree = "<group>"; };
 		B73A86D65824FD750900A05C /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
 		B81477DE28A5EE3E288C9E74 /* AppleSummarizer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleSummarizer.swift; sourceTree = "<group>"; };
+		B88B556DA73D47DE78585D46 /* SearchResultsView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SearchResultsView.swift; sourceTree = "<group>"; };
 		B90133C024F87FA06ED2A20F /* RecordView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RecordView.swift; sourceTree = "<group>"; };
 		BE6A96A86BC6960E5294A46B /* Format.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Format.swift; sourceTree = "<group>"; };
 		BF729B0E919843C833E79EB9 /* WatchGooControls.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WatchGooControls.swift; sourceTree = "<group>"; };
@@ -286,6 +292,9 @@
 				29351F36D09342F2FB6A2C99 /* OnboardingArt.swift */,
 				3BBC2A90EA8B16AB6EDB926E /* OnboardingView.swift */,
 				430BE731056AF91B84E7B4E8 /* PairingView.swift */,
+				2FE2AA28AA6EC5442CF3AA4B /* SearchFilterSheet.swift */,
+				B88B556DA73D47DE78585D46 /* SearchResultsView.swift */,
+				8F4DBAEFFEB4407CAE06B449 /* SearchStrings.swift */,
 				528750F46462C5E3E2057562 /* SearchView.swift */,
 				64BFDD76097A79C483E29D66 /* SettingsView.swift */,
 				F5820F001F3E9F4C6135E62D /* ShareFiles.swift */,
@@ -493,6 +502,9 @@
 				2B3031B62FE796BCB4D3E5AE /* Recordings.swift in Sources */,
 				963FEA2D0854EA86690F7C37 /* RoomTranscriptBubble.swift in Sources */,
 				9B947AE389924E3F1C301D5F /* SampleData.swift in Sources */,
+				F25C0E011DF840D85EB0145B /* SearchFilterSheet.swift in Sources */,
+				5964B7AD8DEE51D9192E428B /* SearchResultsView.swift in Sources */,
+				E0DAD207F30D72970B2BBF83 /* SearchStrings.swift in Sources */,
 				20E726B1DAEBD6F9161F8F68 /* SearchView.swift in Sources */,
 				5373797ED2F260544B28A634 /* SettingsView.swift in Sources */,
 				A00CE07E430D53B4DFDF8AB3 /* ShareFiles.swift in Sources */,
@@ -573,7 +585,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 17;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
 				DEVELOPMENT_TEAM = 2JNSQVN3N8;
 				ENABLE_NS_ASSERTIONS = NO;
@@ -648,7 +660,7 @@
 				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
 				CODE_SIGN_STYLE = Automatic;
 				COPY_PHASE_STRIP = NO;
-				CURRENT_PROJECT_VERSION = 14;
+				CURRENT_PROJECT_VERSION = 17;
 				DEBUG_INFORMATION_FORMAT = dwarf;
 				DEVELOPMENT_TEAM = 2JNSQVN3N8;
 				ENABLE_STRICT_OBJC_MSGSEND = YES;

@@ -11,6 +11,7 @@ export const completeSearchPerson = (query: string, match: SearchPersonMatch) =>
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
 export function matchSearchPeople(query: string, people: Person[], chosen: Person[] = [], options: SearchOptions = {}) {
+  if (!query.trim()) return { text: query, matches: [], suggestions: [] }
   const candidates = uniqueSearchPeople(people)
   const chosenKeys = new Set(chosen.map(searchPersonKey))
   const exact: SearchPersonMatch[] = []

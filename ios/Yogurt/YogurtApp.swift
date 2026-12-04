@@ -62,12 +62,6 @@ actor StoreReader {
         var hasTranscript = false
     }
 
-    struct Found: Sendable, Identifiable {
-        var hit: SearchHit
-        var startedAt: Date?
-        var id: String { hit.id }
-    }
-
     func note(_ id: String) -> Note {
         Note(meeting: store.meeting(id), notes: store.notes(id), folders: store.folders(), inFolders: store.folderIds(of: id),
              hasTranscript: store.hasSegments(id))
@@ -78,8 +72,19 @@ actor StoreReader {
     /// where a meeting's transcript says what an Ask answer took from its notes
     func moment(_ id: String, claim: String) -> Int? { CitedMoment.atMs(claim: claim, segments: store.segments(id)) }
 
-    func search(_ query: String, limit: Int) -> [Found] {
-        store.search(query, limit: limit).map { Found(hit: $0, startedAt: store.meeting($0.meetingId)?.startedAt) }
+    func searchCatalog(ownCompanyDomain: String?) throws -> SearchCatalog {
+        try Task.checkCancellation()
+        return try store.searchCatalog(ownCompanyDomain: ownCompanyDomain)
+    }
+
+    func titles(_ query: MeetingSearch) throws -> [Meeting] {
+        try Task.checkCancellation()
+        return try store.searchTitles(query)
+    }
+
+    func results(_ query: MeetingSearch, offset: Int) throws -> SearchPage {
+        try Task.checkCancellation()
+        return try store.searchResults(query, limit: 50, offset: offset)
     }
 }
 

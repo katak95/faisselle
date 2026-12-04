@@ -1,13 +1,17 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { betaOn } from '../shared/beta'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
 import type { TranscriptionTiming, SummaryTiming } from '../shared/types'
+import type { MeetingReminders } from '../shared/preCall'
 
 /** theme: light or dark regardless of the system; follows the system when left out. language: the interface's, the computer's when left out */
 export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what the person is called in their meetings; their Mac's full name when left out */ myName?: string
   /** the first-run questions were shown (answered or put off): never asked again */
   welcomed?: boolean
+  /** Only a new profile gets this marker; it survives permission restarts until onboarding finishes or a reminder choice is made. */
+  reminderOnboarding?: 'pending' | 'notifications'
   /** Windows and Linux: private calendar addresses (iCal), sealed with the system's keychain where it has one (calendarLink) */
   calendarLinks?: Array<{ id: string; name: string; host: string; url: string }>
   granolaPromptHidden?: boolean
@@ -42,9 +46,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   showRecordingPill?: boolean
   /** the Dock icon; on unless turned off */
   showInDock?: boolean
-  /** Legacy flag, ignored: it may have come from a different app bundle. Removed after a confirmed post. */
+  /** Legacy notification registration fields; current access is read from macOS. */
   notificationsAsked?: boolean
-  /** Designated requirements of app identities that successfully posted the registering notification. Not authorization. */
   notificationsAskedFor?: string[]
   /** Accessibility was asked for once (the Mac's prompt shows only the first time; after it, only System Settings) */
   axAsked?: boolean
@@ -55,6 +58,7 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** a recording stops by itself when its call ends; on unless turned off (false: ask first) */
   stopWhenCallEnds?: boolean
   detectMeetingsAutomatically?: boolean
+  meetingReminders?: MeetingReminders
   /** a quiet reminder to ask everyone before recording; on unless turned off */
   recordingReminder?: boolean
   liveTranscript?: boolean
@@ -63,7 +67,6 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** beta (shared/beta.ts): after a meeting the speakers are told apart by voice (voices/); off unless turned on */
   tellSpeakersApart?: boolean
   /** Beta Ask, off unless enabled in Settings. */
-  askAgent?: boolean
   /** Credit on copied summaries and saved Markdown; on unless turned off. */
   includeRecordingCredit?: boolean
   /** keep audio after its transcript and summary are saved; on unless turned off */
@@ -94,6 +97,11 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** when the updater last fetched latest*.yml (ms): checks happen about once a day (updates.ts) */
   lastUpdateCheck?: number }
 
+/** A missing welcome flag is not a fresh install; a profile with either settings or notes is already in use. */
+export function beginReminderOnboarding(file: string): void {
+  if (!existsSync(file) && !existsSync(join(dirname(file), 'yogurt.db'))) updateSettings(file, { reminderOnboarding: 'pending' })
+}
+
 /** "English only" unless Multi-language or another language was picked */
 export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
 
@@ -105,7 +113,10 @@ export const summaryLanguageSetting = (s: Settings): string => isLocale(s.summar
 
 /** "Stop recording when the call ends": on by default */
 export const stopsWhenCallEnds = (s: Settings): boolean => s.stopWhenCallEnds !== false
-export const detectsMeetings = (s: Settings): boolean => s.detectMeetingsAutomatically !== false
+export const meetingRemindersSetting = (s: Settings): MeetingReminders =>
+  s.meetingReminders === 'off' || s.meetingReminders === 'on-call' || s.meetingReminders === 'before-calendar'
+    ? s.meetingReminders : s.detectMeetingsAutomatically === false ? 'off' : 'on-call'
+export const detectsMeetings = (s: Settings): boolean => meetingRemindersSetting(s) !== 'off'
 export const includesRecordingCredit = (s: Settings): boolean => s.includeRecordingCredit !== false
 /** "Tell speakers apart", in Settings → Beta: off unless the person turned it on */
 export const tellsSpeakersApart = (s: Settings): boolean => betaOn(s, 'tellSpeakersApart')

@@ -29,7 +29,8 @@ function Marked({ parts }: { parts: SnippetPart[] }) {
 /**
  * ⌘K searches meetings and the app's destinations and actions. A folder scopes meeting results and new questions.
  */
-export function Search({ inSettings = false, folder, folders, onOpen, onNavigate, onSettingsChange, onShortcuts, onClose, sidebarCollapsed, onToggleSidebar }: {
+export function Search({ recent, inSettings = false, folder, folders, onOpen, onNavigate, onSettingsChange, onShortcuts, onClose, sidebarCollapsed, onToggleSidebar }: {
+  recent?: SearchResult[]
   inSettings?: boolean; folder?: Folder; folders?: Folder[]; onOpen: (id: string) => void; onNavigate: (route: string, agendaDate?: number) => void; onSettingsChange: () => void; onShortcuts: () => void; onClose: () => void
   sidebarCollapsed: boolean; onToggleSidebar?: () => void
 }) {
@@ -51,7 +52,7 @@ export function Search({ inSettings = false, folder, folders, onOpen, onNavigate
   const peopleKey = selectedPeople.map(searchPersonKey).join('|')
   const parsed = parseSearchQuery(personQuery.text, searchOptions)
   const request = { q, scope, peopleKey, people: selectedPeople, date: parsed.date, jumpAt: parsed.jumpAt, suggestions: personQuery.suggestions.slice(0, 5) }
-  const [results, setResults] = useState<typeof request & { list: SearchResult[] }>()
+  const [results, setResults] = useState<(typeof request & { list: SearchResult[] }) | undefined>(() => recent && { ...request, list: recent })
   const [active, setActive] = useState<number | null>(null)
   const [prefs, setPrefs] = useState<Awaited<ReturnType<typeof window.yogurt.settings.get>>>()
   const [error, setError] = useState(false)
@@ -75,6 +76,7 @@ export function Search({ inSettings = false, folder, folders, onOpen, onNavigate
     scrollSelection.current = false
     setActive(index)
   }
+  const cached = !q.trim() && scope?.id === folder?.id ? recent : undefined
 
   useEffect(() => {
     const scheduled = ++seq.current
@@ -88,10 +90,18 @@ export function Search({ inSettings = false, folder, folders, onOpen, onNavigate
       }, () => { if (sequence === seq.current) setQueryFailed(true) })
     }
     retry.current = () => run(++seq.current)
+    if (cached) { setResults({ ...request, list: cached }); setActive(null); return }
     if (!q.trim()) { run(scheduled); return }
     const timer = setTimeout(() => run(scheduled), DEBOUNCE_MS)
     return () => clearTimeout(timer)
-  }, [q, scope, peopleKey, people, searchOptions.language, searchOptions.locale])
+  }, [q, scope, peopleKey, q.trim() ? people : undefined, searchOptions.language, searchOptions.locale, cached])
+
+  useEffect(() => {
+    if (results || queryFailed) return
+    const cancel = (e: KeyboardEvent) => { if (e.key === 'Escape' && !e.isComposing) { e.preventDefault(); setOpen(false) } }
+    window.addEventListener('keydown', cancel, true)
+    return () => window.removeEventListener('keydown', cancel, true)
+  }, [results, queryFailed])
 
   const { popupRef } = useDialogFocus()
   useEffect(() => () => { seq.current++ }, [])
@@ -144,7 +154,7 @@ export function Search({ inSettings = false, folder, folders, onOpen, onNavigate
     }
     return matches
   }
-  const palette = results ? rank(results, results.list) : { rows: [], active: 0 }
+  const palette = results ? rank(results, results.list) : rank(request, [])
   const rows = palette.rows
   const count = rows.length
   const activeIndex = active !== null && rows[active] ? active : palette.active
@@ -234,7 +244,7 @@ export function Search({ inSettings = false, folder, folders, onOpen, onNavigate
     : selected ? t('Select') : undefined
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
+    <Dialog.Root open={open && (!!results || queryFailed)} onOpenChange={setOpen}>
     <Dialog.Portal keepMounted>
       <Dialog.Backdrop className="search-backdrop no-drag fixed inset-0 z-[100]" transition={{ ease: motion.out, duration: motion.micro / 1000 }} exitTransition={{ ease: motion.out, duration: motion.micro / 1000 }} />
       <MotionPopup ref={popupRef} initialFocus={input} finalFocus={false} data-testid="search" role="dialog" aria-modal="true" aria-label={t('Search and commands')} onKeyDown={onKeyDown}

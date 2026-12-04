@@ -274,8 +274,14 @@ func axText(_ v: AnyObject?) -> String? {
 }
 
 /** one element and what is under it, depth and element count bounded (Zoom's toolbar lists itself as its own child) */
+/// When the reading under way stops walking the tree. Each question to an app can take its messaging timeout, and a
+/// slow Zoom made a reading of 1,500 elements take minutes, so the reader went quiet for 18 minutes of a call (12-03).
+/// Past it, what was read so far goes out: a partial reading beats none.
+var readDeadline = Date.distantFuture
+
 func axCopy(_ e: AXUIElement, depth: Int, maxDepth: Int, budget: inout Int, zoom: Bool) -> [String: Any] {
   budget -= 1
+  if Date() > readDeadline { budget = 0 }
   var raw: CFArray?
   AXUIElementCopyMultipleAttributeValues(e, axKeys as CFArray, AXCopyMultipleAttributeOptions(rawValue: 0), &raw)
   let vals = (raw as? [AnyObject]) ?? []
@@ -497,6 +503,7 @@ func watchCalls(every: Int, ids: [String], pids: [pid_t] = []) {
   var misses = 0
   while true {
     let started = Date()
+    readDeadline = started.addingTimeInterval(2)
     let t = Int(started.timeIntervalSince1970 * 1000)
     if !AXIsProcessTrusted() {
       line(["t": t, "error": "not-trusted"])
@@ -646,8 +653,7 @@ case "events":
   needAccess()
   guard args.count >= 3 else { fail("events FROM TO") }
   let from = date(args[1]), to = date(args[2])
-  // ask the Mac to fetch new changes from Google, iCloud and Exchange now rather than on its own schedule (often
-  // 15 minutes); it syncs in the background, so an event added elsewhere shows on the next read, a minute later at most
+  // EventKit may start a remote sync if it considers one necessary; the following read is not a sync barrier.
   store.refreshSourcesIfNecessary()
   let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
     .filter { !$0.isAllDay && $0.status != .canceled }

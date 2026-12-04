@@ -1,3 +1,4 @@
+import type { MeetingReminders, PreCallState } from './preCall'
 import type { ModelInventory, RemoveModelResult } from './models'
 export type TranscriptionTiming = 'live' | 'after-call' | 'manual'
 export type SummaryTiming = 'after-call' | 'manual'
@@ -61,9 +62,10 @@ export type YogurtApi = {
     onState(cb: (state: import('./beta').VoiceModelState) => void): () => void
     retry(): Promise<void>
   }
-  /** the "Take notes?" and "Stop recording?" card */
+  /** the reminder, "Take notes?" and "Stop recording?" card */
   prompt: {
     state(): Promise<PromptView | null>
+    onState(cb: (view: PromptView) => void): () => void
     act(action: PromptAction): void
   }
   /** the small recording widget */
@@ -337,10 +339,16 @@ export type YogurtApi = {
     dismissNudge(): Promise<void>
     restoreNudge(): Promise<void>
   }
+  preCall: {
+    state(): Promise<PreCallState | null>
+    cancel(meetingId: string): Promise<void>
+    onChange(cb: (state: PreCallState | null) => void): () => void
+  }
   settings: {
     /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
+    setMeetingReminders(value: MeetingReminders): Promise<void>
     setDetectMeetingsAutomatically(on: boolean): Promise<void>
-    get(): Promise<{ detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
+    get(): Promise<{ meetingReminders: MeetingReminders; detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
@@ -486,9 +494,10 @@ export type TranscriptPartial = { meetingId: string; track: 'me' | 'them'; start
 
 /** What the small card at the top right of the screen shows */
 export type PromptView =
+  | { kind: 'reminder'; key: string; title: string; start: number; end: number }
   | { kind: 'start'; key: string; app: string | null; /** the event's title; empty when there is none */ title: string }
   | { kind: 'stop'; meetingId: string; title: string }
-export type PromptAction = 'take-notes' | 'close' | 'stop' | 'keep-going'
+export type PromptAction = 'join-record' | 'take-notes' | 'close' | 'stop' | 'keep-going'
 
 /** A microphone on this Mac: its Core Audio UID, its name, and whether the Mac uses it now (Auto records with that one) */
 export type MicDevice = { id: string; name: string; isDefault: boolean }

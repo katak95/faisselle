@@ -1,3 +1,4 @@
+import type { PreCallState } from '../shared/preCall'
 import type { MeterPacket } from '../shared/speechWave'
 import type { VoiceModelState } from '../shared/beta'
 import { audioUpload } from './audioUpload'
@@ -5,7 +6,7 @@ import type { WidgetLayout } from '../shared/widgetMorph'
 import { contextBridge, ipcRenderer } from 'electron'
 import { capabilities, platformOf } from '../shared/platform'
 import { phoneCompanionOn, type CompanionStatus } from '../shared/companion'
-import type { AutoExportState, ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, SetupState, UpdateStatus, WidgetView, YogurtApi } from '../shared/types'
+import type { AutoExportState, ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, PromptView, SetupState, UpdateStatus, WidgetView, YogurtApi } from '../shared/types'
 
 const api: YogurtApi = {
   reportRendererError: report => ipcRenderer.send('renderer:error', report),
@@ -41,6 +42,11 @@ const api: YogurtApi = {
   },
   prompt: {
     state: () => ipcRenderer.invoke('prompt:state'),
+    onState: cb => {
+      const on = (_e: unknown, view: PromptView) => cb(view)
+      ipcRenderer.on('prompt:state', on)
+      return () => { ipcRenderer.removeListener('prompt:state', on) }
+    },
     act: (a: PromptAction) => { void ipcRenderer.invoke('prompt:act', a) },
   },
   widget: {
@@ -297,7 +303,17 @@ const api: YogurtApi = {
     import: () => ipcRenderer.invoke('backup:import'),
     show: () => { ipcRenderer.send('backup:show') },
   },
+  preCall: {
+    state: () => ipcRenderer.invoke('pre-call:state'),
+    cancel: id => ipcRenderer.invoke('pre-call:cancel', id),
+    onChange: cb => {
+      const on = (_e: unknown, state: PreCallState | null) => cb(state)
+      ipcRenderer.on('pre-call:changed', on)
+      return () => { ipcRenderer.removeListener('pre-call:changed', on) }
+    },
+  },
   settings: {
+    setMeetingReminders: value => ipcRenderer.invoke('settings:meeting-reminders', value),
     get: () => ipcRenderer.invoke('settings:get'),
     setTheme: (v) => ipcRenderer.invoke('settings:theme', v),
     setShowInMenuBar: (on) => ipcRenderer.invoke('settings:menu-bar', on),

@@ -46,7 +46,7 @@ afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks() })
 it('clicking one setting leaves sibling toggles enabled and preserves their saved state', async () => {
   const saved = deferred(), write = vi.fn(() => saved.promise)
   vi.stubGlobal('window', { yogurt: { os: 'darwin', capabilities: {}, settings: { setOpenAtLogin: write } } })
-  const settings = host(() => Settings({}), [{}, { openAtLogin: false, showInMenuBar: true, showRecordingPill: true }])
+  const settings = host(() => Settings({}), [{}, 'notDetermined', { openAtLogin: false, showInMenuBar: true, showRecordingPill: true }])
   const find = (id: string) => elements(settings()).find(e => e.props['data-testid'] === id)!
   const login = host(() => SettingsToggle(find('login-toggle').props as any))
   const pill = host(() => SettingsToggle(find('recording-pill-toggle').props as any))
@@ -73,7 +73,7 @@ it.each([false, true])('AI app toggles save independently without overwriting si
     set: vi.fn(async () => { await read.promise; return { ...initial, enabled: false } }),
     setChanges: vi.fn(async () => { await changes.promise; return { ...initial, changes: true } }),
   } } })
-  const settings = host(() => Settings({ focus: 'connections' }), [{}, {}])
+  const settings = host(() => Settings({ focus: 'connections' }), [{}, 'notDetermined', {}])
   const component = elements(settings()).find(e => typeof e.type === 'function' && e.type.name === 'AiApps')!
   const appState = [initial]
   const apps = host(() => (component.type as Function)(component.props), appState)

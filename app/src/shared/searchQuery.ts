@@ -33,6 +33,7 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
   let date: SearchDate | undefined
   let dateSpan: { start: number; end: number } | undefined
   let text = query
+  if (!query.trim()) return { text, words: [], date, jumpAt }
   const day = (offset = 0) => new Date(now.getFullYear(), now.getMonth(), now.getDate() + offset)
   const consume = (span: { start: number; end: number }, start: Date, end: Date, calendarStart = start.getTime()) => {
     if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return

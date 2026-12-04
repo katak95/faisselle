@@ -1,25 +1,24 @@
 /* Only chrome reveals the Mac's blurred backdrop; text and reading surfaces stay opaque. */
-.workspace { position:relative;isolation:isolate;display:flex;height:100%;overflow:hidden;--sidebar-inset:10px;--nav-inset:11px;--workspace-footer-height:52px;--chrome-glass:color-mix(in srgb,var(--chrome) 85%,transparent);--sidebar-field:#FAFAFB;--sidebar-field-edge:#E8E8EB;--sidebar-selected:color-mix(in srgb,var(--accent) 7%,var(--chrome));--reading-surface:linear-gradient(to bottom,transparent 52px,var(--bg) 52px);background:var(--chrome-glass); }
+.workspace { position:relative;isolation:isolate;display:flex;height:100%;overflow:hidden;--window-bar-min:124px;--sidebar-inset:10px;--nav-inset:11px;--workspace-footer-height:52px;--chrome-glass:color-mix(in srgb,var(--chrome) 85%,transparent);--sidebar-field:#FAFAFB;--sidebar-field-edge:#E8E8EB;--sidebar-selected:color-mix(in srgb,var(--accent) 7%,var(--chrome));--reading-surface:linear-gradient(to bottom,transparent 52px,var(--bg) 52px);background:var(--chrome-glass); }
 @media (prefers-reduced-transparency:reduce),(prefers-contrast:more) { .workspace { --chrome-glass:var(--chrome); } }
 /* 85% glass keeps a trace of the desktop without a light page behind the window washing the sidebar out; search is a filled field with a quiet edge. */
 @media (prefers-color-scheme:dark) { .workspace { --sidebar-field:#2F2F31;--sidebar-field-edge:#363638;--sidebar-selected:color-mix(in srgb,var(--accent) 13%,var(--chrome)); } }
 /* The Mac title bar is one opaque surface in the sidebar's colour, edge to edge, ruled off from the page; native glass remains below it. */
 :root:not([data-chrome=overlay]) .workspace { background:linear-gradient(var(--chrome) 0 52px,transparent 52px),var(--chrome-glass); }
 /* One stationary drag region; later no-drag controls cut holes in it for native clicks. */
-.workspace-window-bar { width:208px;min-width:124px;position:absolute;left:0;top:0;height:52px;z-index:55;background:transparent;border-bottom:1px solid var(--line); }
-.workspace-drag-region { position:absolute;left:0;top:0;width:100vw;height:100%;pointer-events:none; }
-.sidebar-collapsed .workspace-window-bar { width:124px;border-bottom:1px solid var(--line); }
+.workspace-window-bar { width:inherit;min-width:var(--window-bar-min);position:absolute;left:0;top:0;height:52px;z-index:55;background:transparent; }
+.workspace-drag-region { position:absolute;left:0;top:0;width:100vw;height:100%;pointer-events:none;border-bottom:1px solid var(--line); }
 .workspace-sidebar-toggle { position:absolute;left:88px;top:13px;-webkit-app-region:no-drag; }
-.workspace:dir(rtl) .workspace-window-bar { width:124px; }
+.workspace:dir(rtl) .workspace-window-bar { width:var(--window-bar-min); }
 /* the note's More button sits in the title bar beside the window's own buttons, so on the left in RTL, clear of them */
-.workspace:dir(rtl) .note-topbar { left:132px;right:auto; }
-.workspace:dir(rtl).sidebar-collapsed .workspace-toolbar { left:0;right:0;padding-left:124px;padding-right:24px; }
-.workspace:dir(rtl).sidebar-collapsed .workspace-toolbar[data-note=true] { padding-left:185px; }
+.workspace:dir(rtl) .note-topbar { left:calc(var(--window-bar-min) + 8px);right:auto; }
+.workspace:dir(rtl).sidebar-collapsed .workspace-toolbar { left:0;right:0;padding-left:var(--window-bar-min);padding-right:24px; }
+.workspace:dir(rtl).sidebar-collapsed .workspace-toolbar[data-note=true] { padding-left:calc(var(--window-bar-min) + 61px); }
 .workspace [hidden] { display:none!important; }
-.workspace-sidebar { z-index:2;position:absolute;inset-block:52px 0;inset-inline-start:0;display:flex;flex-direction:column;background:transparent;border-inline-end:1px solid transparent; }
+.workspace-sidebar { --sidebar-resize-line:color-mix(in srgb,var(--line) 84%,black);z-index:2;position:absolute;inset-block:52px 0;inset-inline-start:0;display:flex;flex-direction:column;background:transparent;border-inline-end:1px solid transparent; }
 .workspace-sidebar::after { content:"";position:absolute;inset-block:0;inset-inline-end:-1px;width:1px;background:var(--line);pointer-events:none; }
-/* Local widths avoid invalidating inherited styles across a long transcript. */
-.workspace-sidebar,.workspace-sidebar-gap { width:208px; }
+/* The width lives on the gap so the reading pane reflows without inheriting it. */
+.workspace-sidebar,.workspace-sidebar-gap { width:var(--sidebar-width,208px); }
 .sidebar-collapsed .workspace-sidebar-gap { width:0px; }
 .workspace-sidebar-gap { flex:none; }
 .workspace-sidebar-inner { display:flex;flex-direction:column;height:100%;min-height:0; }
@@ -27,10 +26,25 @@
 .workspace-sidebar[inert] { transform:translateX(-100%);pointer-events:none; }
 .workspace-sidebar[inert]::after { visibility:hidden; }
 .workspace:dir(rtl) .workspace-sidebar[inert] { transform:translateX(100%); }
+.workspace-sidebar-resize { position:absolute;inset-block:0;inset-inline-end:-15px;width:24px;z-index:3;cursor:col-resize;touch-action:none;user-select:none;outline:none; }
+@media (hover:hover) and (pointer:fine) {
+  .workspace-sidebar:has(>.workspace-sidebar-resize:hover)::after { background-color:var(--sidebar-resize-line); }
+}
+.workspace-sidebar:has(>.workspace-sidebar-resize:is(:focus-visible:not([data-quiet-focus]),[data-focus-ring]))::after { background-color:var(--muted); }
+.workspace-sidebar-gap[data-resizing] .workspace-sidebar::after { background-color:var(--sidebar-resize-line);transition:none; }
+@media (forced-colors:active) {
+  .workspace-sidebar::after { forced-color-adjust:none;--line:CanvasText;--muted:Highlight;--sidebar-resize-line:Highlight; }
+}
+/* The gap primitive animates width inline for collapse. Direct edits take effect on the same frame. */
+.workspace-sidebar-gap:is([data-resizing],:has(.workspace-sidebar-resize:focus)) { transition-property:none!important; }
+.workspace:has(>.workspace-sidebar-gap[data-resizing])::after { content:"";position:absolute;inset:0;z-index:60;cursor:col-resize;user-select:none;-webkit-app-region:no-drag; }
+.workspace:has(>.workspace-sidebar-gap[data-resizing]) .drag { -webkit-app-region:no-drag; }
 .workspace[data-peeking=true] .workspace-sidebar-inner { box-shadow:var(--shadow); }
 .sidebar-collapsed .workspace-sidebar { z-index:4; }
 .sidebar-collapsed .workspace-sidebar-inner { background-color:var(--chrome);border-end-end-radius:8px; }
 @media (prefers-reduced-motion:no-preference) {
+  .workspace-sidebar::after { transition:background-color 150ms ease-out; }
+  .workspace-sidebar-gap:not([data-resizing]) .workspace-sidebar:has(>.workspace-sidebar-resize:hover)::after { transition-delay:100ms; }
   /* Keep the panel opaque until the moving page has cleared its footprint. */
   .workspace[data-sidebar-motion=true]:not(.sidebar-collapsed) .workspace-sidebar-inner { transition:background-color 0s 200ms; }
   .workspace[data-sidebar-motion=true] .workspace-sidebar { transition:transform 200ms cubic-bezier(.22,1,.36,1); }
@@ -62,9 +76,10 @@
 .workspace-folder-toggle:dir(rtl) .workspace-folder-caret { transform:rotate(180deg); }
 .workspace-folder-toggle[aria-expanded=true] .workspace-folder-caret { transform:rotate(90deg); }
 .workspace-folder-header .workspace-folder-new { position:absolute;inset-inline-end:2px;top:2px;display:grid;place-items:center;width:24px;height:24px;opacity:0; }
-.workspace-folder-header:is(:hover,:focus-within,[data-empty=true]) .workspace-folder-new { opacity:1; }
+.workspace-folder-header:is(:hover,:focus-within) .workspace-folder-new { opacity:1; }
 @media (hover:none) { .workspace-folder-header .workspace-folder-new { opacity:1; } }
-.workspace .workspace-folder-header button:focus-visible { outline-offset:-2px; }
+.workspace .workspace-folder-header button:focus-visible,
+.workspace .workspace-folder-list>.workspace-nav:is(:focus-visible,[data-focus-ring]) { outline-offset:-2px; }
 /* Height and row ink follow the same measured disclosure curve. */
 .workspace-folder-panel { --folder-duration:160ms;--folder-ease:cubic-bezier(.2,.65,.32,1);display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr;transition:grid-template-rows var(--folder-duration) var(--folder-ease); }
 .workspace-folder-panel[data-open=true] { --folder-duration:var(--dur-base);grid-template-rows:1fr; }
@@ -110,7 +125,7 @@
 .workspace-history { display:flex;gap:2px;flex:none; }
 .workspace-history button:disabled { opacity:.3;background:transparent; }
 /* Keep chrome edge-to-edge while the canvas moves; only the controls need clearance. */
-.sidebar-collapsed .workspace-toolbar { padding-inline-start:124px; }
+.sidebar-collapsed .workspace-toolbar { padding-inline-start:var(--window-bar-min); }
 .workspace[data-sidebar-motion=true] .workspace-toolbar { transition:padding-inline-start 200ms cubic-bezier(.22,1,.36,1); }
 .workspace button:focus-visible { outline:2px solid var(--focus);outline-offset:2px; }
 .workspace-button.primary { background-color:var(--primary);background-image:linear-gradient(180deg,#FFFFFF14,transparent 55%,#0000000A);border-color:#00000014;color:var(--primary-ink);box-shadow:inset 0 1px 0 #FFFFFF29,0 1px 2px #00000024; }
@@ -141,7 +156,7 @@
 @media (prefers-reduced-motion:no-preference) {
   .swap.recording-return-icon>[data-on] { transition:opacity var(--dur-micro) var(--ease-out); }
 }
-.workspace:dir(rtl) .workspace-toolbar[data-recording-return=true][data-note=true] { padding-left:185px; }
+.workspace:dir(rtl) .workspace-toolbar[data-recording-return=true][data-note=true] { padding-left:calc(var(--window-bar-min) + 61px); }
 .native-home { --agenda-size:270px;--agenda-track:var(--agenda-size);height:100%;padding-top:52px;display:grid;grid-template-columns:minmax(0,1fr) var(--agenda-track);min-height:0; }
 .native-home[data-agenda-open=false] { --agenda-track:0px; }
 .home-agenda-panel { min-width:0;min-height:0;overflow:clip; }
@@ -155,13 +170,13 @@
 .workspace-toolbar-actions:empty { display:none; }
 .workspace-toolbar:has(.workspace-toolbar-actions:not(:empty)) { gap:16px;padding-inline-end:17px; }
 .workspace-toolbar:has(.workspace-toolbar-actions:not(:empty)) .workspace-breadcrumb { flex:1;overflow:hidden; }
-.workspace:dir(rtl) .workspace-toolbar:has(.workspace-toolbar-actions:not(:empty)) { padding-inline-end:132px; }
+.workspace:dir(rtl) .workspace-toolbar:has(.workspace-toolbar-actions:not(:empty)) { padding-inline-end:calc(var(--window-bar-min) + 8px); }
 /* Reserve space for the status and More, truncating labels in a narrow window. */
 .workspace-toolbar:has(.notes-download-status) { gap:10px;padding-inline-end:17px; }
 .workspace-toolbar:has(.notes-download-status) .workspace-breadcrumb { flex:1;overflow:hidden; }
 .workspace-toolbar[data-note=true]:has(.notes-download-status) { padding-inline-end:62px; }
-.workspace:dir(rtl) .workspace-toolbar:has(.notes-download-status) { padding-inline-end:132px; }
-.workspace:dir(rtl) .workspace-toolbar[data-note=true]:has(.notes-download-status) { padding-inline-end:185px; }
+.workspace:dir(rtl) .workspace-toolbar:has(.notes-download-status) { padding-inline-end:calc(var(--window-bar-min) + 8px); }
+.workspace:dir(rtl) .workspace-toolbar[data-note=true]:has(.notes-download-status) { padding-inline-end:calc(var(--window-bar-min) + 61px); }
 .native-library { position:relative;padding:29px 26px 30px;min-width:0;overflow:auto; }
 /* Pinning the sidebar can cross the narrow-pane breakpoint without resizing the window. */
 .native-home>.native-library { padding-top:29px; }
@@ -631,15 +646,12 @@
 /* Windows and Linux: no traffic lights at the top left, and the system's window buttons over the top right (Window Controls Overlay),
    so the toolbar stops short of them. No native glass there: the chrome is opaque. */
 :root[data-chrome=overlay] { --controls-start:env(titlebar-area-x,0px);--controls-end:calc(100vw - env(titlebar-area-x,0px) - env(titlebar-area-width,100vw)); }
-:root[data-chrome=overlay] .workspace { --chrome-glass:var(--chrome); }
+:root[data-chrome=overlay] .workspace { --window-bar-min:calc(56px + var(--controls-start));--chrome-glass:var(--chrome); }
 :root[data-chrome=overlay] .workspace-sidebar-toggle { left:calc(14px + var(--controls-start));top:12px; }
-:root[data-chrome=overlay] .sidebar-collapsed .workspace-window-bar { width:calc(56px + var(--controls-start));min-width:0; }
 :root[data-chrome=overlay] .workspace-toolbar { right:var(--controls-end); }
 :root[data-chrome=overlay] .workspace:dir(ltr) .note-topbar { right:calc(16px + var(--controls-end)); }
-:root[data-chrome=overlay] .sidebar-collapsed .workspace-toolbar { padding-left:calc(56px + var(--controls-start)); }
-/* In RTL the sidebar already occupies part of the native window-controls inset. */
-:root[data-chrome=overlay] .workspace:dir(rtl) .workspace-toolbar:has(.notes-download-status) { right:max(0px,calc(var(--controls-end) - 208px)); }
-:root[data-chrome=overlay] .workspace:dir(rtl).sidebar-collapsed .workspace-toolbar:has(.notes-download-status) { right:var(--controls-end); }
+/* In RTL the gap already clears part of the native inset, including during collapse. */
+:root[data-chrome=overlay] .workspace:dir(rtl) .workspace-toolbar { right:max(0px,calc(var(--controls-end) - (100vw - 100cqw))); }
 
 /* The scroll viewport meets the tab/footer borders; spacing belongs inside the scrolled content. */
 .note-reading-frame { position:relative;min-width:0;min-height:0;flex:1;margin:0 calc(max(0px,(100% - 860px)/2) + clamp(20px,calc(10cqw - 42px),48px) - 14px);padding:0 2px;border-radius:12px; }

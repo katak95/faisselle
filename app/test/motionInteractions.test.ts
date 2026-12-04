@@ -5,11 +5,12 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { useEffect, useLayoutEffect, useRef, useState, type ReactElement, type ReactNode } from 'react'
 import { useDialogFocus } from '../src/renderer/src/useDialogFocus'
 import { useMeetingDateJump } from '../src/renderer/src/meetingDateJump'
+import { useSearchRecents } from '../src/renderer/src/useSearchRecents'
 import { Search } from '../src/renderer/src/components/Search'
 import { Ask } from '../src/renderer/src/components/Chat'
 import { AskContext, scopeLabel } from '../src/renderer/src/components/AskContext'
 import { AskConversation } from '../src/renderer/src/components/AskConversation'
-import type { ConversationView } from '../src/shared/types'
+import type { ConversationView, Folder, SearchResult } from '../src/shared/types'
 import { Workspace } from '../src/renderer/src/components/Workspace'
 import { FoldersNav } from '../src/renderer/src/components/FoldersNav'
 import { SettingsToggle } from '../src/renderer/src/components/SettingsToggle'
@@ -72,19 +73,37 @@ it.each([false, true])('returns through a replaced dialog to the original opener
   expect(opener.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true, focusVisible: keyboard })
 })
 
-it.each([false, true])('preserves the folder reorder spring and respects reduced motion (%s)', reduced => {
+it.each([false, true])('springs folder positions within the list and respects reduced motion (%s)', reduced => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: reduced }) })
   const folders = [{ id: 'f1', name: 'Planning', icon: 'calendar' as const, color: 'violet' as const, count: 2, createdAt: 1 }]
   const nav = renderer(() => FoldersNav({ folders, route: '', go() {} }))()
-  const item = find(nav, 'folder-reorder-list').props.children[0]
+  const group = find(nav, 'folder-reorder-list')
+  expect(group.props).toMatchObject({ axis: 'y', layout: 'position', layoutRoot: true })
+  const item = group.props.children[0]
   const row = find(renderer(() => item.type(item.props))(), 'sidebar-folder')
+  expect(row.props.layout).toBe('position')
   expect(row.props.dragControls).toBeDefined()
   expect(row.props.onDragStart).toBeTypeOf('function')
   expect(row.props.transition).toEqual(reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 42 })
 })
 
-it('names the Folders heading and New folder tooltip', () => {
-  const tree = renderer(() => FoldersNav({ folders: [], route: '', go() {} }))()
+const folder: Folder = { id: 'f', name: 'Planning', icon: 'folder', color: 'default', count: 0, createdAt: 1 }
+
+it('moves New folder to the heading on creation and back to the row after the last deletion', () => {
+  let folders: Folder[] = []
+  const render = renderer(() => FoldersNav({ folders, route: '', go() {} }))
+  const emptyRow = () => {
+    const tree = render()
+    expect(() => find(find(tree, 'workspace-folder-header'), 'folder-create')).toThrow('Missing folder-create')
+    const row = find(find(tree, 'folder-reorder-list'), 'folder-create')
+    expect(row.type).toBe('button')
+    expect(row.props.children[1].props.children).toBe('New folder')
+    return row
+  }
+  emptyRow().props.onClick()
+  find(render(), 'FolderName').props.onDone(folder)
+  folders = [folder]
+  const tree = render()
   const nav = find(tree, 'sidebar-folders')
   const [heading, tooltip] = find(nav, 'workspace-folder-header').props.children
   expect(heading.type).toBe('h2')
@@ -96,6 +115,90 @@ it('names the Folders heading and New folder tooltip', () => {
   expect(plus['aria-label']).toBe('New folder')
   expect(plus.title).toBeUndefined()
   expect(find(tooltip, 'ActionTooltipPopup').props.label).toBe(plus['aria-label'])
+  const list = find(nav, 'folder-reorder-list')
+  expect(() => find(list, 'folder-create')).toThrow('Missing folder-create')
+  list.props.children[0].props.onDelete()
+  find(render(), 'DeleteFolder').props.onDone(true)
+  folders = []
+  emptyRow()
+})
+
+it.each([
+  { input: 'mouse', refreshFirst: true }, { input: 'mouse', refreshFirst: false },
+  { input: 'keyboard', refreshFirst: true }, { input: 'keyboard', refreshFirst: false },
+])('focuses the created folder and the restored empty row after $input activation (list refresh first $refreshFirst)', ({ input, refreshFirst }) => {
+  let folders: Folder[] = [], route = ''
+  const created = { focus: vi.fn() }, empty = { focus: vi.fn() }
+  const render = renderer(() => FoldersNav({ folders, route, go: next => { route = next } }))
+  const commit = () => {
+    const tree = render()
+    const list = find(tree, 'folder-reorder-list')
+    list.props.ref.current = { querySelector: (selector: string) => {
+      if (selector === '[aria-current="page"]' && folders.some(f => route === `/folder/${f.id}`)) return created
+      if (selector === ':scope > .workspace-nav' && !folders.length) return empty
+      return null
+    } }
+    for (const [effect] of vi.mocked(useEffect).mock.calls) effect()
+    return tree
+  }
+  find(commit(), 'folder-create').props.onClick({ detail: input === 'keyboard' ? 0 : 1 })
+  const save = find(commit(), 'FolderName').props.onDone
+  if (refreshFirst) { folders = [folder]; commit() }
+  expect(created.focus).not.toHaveBeenCalled()
+  save(folder)
+  commit()
+  folders = [folder]
+  const list = find(commit(), 'folder-reorder-list')
+  expect(created.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+  list.props.children[0].props.onDelete()
+  const remove = find(commit(), 'DeleteFolder').props.onDone
+  if (refreshFirst) { folders = []; commit() }
+  expect(empty.focus).not.toHaveBeenCalled()
+  remove(true)
+  commit()
+  folders = []
+  commit()
+  expect(empty.focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+})
+
+it.each(['ltr', 'rtl'])('tracks only the captured pointer and saves the last width on release or interruption (%s)', dir => {
+  const save = vi.fn()
+  const win = Object.assign(new EventTarget(), { localStorage: { getItem: () => '300', setItem: save } })
+  vi.stubGlobal('window', win)
+  const render = renderer(() => Workspace({ route: '', go() {}, search() {}, shortcuts() {}, dismissDialogs() {}, collapsed: false, sidebarMotion: true, toggleSidebar() {}, children: null }))
+  const tree = render()
+  const gap = { dataset: {}, style: { setProperty: vi.fn() } }
+  find(tree, 'workspace-sidebar-gap').props.ref.current = gap
+  const cleanup = vi.mocked(useLayoutEffect).mock.calls.at(-1)![0]() as () => void
+  const edge = Object.assign(new EventTarget(), {
+    ariaValueNow: '300', matches: () => dir === 'rtl', focus: vi.fn(),
+    setPointerCapture: vi.fn(), hasPointerCapture: () => true, releasePointerCapture: vi.fn(),
+  })
+  const down = () => find(render(), 'sidebar-resize').props.onPointerDown({ currentTarget: edge, isPrimary: true, button: 0, pointerId: 1, clientX: 500, preventDefault() {} })
+  const send = (type: string, by: number, pointerId = 1) => edge.dispatchEvent(Object.assign(new Event(type), { pointerId, clientX: 500 + by * (dir === 'rtl' ? -1 : 1) }))
+  down()
+  send('pointermove', 100, 2)
+  send('lostpointercapture', 0, 2)
+  expect(gap.style.setProperty).not.toHaveBeenCalled()
+  send('pointermove', 400)
+  expect(edge.ariaValueNow).toBe('320')
+  send('pointermove', 10)
+  expect(gap.style.setProperty).toHaveBeenLastCalledWith('--sidebar-width', '310px')
+  expect(save).not.toHaveBeenCalled()
+  send('pointerup', 5)
+  expect(save).toHaveBeenCalledExactlyOnceWith('workspace.sidebarWidth', '305')
+  expect(find(render(), 'sidebar-resize').props['aria-valuenow']).toBe(305)
+  expect(gap.dataset).not.toHaveProperty('resizing')
+  for (const stop of [() => send('lostpointercapture', 0), () => win.dispatchEvent(new Event('blur')), cleanup]) {
+    down()
+    send('pointermove', -20)
+    const last = edge.ariaValueNow
+    stop()
+    send('pointermove', -250)
+    expect(edge.ariaValueNow).toBe(last)
+    expect(save).toHaveBeenLastCalledWith('workspace.sidebarWidth', last)
+    expect(gap.dataset).not.toHaveProperty('resizing')
+  }
 })
 
 it.each(['ltr', 'rtl'])('peeks after a 100ms dwell within the leading 16px below the titlebar (%s)', dir => {
@@ -286,7 +389,7 @@ it('remembers the folders disclosure and opens a newly created folder even from 
   const stored = new Map<string, string>()
   vi.stubGlobal('window', { localStorage: { getItem: (key: string) => stored.get(key), setItem: (key: string, value: string) => stored.set(key, value) } })
   const go = vi.fn()
-  const mount = () => renderer(() => FoldersNav({ folders: [], route: '', go }))
+  const mount = () => renderer(() => FoldersNav({ folders: [folder], route: '', go }))
   let render = mount()
   const toggle = () => find(render(), 'workspace-folders-toggle').props
   const panel = () => find(render(), toggle()['aria-controls']).props
@@ -294,14 +397,13 @@ it('remembers the folders disclosure and opens a newly created folder even from 
   const openCaret = caret()
   expect(openCaret.type).toBe('svg')
   expect(toggle()['aria-expanded']).toBe(true)
-  expect(find(render(), 'workspace-folder-header').props['data-empty']).toBe(true)
   toggle().onClick()
   expect(caret().type).toBe(openCaret.type)
   expect(caret().props.children.props.d).toBe(openCaret.props.children.props.d)
   render = mount()
   expect(toggle()['aria-expanded']).toBe(false)
   expect(panel().inert).toBe(true)
-  const create = () => find(render(), 'folder-create').props.onClick()
+  const create = () => find(find(render(), 'workspace-folder-header'), 'folder-create').props.onClick()
   create()
   find(render(), 'FolderName').props.onDone()
   expect(toggle()['aria-expanded']).toBe(false)
@@ -537,7 +639,7 @@ it.each([
   const draw = renderer(() => Search({ inSettings: true, onOpen() {}, onNavigate, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false }))
   find(draw(), 'search-input').props.onChange({ target: { value: name } })
   draw()
-  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
   await vi.runAllTimersAsync()
   const tree = draw()
   const id = route === '/settings' ? 'general' : route.split('/').pop()
@@ -553,7 +655,7 @@ it.each(['', 'notifications', 'settings'])('keeps Settings section destinations 
   const draw = renderer(() => Search({ onOpen() {}, onNavigate() {}, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false }))
   find(draw(), 'search-input').props.onChange({ target: { value: q } })
   draw()
-  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
   await vi.runAllTimersAsync()
   const tree = draw()
   for (const section of ['general', 'notifications', 'recording', 'connections', 'storage', 'beta']) {
@@ -576,7 +678,7 @@ it.each([
   const render = renderer(() => Search({ onOpen() {}, onNavigate, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false, onToggleSidebar() {} }))
   find(render(), 'search-input').props.onChange({ target: { value: query } })
   render()
-  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
   await vi.runAllTimersAsync()
   const tree = render()
   expect(find(tree, 'search-date').props.children[1].props.title).toContain(String(filterYear))
@@ -693,12 +795,147 @@ it('offers another read when a palette query fails', async () => {
   vi.stubGlobal('window', { yogurt: { capabilities: { calendar: true }, search: { query } } })
   const render = renderer(() => Search({ onOpen() {}, onNavigate() {}, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false, onToggleSidebar() {} }))
   render()
-  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
   await new Promise(resolve => setTimeout(resolve, 0))
+  expect((render() as ReactElement<any>).props.open).toBe(true)
+  expect(find(render(), 'command-settings')).toBeDefined()
   await find(render(), 'search-retry').props.onClick()
   expect(query).toHaveBeenCalledTimes(2)
 })
 
+it('prepares recents during App startup and supplies them on every palette open', async () => {
+  vi.useFakeTimers()
+  const recent = [{ meetingId: 'm1', title: 'Sample meeting', startedAt: 1, attendees: [], parts: [], preview: 'Sample preview' }]
+  const query = vi.fn().mockResolvedValue(recent)
+  vi.stubGlobal('window', { innerWidth: 1100, yogurt: {
+    setup: { state: async () => ({ phase: 'ready' }), onState: () => () => {} },
+    onboarding: { plan: async () => ({ steps: [], intro: false }) },
+    search: { query }, meetings: { onChange: () => () => {} }, folders: { onChange: () => () => {} },
+  } })
+  const draw = renderer(App)
+  draw()
+  const [setup, plan] = vi.mocked(useEffect).mock.calls.slice(2, 4)
+  const cleanup = vi.mocked(useEffect).mock.calls.at(-1)![0]()
+  expect(query).toHaveBeenCalledExactlyOnceWith('', undefined)
+  setup[0](); plan[0](); await Promise.resolve()
+  draw(); vi.mocked(useEffect).mock.calls[4][0](); vi.runAllTimers()
+  for (let opened = 0; opened < 2; opened++) {
+    find(draw(), 'Workspace').props.search()
+    const palette = find(draw(), 'Search')
+    expect(palette.props.recent).toBe(recent)
+    palette.props.onClose()
+    expect(() => find(draw(), 'Search')).toThrow('Missing')
+  }
+  expect(query).toHaveBeenCalledTimes(1)
+  cleanup?.()
+})
+
+
+it.each([false, true])('draws recent meetings, commands and the preview together on the first and later opens (settings %s)', async inSettings => {
+  const recent = ['m1', 'm2', 'm3'].map(meetingId => ({ meetingId, title: 'Sample meeting', startedAt: 1000, parts: [], attendees: [], preview: 'Sample notes' }))
+  const query = vi.fn()
+  vi.stubGlobal('document', { activeElement: null })
+  vi.stubGlobal('window', { yogurt: { capabilities: {}, search: { query, people: async () => [{ name: 'Sample Participant', email: null }] },
+    settings: { get: async () => ({ theme: 'light' }) }, meetings: { onChange: () => () => {} },
+  } })
+  for (let opened = 0; opened < 2; opened++) {
+    const draw = renderer(() => Search({ recent, inSettings, onOpen() {}, onNavigate() {}, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false }))
+    const tree = draw()
+    expect((tree as ReactElement<any>).props.open).toBe(true)
+    const ids = ['search-m1', 'search-m2', 'search-m3', inSettings ? 'command-settings-general' : 'command-settings', ...(inSettings ? [] : ['search-preview'])]
+    for (const id of ids) expect(find(tree, id)).toBeDefined()
+    expect(find(tree, 'search-results').props['aria-busy']).toBe(false)
+    const queryEffect = vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)!
+    queryEffect[0]()
+    vi.mocked(useEffect).mock.calls[1][0]()
+    vi.mocked(useEffect).mock.calls[2][0]()
+    await Promise.resolve()
+    const after = draw()
+    expect(vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![1]).toEqual(queryEffect[1])
+    for (const id of ids) expect(find(after, id)).toBeDefined()
+    expect(query).not.toHaveBeenCalled()
+  }
+})
+
+it('warms the palette before it opens and refreshes scoped recents without accepting stale reads', async () => {
+  let folder: string | undefined
+  let recent: SearchResult[] | undefined
+  let changed!: () => void, foldersChanged!: () => void
+  const pending: ((list: SearchResult[]) => void)[] = []
+  const query = vi.fn(() => new Promise<SearchResult[]>(resolve => pending.push(resolve)))
+  const offMeetings = vi.fn(), offFolders = vi.fn()
+  vi.stubGlobal('window', { yogurt: { search: { query },
+    meetings: { onChange: (cb: () => void) => { changed = cb; return offMeetings } },
+    folders: { onChange: (cb: () => void) => { foldersChanged = cb; return offFolders } },
+  } })
+  const draw = renderer(() => { recent = useSearchRecents(folder); return null })
+  const cards = (meetingId: string): SearchResult[] => [{ meetingId, title: 'Sample meeting', startedAt: 1, attendees: [], parts: [], preview: '' }]
+  draw()
+  let cleanup = vi.mocked(useEffect).mock.calls[0][0]() as () => void
+  expect(query).toHaveBeenCalledExactlyOnceWith('', undefined)
+  expect(recent).toBeUndefined()
+  pending.shift()!(cards('global')); await Promise.resolve(); draw()
+  expect(recent).toEqual(cards('global'))
+  changed(); foldersChanged()
+  const oldRead = pending.shift()!, latestRead = pending.shift()!
+  latestRead(cards('updated')); await Promise.resolve()
+  oldRead(cards('stale')); await Promise.resolve(); draw()
+  expect(recent).toEqual(cards('updated'))
+  changed()
+  cleanup()
+  folder = 'sample-folder'; draw()
+  expect(recent).toBeUndefined()
+  cleanup = vi.mocked(useEffect).mock.calls[0][0]() as () => void
+  expect(query).toHaveBeenLastCalledWith('', folder)
+  pending.shift()!(cards('old-folder')); await Promise.resolve(); draw()
+  expect(recent).toBeUndefined()
+  pending.shift()!([]); await Promise.resolve(); draw()
+  expect(recent).toEqual([])
+  changed(); cleanup()
+  pending.shift()!(cards('after-unmount')); await Promise.resolve(); draw()
+  expect(recent).toEqual([])
+  expect(offMeetings).toHaveBeenCalledTimes(2)
+  expect(offFolders).toHaveBeenCalledTimes(2)
+})
+
+it('opens complete after a cold read, and Escape cancels even before that read finishes', async () => {
+  vi.stubGlobal('document', { activeElement: null })
+  for (const cancelled of [false, true]) {
+    let finish!: (rows: SearchResult[]) => void
+    let key!: (event: { key: string; preventDefault(): void }) => void
+    vi.stubGlobal('window', { addEventListener: (_name: string, cb: typeof key) => { key = cb }, removeEventListener() {},
+      yogurt: { capabilities: {}, search: { query: () => new Promise<SearchResult[]>(resolve => { finish = resolve }) } },
+    })
+    const draw = renderer(() => Search({ onOpen() {}, onNavigate() {}, onSettingsChange() {}, onShortcuts() {}, onClose() {}, sidebarCollapsed: false }))
+    expect((draw() as ReactElement<any>).props.open).toBe(false)
+    vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
+    const cleanup = vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 2 && deps[0] === undefined && deps[1] === false)![0]()
+    if (cancelled) key({ key: 'Escape', preventDefault() {} })
+    finish([{ meetingId: 'm1', title: 'Sample meeting', startedAt: 1, attendees: [], parts: [], preview: 'Sample preview' }])
+    await Promise.resolve()
+    const tree = draw() as ReactElement<any>
+    expect(tree.props.open).toBe(!cancelled)
+    for (const id of ['search-m1', 'command-settings', 'search-preview']) expect(find(tree, id)).toBeDefined()
+    cleanup?.()
+  }
+})
+
+it('warms empty libraries too and clears a failed warm read so opening can retry', async () => {
+  let recent: SearchResult[] | undefined, changed!: () => void
+  const query = vi.fn().mockResolvedValueOnce([]).mockRejectedValueOnce(new Error('read failed')).mockResolvedValue([])
+  vi.stubGlobal('window', { yogurt: { search: { query },
+    meetings: { onChange: (cb: () => void) => { changed = cb; return () => {} } }, folders: { onChange: () => () => {} },
+  } })
+  const draw = renderer(() => { recent = useSearchRecents(); return null })
+  draw(); const cleanup = vi.mocked(useEffect).mock.calls[0][0]()
+  await Promise.resolve(); draw()
+  expect(recent).toEqual([])
+  changed(); await Promise.resolve(); draw()
+  expect(recent).toBeUndefined()
+  changed(); await Promise.resolve(); draw()
+  expect(recent).toEqual([])
+  cleanup?.()
+})
 
 it('keeps initial search results still, ignores stationary hover, and scrolls only for keyboard selection', async () => {
   const meetings = ['m1', 'm2', 'm3'].map(meetingId => ({ meetingId, title: 'Recent meeting', startedAt: 1000, parts: [], attendees: [], preview: meetingId + ' notes' }))
@@ -714,7 +951,7 @@ it('keeps initial search results still, ignores stationary hover, and scrolls on
   scroll()
   expect(scrollIntoView).not.toHaveBeenCalled()
   // Receiving the recent meetings does not move the list.
-  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+  vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
   await Promise.resolve()
   tree = render(); scroll()
   expect(find(tree, 'search-result').props['aria-selected']).toBe(true)
@@ -781,7 +1018,7 @@ it('keeps row glyphs stable across keyboard selection', async () => {
   for (const query of ['', 'plan', 'planning', 'November 11, 2028', 'att', 'Sample attendee', 'theme', 'what was decided?']) {
     find(render(), 'search-input').props.onChange({ target: { value: query } })
     render()
-    vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 6)![0]()
+    vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 7)![0]()
     await vi.runAllTimersAsync()
     const tree = render()
     inspect(tree)
@@ -1582,7 +1819,7 @@ it('keeps Settings open when Escape dismisses a native select, then allows Back 
   draw();vi.mocked(useEffect).mock.calls[4][0]();vi.runAllTimers()
   find(draw(), 'Workspace').props.go('/settings/recording')
   draw()
-  const cleanup = vi.mocked(useEffect).mock.calls.at(-1)![0]()
+  const cleanup = vi.mocked(useEffect).mock.calls.filter(([, deps]) => deps?.length === 2 && deps[0] === true && deps[1] === false).at(-1)![0]()
   const escape = addEventListener.mock.calls.find(([name, , capture]) => name === 'keydown' && !capture)![1]
   go.mockClear()
   const event = { key: 'Escape', preventDefault: vi.fn() }

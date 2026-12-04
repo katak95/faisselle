@@ -1,7 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, type CSSProperties } from 'react'
 import { FALL, REST_OPACITY, RISE, SPEECH_PACKET_TIMEOUT, WAVE_PERIOD, silentSpeech, speechAt, speechBars, type SpeechAnchor } from '../../../shared/speechWave'
 
 const WIDTH = 15, STROKE = 1.75, STUB = 3
+const STILL = [.35, .525, .7, .525, .35]
 type Props = { height: number; className?: string; testId: string; paused?: boolean; stillBars?: boolean; restOpacity?: number }
 
 // Scale the centreline. Its non-scaling stroke retains the same round caps at every height.
@@ -38,7 +39,7 @@ export function LevelBars({ height, className = '', testId, paused = false, stil
       const planAt = (ms: number) => speechBars(stateAt(ms), media.matches, restOpacity)
       const plan = planAt(0)
       bars.forEach((bar, i) => {
-        const value = marker ? [.35, .525, .7, .525, .35][i] : plan.heights[i]
+        const value = marker ? STILL[i] : plan.heights[i]
         bar.style.transform = scale(value, height)
         bar.style.opacity = String(marker ? .835 : plan.alpha[i])
       })
@@ -85,12 +86,12 @@ export function LevelBars({ height, className = '', testId, paused = false, stil
     return () => { off(); clearTimeout(deadline); cancel(); media.removeEventListener('change', sync); document.removeEventListener('visibilitychange', sync) }
   }, [height, paused, stillBars, restOpacity])
 
-  return <svg ref={ref} data-testid={testId} aria-hidden="true" width={WIDTH} height={height} viewBox={`0 0 ${WIDTH} ${height}`} className={`recording-wave ${className}`}>
+  return <svg ref={ref} data-testid={testId} data-still-bars={stillBars || undefined} aria-hidden="true" width={WIDTH} height={height} viewBox={`0 0 ${WIDTH} ${height}`} className={`recording-wave ${className}`}>
     <g stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round">
       {Array.from({ length: 5 }, (_, i) => {
         const x = STROKE / 2 + i * (WIDTH - STROKE) / 4
         return <line key={i} x1={x} x2={x} y1={STROKE / 2} y2={height - STROKE / 2}
-          vectorEffect="non-scaling-stroke" style={{ transform: scale(0, height), opacity: restOpacity }} />
+          vectorEffect="non-scaling-stroke" style={{ transform: scale(0, height), opacity: restOpacity, '--still-scale': scale(STILL[i], height) } as CSSProperties} />
       })}
     </g>
   </svg>

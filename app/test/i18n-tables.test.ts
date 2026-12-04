@@ -47,6 +47,15 @@ it('translates the summary waiting label in every locale', () => {
   }
 })
 
+it('translates the sidebar splitter label in every locale', () => {
+  const key = 'Resize sidebar'
+  expect(keys).toContain(key)
+  for (const { id } of LOCALES) {
+    expect(load(id)[key]).toBeTypeOf('string')
+    if (id !== 'en') expect(load(id)[key]).not.toBe(key)
+  }
+})
+
 it('translates the agenda date command in every locale', () => {
   const key = 'Go to {date}'
   expect(keys).toContain(key)

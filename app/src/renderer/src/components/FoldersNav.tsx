@@ -31,10 +31,20 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
   const [busy, setBusy] = useState(false)
   const dragging = useRef(false)
   const group = useRef<HTMLDivElement>(null)
+  const focusAfterChange = useRef<{ id: string; created: boolean } | null>(null)
   const ids = order ? [...order.filter(id => folders?.some(f => f.id === id)), ...(folders ?? []).filter(f => !order.includes(f.id)).map(f => f.id)] : (folders ?? []).map(f => f.id)
   const latest = useRef(ids)
   latest.current = ids
   useEffect(() => { if (!dragging.current && !busy) setOrder(undefined) }, [folders])
+  useEffect(() => {
+    const change = focusAfterChange.current
+    // The list refresh can arrive before or after the dialog closes.
+    if (!change || !folders || folders.some(f => f.id === change.id) !== change.created) return
+    focusAfterChange.current = null
+    if (change.created && route !== `/folder/${change.id}`) return
+    const selector = change.created ? '[aria-current="page"]' : ':scope > .workspace-nav'
+    group.current?.querySelector<HTMLButtonElement>(selector)?.focus({ preventScroll: true })
+  }, [folders, route, naming, deleting])
   const save = async (next: string[]) => {
     dragging.current = false
     if (next.every((id, i) => id === folders?.[i]?.id)) { setOrder(undefined); return }
@@ -54,9 +64,10 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
   }
   const foldersLabel = t('Folders')
   const newFolderLabel = t('New folder')
+  const newFolder = () => setNaming({})
   return <>
     <nav className="workspace-folders" aria-label={foldersLabel} data-testid="sidebar-folders">
-      <div className="workspace-folder-header" data-empty={folders?.length === 0}>
+      <div className="workspace-folder-header">
         <h2>
           <button type="button" className="workspace-folder-toggle" data-testid="workspace-folders-toggle"
             aria-label={foldersLabel} aria-expanded={expanded}
@@ -67,17 +78,20 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
             </svg>
           </button>
         </h2>
-        <Tooltip.Root>
+        {ids.length > 0 && <Tooltip.Root>
           <Tooltip.Trigger type="button" data-testid="folder-create" className="ghost-btn workspace-icon workspace-folder-new"
-            aria-label={newFolderLabel} delay={180} onClick={() => setNaming({})}><FolderPlus size={16} aria-hidden="true" /></Tooltip.Trigger>
+            aria-label={newFolderLabel} delay={180} onClick={newFolder}><FolderPlus size={16} aria-hidden="true" /></Tooltip.Trigger>
           <ActionTooltipPopup label={newFolderLabel} />
-        </Tooltip.Root>
+        </Tooltip.Root>}
       </div>
       <div id="workspace-folder-panel" className="workspace-folder-panel" data-open={expanded} inert={!expanded}>
         <LoadingContent pending={!folders} skeleton={<Loading layout="folders" testId="folders-loading" />}>
-          <Reorder.Group as="div" ref={group} axis="y" values={ids} className="workspace-folder-list" data-testid="folder-reorder-list"
+          {/* Measure reorder positions within the list so resizing either edge never scales or slides the rows. */}
+          <Reorder.Group as="div" ref={group} axis="y" layoutRoot layout="position" values={ids} className="workspace-folder-list" data-testid="folder-reorder-list"
             onReorder={next => { latest.current = next; setOrder(next) }}>
-            {ids.map((id, i) => {
+            {folders?.length === 0 ? <button type="button" data-testid="folder-create" className="workspace-nav text-muted" onClick={newFolder}>
+              <FolderPlus size={16} aria-hidden="true" /><span>{newFolderLabel}</span>
+            </button> : ids.map((id, i) => {
               const s = folders!.find(f => f.id === id)!
               return <FolderItem key={s.id} folder={s} current={route === `/folder/${s.id}`} go={go}
                 constraints={group} reorderable={!busy && ids.length > 1} onDragStart={() => { dragging.current = true }} onDragEnd={() => void save(latest.current)}
@@ -92,13 +106,17 @@ export function FoldersNav({ folders, route, go }: { folders?: Folder[]; route: 
     {naming && <FolderName folder={naming.folder} onDone={made => {
       setNaming(undefined)
       if (made) {
+        focusAfterChange.current = { id: made.id, created: true }
         if (!expanded) setSectionOpen(true)
         go(`/folder/${made.id}`)
       }
     }} />}
     {deleting && <DeleteFolder folder={deleting} onDone={(gone) => {
       setDeleting(undefined)
-      if (gone && route === `/folder/${deleting.id}`) go('')
+      if (gone) {
+        focusAfterChange.current = { id: deleting.id, created: false }
+        if (route === `/folder/${deleting.id}`) go('')
+      }
     }} />}
   </>
 }
@@ -140,7 +158,7 @@ function FolderItem({ folder, current, go, onRename, onDelete, onAppearance, con
   }
   const run = (fn: () => void) => { setMenu(undefined); more.current?.focus(); fn() }
   const carries = (e: DragEvent) => e.dataTransfer.types.includes(MEETING_DRAG)
-  return <Reorder.Item as="div" ref={row} value={folder.id} className="workspace-folder-item" data-testid="sidebar-folder" data-folder={folder.id} data-moving={moving}
+  return <Reorder.Item as="div" ref={row} value={folder.id} layout="position" className="workspace-folder-item" data-testid="sidebar-folder" data-folder={folder.id} data-moving={moving}
     dragListener={false} dragControls={controls} dragConstraints={constraints} dragElastic={0} dragMomentum={false}
     transition={reduced ? { duration: 0 } : { type: 'spring', stiffness: 520, damping: 42 }}
     onDragStart={() => { dragged.current = true; setMoving(true); setMenu(undefined); onDragStart() }}

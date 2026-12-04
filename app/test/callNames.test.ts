@@ -553,6 +553,21 @@ describe('hookCallNames', () => {
     expect(s.logs.join('\n')).not.toContain('Dana Smith')
   })
 
+  it('pictures a Zoom window again the first time three or more are in the call and nobody is marked talking, so a log shows where the mark went (#230)', () => {
+    const s = setup({ app: 'Zoom' })
+    s.start()
+    const tile = (name: string): AxNode => ({ r: 'AXTabGroup', d: `${name}, Computer audio unmuted, Video off` })
+    const call = (names: string[]): WatchLine['windows'] => [{ title: 'Zoom Meeting', tree: { r: 'AXWindow', k: names.map(tile) } }]
+    s.emit({ t: 1_000_000, app: 'us.zoom.xos', windows: call(['Dana Smith']) })
+    s.emit({ t: 1_000_500, app: 'us.zoom.xos', windows: call(['Dana Smith', 'Ann Lee']) })
+    s.emit({ t: 1_001_000, app: 'us.zoom.xos', windows: call(['Dana Smith', 'Ann Lee', 'Bo Park']) })
+    s.emit({ t: 1_001_500, app: 'us.zoom.xos', windows: call(['Dana Smith', 'Ann Lee', 'Bo Park', 'Priya Nair']) })
+    const pictures = s.logs.filter((l) => l.startsWith('call names: reading us.zoom.xos (zoom), its window in short'))
+    expect(pictures).toHaveLength(2)
+    expect(pictures[1]).toContain('AXTabGroup=3')
+    expect(s.logs.join('\n')).not.toContain('Dana Smith')
+  })
+
   it('a calendar name in "family, given" order is the person the call shows as "given family", not someone new', async () => {
     const s = setup({ attendees: [{ name: 'Smith, Dana', email: 'dana@example.com' }] })
     s.start()

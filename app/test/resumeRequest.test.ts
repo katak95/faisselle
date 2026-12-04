@@ -72,6 +72,7 @@ beforeEach(() => {
     setup: { state: async () => ({ phase: 'ready', fraction: 1 }), onState: (cb: typeof setupChanged) => { setupChanged = cb; return vi.fn() } },
     audio: { tracks: async()=>[], onDeleted:()=>vi.fn() },
     widget: { state: async () => null, onState: () => vi.fn() },
+    preCall: { state: async () => null, onChange: () => vi.fn(), cancel: vi.fn() },
   } })
 })
 afterEach(() => { unmount(); vi.useRealTimers(); vi.unstubAllGlobals() })

@@ -9,7 +9,7 @@ enum Route: Hashable {
     case cited(String, String)
     case search
     /// Ask across meetings; with a meeting id, about that meeting first
-    case ask(String?)
+    case ask(String?, question: String? = nil)
 }
 
 /// Meetings by day, newest first, with the connection always showing at the top.
@@ -34,8 +34,10 @@ struct HomeView: View {
                     case .meeting(let id): NoteView(meetingId: id, trashed: didTrash)
                     case .transcript(let id, let atMs): NoteView(meetingId: id, atMs: atMs, trashed: didTrash)
                     case .cited(let id, let claim): NoteView(meetingId: id, claim: claim, trashed: didTrash)
-                    case .search: SearchView(open: { path.append(.meeting($0)) })
-                    case .ask(let id): AskView(meetingId: id)
+                    case .search:
+                        SearchView(open: { path.append(.meeting($0)) }, ask: { path.append(.ask(nil, question: $0)) })
+                            .id(model.storeFolder)
+                    case .ask(let id, let question): AskView(meetingId: id, searchQuestion: question)
                     }
                 }
         }
