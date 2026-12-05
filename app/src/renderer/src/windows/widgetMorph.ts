@@ -3,7 +3,8 @@ import { motion } from '../motion'
 import { WidgetIntent, widgetContains, widgetExpanded, type WidgetLayout } from '../../../shared/widgetMorph'
 
 /** The same surface and details travel between the two shapes. */
-export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, warning: boolean, time: string) {
+/** warning: a note to make room for; holdOpen: it opens the card by itself and keeps it open (a quiet note doesn't) */
+export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, warning: boolean, time: string, holdOpen = warning) {
   const intent = useRef(new WidgetIntent()).current
   const [open, setOpen] = useState(false)
   const [layout, setLayout] = useState<WidgetLayout | null>(null)
@@ -33,10 +34,10 @@ export function useWidgetMorph(card: React.RefObject<HTMLDivElement | null>, war
   }, [])
   useLayoutEffect(() => {
     const was = intent.warning
-    intent.warning = warning
-    if (was && !warning && !intent.over) intent.leave(performance.now())
+    intent.warning = holdOpen
+    if (was && !holdOpen && !intent.over) intent.leave(performance.now())
     wake.current()
-  }, [warning])
+  }, [holdOpen])
   const previous = useRef<WidgetLayout | null>(null)
   useLayoutEffect(() => {
     const el = card.current

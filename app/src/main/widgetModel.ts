@@ -70,7 +70,8 @@ export class WidgetModel {
       else if (this.missingAudio.has('systemAudio')) note = { tone: 'hint', code: 'no-system-audio', text: this.mac ? t("Faisselle can't hear the call audio. Allow it in System Settings.") : t("Faisselle can't hear the call audio on this computer.") }
       else if (this.textHint === 'transcribe-failed') note = { tone: 'hint', text: t("Some of this meeting couldn't be transcribed.") }
       else if (this.textHint === 'no-speech-model') note = { tone: 'hint', text: t("The speech model isn't ready yet, so only audio is being saved.") }
-      else if (this.textHint === 'falling-behind') note = { tone: 'hint', text: t('Faisselle is falling behind. Some lines may be missing.') }
+      // nothing to do about it, and it lasts the whole meeting: it shouldn't hold the card open over the person's work
+      else if (this.textHint === 'falling-behind') note = { tone: 'hint', quiet: true, text: t('Faisselle is falling behind. Some lines may be missing.') }
     }
     else if (this.savePending) note = { tone: 'hint', text: t('Recording stopped. Open Faisselle to finish saving.') }
     return {

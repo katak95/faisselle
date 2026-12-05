@@ -161,8 +161,12 @@ test('transcription trouble shows in the widget in plain words', async () => {
     // the recorder shows a warning sign; the words are inside the expanded recorder
     const w = await windowOf(app, '#widget')
     await expect(w.getByTestId('widget-note')).toHaveText('Faisselle is falling behind. Some lines may be missing.')
+    // falling behind lasts the whole meeting and asks nothing of the person: it doesn't hold the recorder open
+    await w.waitForTimeout(600)
+    await expect(w.getByTestId('widget')).toHaveAttribute('data-open', 'false')
     await fake(app, 'warn', 'transcribe-failed')
     await expect(w.getByTestId('widget-note')).toHaveText("Some of this meeting couldn't be transcribed.")
+    await expect(w.getByTestId('widget')).toHaveAttribute('data-open', 'true')
   } finally { await app.close() }
 })
 

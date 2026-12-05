@@ -99,7 +99,7 @@ export function Widget() {
 function Recording({ view }: { view: WidgetView }) {
   const time = useElapsed(view)
   const card = useRef<HTMLDivElement>(null)
-  const hover = useWidgetMorph(card, !!view.note, time)
+  const hover = useWidgetMorph(card, !!view.note, time, !!view.note && !view.note.quiet)
   const press = useDragOrClick(() => window.yogurt.widget.open(), hover)
   return <RecordingPill ref={card} time={time} warning={!!view.note} data-testid="widget" data-kind="recording" data-open={hover.open} role="group" tabIndex={0}
     className="widget-morph" {...press}
