@@ -261,10 +261,10 @@ test('the header and expanded card share confirmed mute, across collapse, reload
           if (el.getAttribute('data-open') === 'true') return null
           const pill = el.getBoundingClientRect()
           const [mark, wave, mic] = boxes
-          // Check the painted mark, not the 1px blank inset in its 20px SVG canvas.
-          const ink = el.querySelector('[data-testid="logo"] path')!.getBoundingClientRect()
-          const compact = { markWidth: mark!.width, leftInset: ink.left - pill.left, gap: wave!.left - mark!.right }
-          if (Math.abs(compact.markWidth - 20) > .5 || Math.abs(compact.leftInset - 14) > .5 || Math.abs(compact.gap - 16.5) > .5) return { check: 'compact mark', ...compact }
+          // the mark's box, not its outline: Faisselle's narrow f sits centred in it, where Yogurt's mark filled it (1px in)
+          const box = el.querySelector('[data-testid="logo"]')!.getBoundingClientRect()
+          const compact = { markWidth: mark!.width, leftInset: box.left - pill.left, gap: wave!.left - mark!.right }
+          if (Math.abs(compact.markWidth - 20) > .5 || Math.abs(compact.leftInset - 13) > .5 || Math.abs(compact.gap - 16.5) > .5) return { check: 'compact mark', ...compact }
           if (!mic) return Math.abs(pill.right - wave!.right - 14) <= 0.5 ? null : { check: 'right inset', inset: pill.right - wave!.right }
           const divider = el.querySelector('.widget-mic-status')?.getBoundingClientRect()
           if (!divider) return { check: 'missing mic divider' }

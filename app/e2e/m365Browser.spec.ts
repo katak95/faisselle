@@ -14,7 +14,7 @@ test('Microsoft 365 signs in with the browser on the app’s own redirect URI', 
   try {
     const page = await app.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
-    await openFromCorner(page, 'settings-open')
+    await openFromCorner(page, 'settings-open', 'connections')
     await page.getByRole('button', { name: "Use your organization's own app" }).click()
     await page.getByLabel('Application (client) ID').fill('11111111-2222-3333-4444-555555555555')
     await page.getByTestId('settings-m365-method-browser').check()

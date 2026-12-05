@@ -21,7 +21,7 @@ test('the hidden sidebar peeks over a full-width page and keeps folder actions a
     // the mark's box, not its outline: Faisselle's narrow f sits centred in it, where Yogurt's mark filled it
     const markInset = () => corner.locator('svg').evaluate(mark =>
       Math.round(mark.getBoundingClientRect().left - mark.closest('.workspace-corner')!.getBoundingClientRect().left))
-    await expect.poll(markInset).toBe(21)
+    await expect.poll(markInset).toBe(20)
     const panel = page.getByRole('complementary', { name: 'Main navigation' })
     const content = page.locator('.workspace-content')
     await page.getByTestId('sidebar-collapse').click()
