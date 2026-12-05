@@ -1,7 +1,8 @@
 """
 Faisselle's mark and wordmark, drawn from the app's own font (Bricolage Grotesque SemiBold, bundled), and every file
 made from them: src/shared/logo.ts (the paths the app draws), build/icon.svg, logo.svg, wordmark.svg, the app icon
-(icon.png, icon.icns, icons/*.png) and the menu bar / tray icons (resources/tray*.png).
+(icon.png, icon.icns, icons/*.png), the menu bar / tray icons (resources/tray*.png), and the dark-mode variants:
+the window's favicon in both themes and the call prompt's app tile (src/renderer/public/favicon*.png, prompt-icon-dark.png).
 
 Run again after changing the design:
   python3 -m venv /tmp/brand && /tmp/brand/bin/pip install fonttools==4.55.3 pillow==11.0.0
@@ -22,6 +23,9 @@ CMAP = FONT.getBestCmap()
 GLYPHS = FONT.getGlyphSet()
 ACCENT = (0x71, 0x42, 0xE8, 255)
 TOP, MID, BOTTOM = (0x8F, 0x38, 0xFF), (0x6F, 0x00, 0xFF), (0x5B, 0x00, 0xD1)
+# dark menu bars, taskbars and windows: a lighter accent, and a lighter tile
+LIGHT_ACCENT = (0xB5, 0x96, 0xFF, 255)
+DARK_TILE = (0xB0, 0x85, 0xFF), (0x98, 0x66, 0xF5), (0x84, 0x52, 0xE6)
 
 
 def glyph(ch):
@@ -127,7 +131,7 @@ def draw_mark(img, size, offset, fill):
     img.paste(Image.new('RGBA', img.size, fill), (0, 0), mask)
 
 
-def icon(px):
+def icon(px, colours=None):
     S = 4  # supersampled
     n = px * S
     img = Image.new('RGBA', (n, n), (0, 0, 0, 0))
@@ -137,7 +141,8 @@ def icon(px):
     grad = Image.new('RGBA', (1, n))
     for y in range(n):
         t = y / max(1, n - 1)
-        a, b, u = (TOP, MID, t / .45) if t < .45 else (MID, BOTTOM, (t - .45) / .55)
+        top, mid, bottom = colours or (TOP, MID, BOTTOM)
+        a, b, u = (top, mid, t / .45) if t < .45 else (mid, bottom, (t - .45) / .55)
         grad.putpixel((0, y), tuple(round(a[i] + (b[i] - a[i]) * u) for i in range(3)) + (255,))
     grad = grad.resize((n, n))
     rmask = Image.new('L', (n, n), 0)
@@ -180,4 +185,16 @@ for name, (w, h), colour, dot in [('tray', (22, 22), (0, 0, 0, 255), False), ('t
                                   ('tray-color', (16, 16), ACCENT, False), ('tray-recording', (16, 16), ACCENT, True)]:
     tray(w, h, colour, dot).save(APP / f'resources/{name}.png')
     tray(w * 2, h * 2, colour, dot).save(APP / f'resources/{name}@2x.png')
+# Windows and Linux with a dark taskbar: the lighter colour one, and its recording dot
+for name, colour, dot in [('tray-color-dark', LIGHT_ACCENT, False), ('tray-recording-dark', LIGHT_ACCENT, True)]:
+    tray(16, 16, colour, dot).save(APP / f'resources/{name}.png')
+    tray(32, 32, colour, dot).save(APP / f'resources/{name}@2x.png')
+
+
+
+
+# the window's icon (favicon), in a light and a dark theme, and the call prompt's app tile in a dark one
+icon(64).save(APP / 'src/renderer/public/favicon.png')
+icon(128, DARK_TILE).save(APP / 'src/renderer/public/favicon-dark.png')
+icon(128, DARK_TILE).save(APP / 'src/renderer/public/prompt-icon-dark.png')
 print('mark, wordmark, icons and tray icons written; wordmark width', WORDMARK_WIDTH)

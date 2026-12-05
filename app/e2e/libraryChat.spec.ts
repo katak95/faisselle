@@ -33,7 +33,7 @@ test('asking across meetings from Chat: the answer streams in with sources that 
     const turn = page.getByTestId('chat-page-turn')
     await expect(turn).toHaveAttribute('data-status', 'answering', { timeout: 10_000 })
     await expect(page.getByTestId('chat-page-stop')).toBeVisible()
-    await expect(page.getByTestId('chat-page-answer').locator('.fw').first()).toBeVisible()
+    await expect(page.getByTestId('chat-page-answer').locator('.fw, .answer-word').first()).toBeVisible()
     await expect(turn).toHaveAttribute('data-status', 'done', { timeout: 15_000 })
     await expect(page.getByTestId('chat-page-answer')).toContainText('Pricing call')
     // The cited sentence reveals its supporting quote without leaving the answer.
@@ -141,8 +141,10 @@ test('a follow-up stays in the chat; New chat starts another; chats can be renam
     const recentTime = recentRow.locator('time')
     await expect(recentTime).toHaveCSS('opacity', '1')
     await expect(recentRow.getByTestId('chat-menu')).toHaveCSS('opacity', '0')
-    // the rows animate in too: every animation in the list settles before the time is measured
-    const settled = () => page.getByTestId('chat-recent-list').evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished)))
+    const recentList = page.getByTestId('chat-recent-list')
+    // The popup starts at 97% scale before its entrance transition appears in getAnimations().
+    await expect(recentList).toHaveCSS('transform', 'none')
+    const settled = () => recentList.evaluate(el => Promise.allSettled(el.getAnimations({ subtree: true }).map(a => a.finished)))
     await settled()
     const timeBox = await recentTime.boundingBox()
     await page.getByTestId('chat-history-item').nth(1).hover()
@@ -207,7 +209,7 @@ test('with no meetings, it says so instead of making something up', async () => 
     await page.getByTestId('nav-chat').click()
     await page.getByTestId('chat-page-input').fill('What did Tarun say?')
     await page.getByTestId('chat-page-input').press('Enter')
-    await expect(page.getByTestId('chat-page-answer')).toHaveText("I couldn't find that in your meetings.", { timeout: 10_000 })
+    await expect(page.getByTestId('chat-page-answer')).toHaveText("I couldn't find that in your notes.", { timeout: 10_000 })
     await expect(page.getByTestId('source-citation')).toHaveCount(0)
   } finally { await app.close() }
 })
@@ -237,7 +239,7 @@ test('a meeting cited for several of its parts shows one mark, and an answer tha
     await input.fill('What did we decide about politics?')
     await input.press('Enter')
     await expect(page.getByTestId('chat-page-turn')).toHaveAttribute('data-status', 'done', { timeout: 15_000 })
-    await expect(page.getByTestId('chat-page-answer')).toHaveText('Nothing in your meetings is about that.')
+    await expect(page.getByTestId('chat-page-answer')).toHaveText('Nothing in your notes is about that.')
     await expect(page.getByTestId('source-citation')).toHaveCount(0)
   } finally { await app.close() }
 })

@@ -19,6 +19,7 @@ test('notes on Bedrock, Microsoft 365, templates, action items, the follow-up em
     // the local notes model is in (fake mode downloads it at once)
     await expect.poll(() => page.evaluate(() => window.yogurt.cloud.get().then((v) => v.localBytes)), { timeout: 20_000 }).toBeGreaterThan(0)
     await openFromCorner(page, 'settings-open')
+    await page.getByTestId('settings-nav-recording').click()
     await page.getByTestId('cloud-notes-provider').selectOption('bedrock')
     // on Bedrock it can go: its files are removed
     await page.getByTestId('cloud-remove-local').click()
@@ -34,6 +35,7 @@ test('notes on Bedrock, Microsoft 365, templates, action items, the follow-up em
     await expect(page.getByTestId('cloud-test-result')).toHaveText('Bedrock answered. Summaries will be written there.')
 
     // Microsoft 365, read only: the code, then connected
+    await page.getByTestId('settings-nav-connections').click()
     await page.getByTestId('settings-m365-connect').click()
     await expect(page.getByTestId('settings-m365-status')).toContainText('Connected · you@example.com', { timeout: 15_000 })
     await expect(page.getByTestId('settings-m365-calendar')).toHaveAttribute('aria-checked', 'true')
@@ -48,6 +50,7 @@ test('notes on Bedrock, Microsoft 365, templates, action items, the follow-up em
     if (shots) await page.getByTestId('settings-atlassian').screenshot({ path: join(shots, 'settings-atlassian.png') })
 
     // a template of one's own, then the default
+    await page.getByTestId('settings-nav-recording').click()
     await page.getByTestId('settings-template-new').click()
     await page.getByTestId('settings-template-name').fill('Comité de pilotage')
     await page.getByTestId('settings-template-instructions').fill('Sections: Décisions, Risques, Budget.')
@@ -55,7 +58,7 @@ test('notes on Bedrock, Microsoft 365, templates, action items, the follow-up em
     await expect(page.getByTestId('settings-template')).toHaveCount(1)
     await page.getByTestId('settings-default-template').selectOption('retro')
     if (shots) await page.getByTestId('cloud-notes').screenshot({ path: join(shots, 'settings-bedrock.png') })
-    if (shots) await page.getByTestId('settings-m365').screenshot({ path: join(shots, 'settings-m365.png') })
+    if (shots) { await page.getByTestId('settings-nav-connections').click(); await page.getByTestId('settings-m365').screenshot({ path: join(shots, 'settings-m365.png') }) }
 
     // a finished meeting: write its notes again (on "Bedrock"), then the action items and the email
     const [meeting] = await app.evaluate(() => (globalThis as any).__fake__.chatMeetings()) as string[]

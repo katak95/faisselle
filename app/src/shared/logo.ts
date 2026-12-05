@@ -8,3 +8,6 @@ export const WORD = 'M111 0V346H24V441L161 434V452Q130 461 109 478.5Q88 496 78.5
 
 /** the wordmark's viewBox width, for its 80 high: the mark, then the word */
 export const WORDMARK_WIDTH = 358
+
+/** Faisselle's mark is already drawn in the 100-unit box the app icon and recording controls use: nothing to fit */
+export const MARK_FIT = 'translate(0 0) scale(1)'

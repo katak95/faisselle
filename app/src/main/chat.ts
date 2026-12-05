@@ -1,9 +1,11 @@
 import { withoutPreamble } from '../shared/answerPreamble'
+import { micVoice } from '../shared/micVoice'
 import type { Meeting, Notes, Segment, Store } from './store'
 import type { NotesModel } from './notes/model'
 import type { Queue } from './notes/queue'
 import { transcriptHead, transcriptText, contextIntro } from './notes/enhance'
 import { meetingWords, respell, spellingLine } from './vocab'
+import { aboutAsk } from './askAbout'
 import type { AskStep, ChatTurn, ChatView } from '../shared/types'
 import { organisationBlock } from './organisation'
 
@@ -44,7 +46,7 @@ const guess: Count = (s) => { const n = s.match(CJK)?.length ?? 0; return n + Ma
 /** turns as the notes prompt has them, with the lines under each */
 function turnsOf(segments: Segment[]): Array<{ text: string; ids: number[] }> {
   const groups: Segment[][] = []
-  const who = (s: Segment) => (s.track === 'me' ? 'me' : s.speaker ?? '')
+  const who = (s: Segment) => (s.track === 'me' ? micVoice(s) ?? 'me' : s.speaker ?? '')
   for (const s of segments) {
     const last = groups.at(-1)
     if (last && who(last[0]) === who(s)) last.push(s); else groups.push([s])
@@ -135,6 +137,9 @@ export function chatPrompt(i: { context: string; question: string; history: Hist
     ...(i.recording ? ['The meeting is still going on: the transcript is what has been said so far.'] : []),
     'Answer the question below about this meeting, for the person who recorded it ("You" in the transcript).',
     ...(i.history.length ? ['', 'Earlier in this chat:', ...i.history.flatMap((h) => ['<asked>', h.question, '</asked>', '<answered>', h.answer, '</answered>'])] : []),
+    '',
+    // after the transcript, not before it: the start stays the notes prompt's, so the model keeps the meeting read
+    aboutAsk,
     '',
     'How to answer:',
     '- Answer in the language the question is written in.',
