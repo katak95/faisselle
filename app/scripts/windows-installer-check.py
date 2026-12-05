@@ -12,7 +12,8 @@ from pywinauto import Desktop
 INSTALLER = Path(sys.argv[1]).resolve()
 SHOTS = Path(sys.argv[2]).resolve()
 SHOTS.mkdir(parents=True, exist_ok=True)
-APP_DIR = Path(r'C:\YogurtTest\app')
+# electron-builder adds the app's name to a chosen folder that doesn't contain it already: this one does
+APP_DIR = Path(r'C:\FaisselleTest\app')
 MODELS = Path(r'C:\YogurtModels')
 PROFILE = Path(os.environ['APPDATA']) / 'Faisselle'
 DEFAULT_APP_DIR = Path(os.environ['LOCALAPPDATA']) / 'Programs' / 'Faisselle'

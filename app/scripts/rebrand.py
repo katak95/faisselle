@@ -55,6 +55,8 @@ FIXED = {
     'app/test/exportNotes.test.ts': [(r'\(https:\/\/yogurt\.so\)', r'\(https:\/\/github\.com\/katak95\/faisselle\)')],
     'app/test/aboutYogurt.test.ts': [('href="https://github.com/FrigadeHQ/yogurt"', 'href="https://github.com/katak95/faisselle"')],
     'app/test/share.test.ts': [("urls: ['https://yogurt.so']", "urls: ['https://github.com/katak95/faisselle']")],
+    # electron-builder adds the app's name to a chosen install folder that doesn't contain it: the check's folder names it
+    'app/scripts/windows-installer-check.py': [("APP_DIR = Path(r'C:\\YogurtTest\\app')", "# electron-builder adds the app's name to a chosen folder that doesn't contain it already: this one does\nAPP_DIR = Path(r'C:\\FaisselleTest\\app')")],
     # the Mac app's UUID is a hash of its identifier: Faisselle's, as Python's uuid.uuid5 gives it
     'app/test/macUuid.test.ts': [("toBe('0d85195c34515340a0bf891a38e63e06')", "toBe('33d56d32332657a785ed2801afba522b')")],
 }
