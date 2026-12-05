@@ -14,6 +14,7 @@ test('the company context goes into the notes, and a use can have its own model'
     const page = await app.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
     await openFromCorner(page, 'settings-open')
+    await page.getByTestId('settings-nav-recording').click()
     const about = 'Acme makes billing software for dentists. "MRR" is monthly recurring revenue.'
     await page.getByTestId('company-context-text').fill(about)
     await page.getByTestId('company-context-text').blur()

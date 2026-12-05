@@ -2,6 +2,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { revealSidebar } from './cornerNavigation'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
 const zoom = { bundleId: 'us.zoom.xos', name: 'zoom.us' }
@@ -159,7 +160,7 @@ test('asking about a finished meeting streams the answer in, word by word, and i
     await expect(page.getByTestId('chat-stop')).toHaveAccessibleName('Stop')
     // a quiet grey stop with an ink square, so typing ahead never looks ready to send
     await expect(page.getByTestId('chat-stop')).toHaveCSS('color', 'rgb(41, 41, 44)')
-    await expect(page.getByTestId('chat-answer').locator('.fw').first()).toBeVisible()
+    await expect(page.getByTestId('chat-answer').locator('.fw, .answer-word').first()).toBeVisible()
     await expect(turn).toHaveAttribute('data-status', 'done', { timeout: 15_000 })
     const answer = page.getByTestId('chat-answer')
     await expect(answer).toContainText('The launch plan, in short:')
@@ -199,8 +200,8 @@ test('asking about a finished meeting streams the answer in, word by word, and i
 })
 
 test('opening Ask on a meeting reads it in ahead, and a question says what it is doing until the answer starts', async () => {
-  // a first word well after the 4s step tick, so a slow machine still sees each step
-  const { app, page } = await launch({ YOGURT_FAKE_LLM_MS: '8000' })
+  // a first word well after the 7s step tick, so a slow machine still sees each step
+  const { app, page } = await launch({ YOGURT_FAKE_LLM_MS: '12000' })
   try {
     const id = await fake<string>(app, 'bigMeeting', 12)
     await fake(app, 'go', `/note/${id}`)
@@ -217,7 +218,7 @@ test('opening Ask on a meeting reads it in ahead, and a question says what it is
     await input.press('Enter')
     const step = page.getByTestId('chat-step')
     await expect(step).toHaveText(`Reading ${title}…`)
-    await expect(step).toHaveText(`Still reading ${title}…`, { timeout: 6000 })
+    await expect(step).toHaveText(`Still reading ${title}…`, { timeout: 10_000 })
     expect((await fake<{ notes: string[] }>(app, 'prompts')).notes.find((p) => p.includes('When does the site go live?'))!.startsWith(read)).toBe(true)
     expect((await fake<{ preloads: string[] }>(app, 'prompts')).preloads.filter((p) => p === read)).toHaveLength(1)
     await page.getByTestId('chat-stop').click()
@@ -453,6 +454,7 @@ for (const width of [1100, 720]) test(`Command-J toggles Ask from any focus at $
     await expect(page.getByTestId('chat-page-input')).toBeEditable()
     await expect.poll(() => page.evaluate(() => window.yogurt.nav.current())).toMatch(/^\/chat\/.+/)
 
+    await revealSidebar(page)
     await page.getByTestId('nav-chat').click()
     await expect(page.getByTestId('chat-empty')).toBeVisible()
     const field = page.locator('textarea#library-question')

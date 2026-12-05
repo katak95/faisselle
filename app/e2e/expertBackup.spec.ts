@@ -25,7 +25,7 @@ test('an interview, its transcript, analysis and skills go in the backup and com
     await page.getByTestId('skills-write').click()
     await expect(page.getByTestId('skill')).toHaveCount(2, { timeout: 15_000 })
 
-    await openFromCorner(page, 'settings-open')
+    await openFromCorner(page, 'settings-open', 'storage')
     await page.getByTestId('backup-export').click()
     await expect(page.getByTestId('backup-said')).toContainText('Expert interviews are in it too.')
   } finally { await a.close() }
@@ -34,10 +34,11 @@ test('an interview, its transcript, analysis and skills go in the backup and com
   try {
     const page = await b.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
-    await openFromCorner(page, 'settings-open')
+    await openFromCorner(page, 'settings-open', 'storage')
     await page.getByTestId('backup-import').click()
     await expect(page.getByTestId('backup-said')).toHaveText('Expert interviews added.')
-    await page.getByTestId('nav-interviews').click()
+    // Settings has its own sidebar: back to the interviews
+    await page.evaluate(() => window.yogurt.nav.go('/interviews'))
     await expect(page.getByTestId('interview-row')).toHaveCount(1)
     await page.getByTestId('interview-row').click()
     await expect(page.getByTestId('interview-heading')).toHaveText('Month-end close')
@@ -48,7 +49,7 @@ test('an interview, its transcript, analysis and skills go in the backup and com
     await expect(page.getByTestId('skill')).toHaveCount(2)
 
     // again: nothing new
-    await openFromCorner(page, 'settings-open')
+    await openFromCorner(page, 'settings-open', 'storage')
     await page.getByTestId('backup-import').click()
     await expect(page.getByTestId('backup-said')).toHaveText('Nothing new in this backup.')
   } finally { await b.close() }

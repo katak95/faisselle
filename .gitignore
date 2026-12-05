@@ -20,6 +20,7 @@ app/resources/dict/
 
 # whisper.cpp clone and build (scripts/native.sh)
 app/native/.whisper-build/
+app/native/.notification-headers/
 
 # local builds and profiles
 app/out-*/
@@ -43,3 +44,12 @@ output/
 *.p8
 
 # written by next dev
+
+# Swift package builds
+ios/YogurtKit/.build/
+ios/YogurtKit/.swiftpm/
+
+# plans, specs and agent notes stay local
+docs/superpowers/
+AGENTS.md
+CLAUDE.md

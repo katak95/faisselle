@@ -1,14 +1,22 @@
 // yogurt-mcp: what an AI app on this Mac (Claude, Cursor, …) starts to read Faisselle's meetings over MCP.
 // It only passes messages: the AI app's stdin to Faisselle's socket in the profile folder, and Faisselle's answers to stdout.
-// The MCP server itself is in the app (src/main/mcp). Faisselle not open: it is opened in the background first.
+// The MCP server itself is in the app (src/main/mcp). Faisselle not open: it is opened in the background first, unless
+// the person quit it themselves (#147).
+// Faisselle restarting (an update, Restart Faisselle) doesn't end the AI app's session: the helper waits for the new Faisselle,
+// says the AI app's initialize again and keeps its answer to itself. An AI app never reconnects a helper that exited.
 import Foundation
 
 setvbuf(stdout, nil, _IONBF, 0)
+// a write to a Faisselle that just went away fails instead of killing the helper
+signal(SIGPIPE, SIG_IGN)
 func fail(_ s: String) -> Never { FileHandle.standardError.write((s + "\n").data(using: .utf8)!); exit(1) }
 
 let env = ProcessInfo.processInfo.environment
 let profile = env["YOGURT_USER_DATA"] ?? (NSHomeDirectory() + "/Library/Application Support/Faisselle")
 let path = profile + "/mcp.sock"
+/// Faisselle leaves this in the profile when the person quits it, and removes it when they open it again (#147)
+let quitMarker = profile + "/" + "quit-by-user"
+func quitByPerson() -> Bool { FileManager.default.fileExists(atPath: quitMarker) }
 
 func connectOnce() -> Int32? {
   let fd = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -23,32 +31,95 @@ func connectOnce() -> Int32? {
   close(fd); return nil
 }
 
+func writeAll(_ fd: Int32, _ bytes: ArraySlice<UInt8>) -> Bool {
+  var off = bytes.startIndex
+  while off < bytes.endIndex {
+    let w = bytes.withUnsafeBufferPointer { write(fd, $0.baseAddress! + (off - bytes.startIndex), bytes.endIndex - off) }
+    if w <= 0 { return false }
+    off += w
+  }
+  return true
+}
+
+/// Faisselle's socket within tries half-seconds, unless the person quit it.
+func waitForYogurt(tries: Int) -> Int32? {
+  for _ in 0..<tries {
+    if quitByPerson() { return nil }
+    if let f = connectOnce() { return f }
+    usleep(500_000)
+  }
+  return nil
+}
+
 var fd = connectOnce()
 if fd == nil && env["YOGURT_MCP_NO_LAUNCH"] == nil {
+  // the person quit Faisselle: an AI app doesn't bring it back until they open it themselves (#147)
+  if quitByPerson() { fail("Faisselle is closed. Open Faisselle to use your meetings.") }
   // -g: in the background, so starting a chat never pulls Faisselle in front; --hidden: and Faisselle opens no window (#54)
+  // --started-by=ai-app: and it watches for no calls until the person opens it (#147)
   let open = Process()
   open.executableURL = URL(fileURLWithPath: "/usr/bin/open")
-  open.arguments = ["-g", "-b", "com.katak95.faisselle.app", "--args", "--hidden"]
+  open.arguments = ["-g", "-b", "com.katak95.faisselle.app", "--args", "--hidden", "--started-by=ai-app"]
   try? open.run(); open.waitUntilExit()
-  for _ in 0..<60 { if let f = connectOnce() { fd = f; break }; usleep(500_000) }
+  fd = waitForYogurt(tries: 60)
 }
-guard let sock = fd else { fail("Faisselle isn't running, and it couldn't be opened. Open Faisselle, then try again.") }
+guard let first = fd else { fail("Faisselle isn't running, and it couldn't be opened. Open Faisselle, then try again.") }
 
-// Faisselle's answers → stdout; when Faisselle goes away, so does this
+// sock and initialize change together, under state
+let state = NSCondition()
+var sock = first
+var initialize: [UInt8]?
+
+// Faisselle's answers → stdout; Faisselle going away for good ends the helper
 Thread.detachNewThread {
   var buf = [UInt8](repeating: 0, count: 65536)
+  var current = first
+  var skipLine = false
   while true {
-    let n = read(sock, &buf, buf.count)
-    if n <= 0 { exit(0) }
-    var off = 0
-    while off < n { let w = buf.withUnsafeBufferPointer { write(1, $0.baseAddress! + off, n - off) }; if w <= 0 { exit(0) }; off += w }
+    let n = read(current, &buf, buf.count)
+    if n <= 0 {
+      guard let next = waitForYogurt(tries: 120) else { exit(0) }
+      state.lock()
+      close(current)
+      current = next
+      sock = next
+      if let line = initialize { skipLine = writeAll(next, line[...]) }
+      state.broadcast()
+      state.unlock()
+      continue
+    }
+    var answer = buf[0..<n]
+    if skipLine {
+      guard let end = answer.firstIndex(of: 10) else { continue }
+      answer = answer[(end + 1)...]
+      skipLine = false
+    }
+    if !writeAll(1, answer) { exit(0) }
   }
 }
-// the AI app's messages → Faisselle; the app closing stdin ends the session
+
+// the AI app's messages → Faisselle, a whole line at a time so none is cut in two by a restart;
+// the app closing stdin ends the session
 var buf = [UInt8](repeating: 0, count: 65536)
+var pending: [UInt8] = []
 while true {
   let n = read(0, &buf, buf.count)
-  if n <= 0 { shutdown(sock, SHUT_WR); usleep(200_000); exit(0) }
-  var off = 0
-  while off < n { let w = buf.withUnsafeBufferPointer { write(sock, $0.baseAddress! + off, n - off) }; if w <= 0 { exit(0) }; off += w }
+  if n <= 0 { state.lock(); shutdown(sock, SHUT_WR); state.unlock(); usleep(200_000); exit(0) }
+  pending += buf[0..<n]
+  var start = 0
+  while let end = pending[start...].firstIndex(of: 10) {
+    let line = pending[start...end]
+    start = end + 1
+    state.lock()
+    if initialize == nil, let msg = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any], msg["method"] as? String == "initialize" {
+      initialize = Array(line)
+    }
+    while true {
+      let current = sock
+      if writeAll(current, line) { break }
+      while sock == current { state.wait() }
+    }
+    state.unlock()
+  }
+  pending.removeFirst(start)
 }

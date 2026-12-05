@@ -14,7 +14,7 @@ test('notes on Bedrock with an API key instead of Identity Center: saved sealed,
   try {
     const page = await app.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible()
-    await openFromCorner(page, 'settings-open')
+    await openFromCorner(page, 'settings-open', 'recording')
     await page.getByTestId('cloud-notes-provider').selectOption('bedrock')
     await page.getByTestId('cloud-auth').selectOption('api-key')
     // no Identity Center sign-in on this way

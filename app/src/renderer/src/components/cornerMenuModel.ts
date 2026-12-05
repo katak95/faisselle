@@ -2,14 +2,13 @@ import { projectRepository } from '../../../shared/project'
 import type { UpdateStatus } from '../../../shared/types'
 
 /** Top to bottom. The corner button sits below the last item. */
-export const cornerRows = ['news', 'github', 'discord', 'shortcuts', 'feedback', 'help', 'settings', 'trash'] as const
+export const cornerRows = ['news', 'github', 'discord', 'shortcuts', 'feedback', 'settings', 'trash'] as const
 export const cornerLinks = {
   // Faisselle has no website: its releases, its docs, and Yogurt's community
   news: projectRepository + '/releases',
   github: projectRepository,
   discord: 'https://yogurt.so/discord', // rebrand: keep (Yogurt's Discord, the app Faisselle is built on)
   feedback: projectRepository + '/issues/new',
-  help: projectRepository + '/blob/main/docs/README.md',
 }
 
 export function restartState(status: UpdateStatus | undefined, recording: boolean) {

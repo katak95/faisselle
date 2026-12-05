@@ -23,6 +23,7 @@ test('the setup goes from one person to another, without a secret, section by se
       await window.yogurt.settings.setJargon(['Acme', 'Q3 rollout'])
     })
     await openFromCorner(page, 'settings-open')
+    await page.getByTestId('settings-nav-storage').click()
     await page.getByTestId('setup-export').click()
     await expect(page.getByTestId('setup-said')).toHaveAttribute('data-kind', 'exported')
   } finally { await first.close() }
@@ -36,6 +37,7 @@ test('the setup goes from one person to another, without a secret, section by se
     await expect(page.getByTestId('home')).toBeVisible()
     await page.evaluate(() => window.yogurt.settings.setJargon(['Kickoff']))
     await openFromCorner(page, 'settings-open')
+    await page.getByTestId('settings-nav-storage').click()
     await page.getByTestId('setup-import').click()
     await expect(page.getByTestId('setup-preview')).toBeVisible()
     await expect(page.getByTestId('setup-section-notes')).toContainText('eu.anthropic.claude-haiku-4-5-20251001-v1:0')
@@ -50,6 +52,7 @@ test('the setup goes from one person to another, without a secret, section by se
     expect(after.m365).toMatchObject({ clientId: '', method: 'code', hasSecret: false })
     expect(after.prefs.jargon).toEqual(['Kickoff', 'Acme', 'Q3 rollout'])
     // the sections on the page show what was applied
+    await page.getByTestId('settings-nav-recording').click()
     await expect(page.getByTestId('cloud-model')).toHaveValue('eu.anthropic.claude-haiku-4-5-20251001-v1:0')
   } finally { await second.close() }
 })
