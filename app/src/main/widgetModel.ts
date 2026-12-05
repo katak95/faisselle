@@ -81,7 +81,8 @@ export class WidgetModel {
       else if (this.textHint === 'live-paused') note = { tone: 'hint', text: t('Live transcription paused. Faisselle will finish the transcript from the recording after the meeting.'), ...passed }
       else if (this.textHint === 'transcribe-failed') note = { tone: 'hint', text: t('Some lines are missing for now. Faisselle will fill them in from the recording after the meeting.'), ...passed }
       else if (this.textHint === 'no-speech-model') note = { tone: 'hint', text: t("The speech model isn't ready yet, so only audio is being saved."), ...passed }
-      else if (this.textHint === 'falling-behind') note = { tone: 'hint', text: t('Faisselle is falling behind. Some lines may be missing.'), ...passed }
+      // nothing to do about it, and it lasts the whole meeting: it shouldn't open the card over the person's work
+      else if (this.textHint === 'falling-behind') note = { tone: 'hint', quiet: true, text: t('Faisselle is falling behind. Some lines may be missing.'), ...passed }
     }
     else if (this.savePending) note = { tone: 'hint', text: t('Recording stopped. Open Faisselle to finish saving.') }
     else if (this.micState === 'unconfirmed') note = { tone: 'hint', text: t('Mic mute couldn’t be confirmed.') }
