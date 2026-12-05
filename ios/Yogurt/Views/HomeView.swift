@@ -53,11 +53,28 @@ struct HomeView: View {
         .sheet(isPresented: $showConnect) { ConnectSheet() }
         .fullScreenCover(isPresented: $showRecord) {
             RecordView(saved: { path.append(.meeting($0)) },
-                       preview: UserDefaults.standard.bool(forKey: "previewRecording"), trashed: didTrash)
+                       preview: RecordingController.active == nil && UserDefaults.standard.bool(forKey: "previewRecording"), trashed: didTrash)
         }
         .onAppear(perform: applyLaunch)
         // recordings a crash left behind, and notes not written yet
-        .task(id: phase) { if phase == .active { await PhoneDrafts.shared.resume(model: model) } }
+        .task(id: phase) {
+            if phase == .active {
+                await openRecording()
+                await PhoneDrafts.shared.resume(model: model)
+            }
+        }
+        .task(id: RecordingNavigation.shared.recordingID) { await openRecording() }
+    }
+
+    private func openRecording() async {
+        guard phase == .active else { return }
+        guard let destination = await RecordingNavigation.shared.destination(model: model) else { return }
+        showSettings = false
+        showConnect = false
+        switch destination {
+        case .live: showRecord = true
+        case .saved(let id): path = [.meeting(id)]
+        }
     }
 
     private var list: some View {

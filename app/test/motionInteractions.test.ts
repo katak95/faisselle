@@ -416,33 +416,33 @@ it('remembers the folders disclosure and opens a newly created folder even from 
   expect(panel().inert).toBe(false)
 })
 
-it.each([0, 1, 99, 100, 1234])('shows the capped count and describes the full count for a folder with %i meetings', count => {
+it.each([0, 1, 99, 100, 1234])('labels a sidebar folder by name alone with %i meetings', count => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
   const folders = [{ id: 'f', name: 'Planning', count, icon: 'folder' as const, color: 'default' as const, createdAt: 1 }]
   const nav = renderer(() => FoldersNav({ folders, route: '/folder/f', go() {} }))()
   const item = find(nav, 'folder-reorder-list').props.children[0]
   const row = renderer(() => item.type(item.props))()
-  expect(find(row, 'sidebar-folder-open').props).toMatchObject({ 'aria-current': 'page', 'aria-label': 'Planning',
-    'aria-description': count === 1 ? '1 meeting' : `${count.toLocaleString('en-US')} meetings` })
-  expect(find(row, 'sidebar-folder-count').props.children.props).toMatchObject({ dir: 'ltr', children: count > 99 ? '99+' : count })
+  const opener = find(row, 'sidebar-folder-open').props
+  expect(opener).toMatchObject({ 'aria-current': 'page', 'aria-label': 'Planning', title: 'Planning' })
+  expect(opener.children[1].props.children).toBe('Planning')
+  expect(opener['aria-description']).toBeUndefined()
+  expect(() => find(row, 'sidebar-folder-count')).toThrow('Missing sidebar-folder-count')
   expect(find(row, 'sidebar-folder-more').props['aria-haspopup']).toBe('menu')
 })
 
 it.each(['button', 'right-click', 'keyboard'])('opens the same folder actions via %s', method => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: true }) })
-  vi.stubGlobal('getComputedStyle', () => ({ direction: 'ltr' }))
   const folders = [{ id: 'f', name: 'Planning', count: 1, icon: 'folder' as const, color: 'default' as const, createdAt: 1 }]
   const nav = renderer(() => FoldersNav({ folders, route: '', go() {} }))()
   const item = find(nav, 'folder-reorder-list').props.children[0]
   const render = renderer(() => item.type(item.props))
   const row = find(render(), 'sidebar-folder')
-  row.props.ref.current = { getBoundingClientRect: () => ({ left: 10, bottom: 70, width: 188 }) }
   const opener = find(row, 'sidebar-folder-open').props
   if (method === 'button') {
     const more = find(row, 'sidebar-folder-more')
     expect(more.type).toBe('button')
     expect(more.props.tabIndex).not.toBe(-1)
-    more.props.onClick()
+    more.props.onClick({ detail: 1 })
   } else if (method === 'right-click') opener.onContextMenu({ preventDefault() {} })
   else opener.onKeyDown({ key: 'F10', shiftKey: true, preventDefault() {} })
   const result = render()

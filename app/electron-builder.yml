@@ -101,7 +101,8 @@ mac:
     NSBluetoothAlwaysUsageDescription: Faisselle doesn't use Bluetooth.
     NSBluetoothPeripheralUsageDescription: Faisselle doesn't use Bluetooth.
   # signs with the Developer ID certificate in the keychain (or CSC_LINK on CI); notarized by scripts/release-mac.sh or CI
-# Windows and Linux: unsigned, built by .github/workflows/preview.yml (by hand, or for a release from release.yml).
+# Windows and Linux: built by .github/workflows/preview.yml (by hand, or for a release from release.yml); a release's
+# Windows build is signed with Azure Artifact Signing when the repository's Azure settings are present.
 win:
   # a platform's files list replaces the one above, so it repeats it
   files:

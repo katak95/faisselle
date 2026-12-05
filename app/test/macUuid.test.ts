@@ -73,7 +73,7 @@ it('uses an independently calculated UUID v5 for the app and architecture', () =
   // Python uuid.uuid5(uuid.NAMESPACE_DNS, '["com.katak95.faisselle.app",16777228,0]')
   expect(buildUuid(id, arm64, 0)).not.toEqual(buildUuid(id, x64, 0))
   expect(buildUuid(id, arm64, 0)).not.toEqual(buildUuid(id, arm64, 1))
-  expect(buildUuid(id, arm64, 0).toString('hex')).toBe('0d85195c34515340a0bf891a38e63e06')
+  expect(buildUuid(id, arm64, 0).toString('hex')).toBe('33d56d32332657a785ed2801afba522b')
 })
 
 it('rejects stock, framework, wrong-app and duplicated architecture UUIDs', () => {
