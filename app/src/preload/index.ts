@@ -2,6 +2,7 @@ import type { PreCallState } from '../shared/preCall'
 import type { MeterPacket } from '../shared/speechWave'
 import type { VoiceModelState } from '../shared/beta'
 import { audioUpload } from './audioUpload'
+import { expert } from './expert'
 import type { WidgetLayout } from '../shared/widgetMorph'
 import { contextBridge, ipcRenderer } from 'electron'
 import { capabilities, platformOf } from '../shared/platform'
@@ -300,6 +301,9 @@ const api: YogurtApi = {
     signOut: () => ipcRenderer.invoke('cloud:sign-out'),
     accounts: () => ipcRenderer.invoke('cloud:accounts'),
     roles: (accountId) => ipcRenderer.invoke('cloud:roles', accountId),
+    setAuth: (auth) => ipcRenderer.invoke('cloud:auth', auth),
+    setApiKey: (key) => ipcRenderer.invoke('cloud:api-key', key),
+    removeApiKey: () => ipcRenderer.invoke('cloud:remove-api-key'),
     test: () => ipcRenderer.invoke('cloud:test'),
     removeLocal: () => ipcRenderer.invoke('cloud:remove-local'),
     onChange: (fn) => { const f = (_e: unknown, v: CloudNotesView) => fn(v); ipcRenderer.on('cloud:changed', f); return () => { ipcRenderer.off('cloud:changed', f) } },
@@ -421,6 +425,7 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('sidebar:toggle', on) }
     },
   },
+  expert,
   nav: {
     takeAsk: () => ipcRenderer.invoke('nav:take-ask'),
     onAsk: (cb) => { const fn = () => cb(); ipcRenderer.on('nav:ask', fn); return () => { ipcRenderer.off('nav:ask', fn) } },

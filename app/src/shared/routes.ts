@@ -1,3 +1,5 @@
+import { isExpertRoute } from './expert/types'
+
 export const settingsSections = ['general', 'notifications', 'recording', 'connections', 'storage', 'beta'] as const
 export type SettingsSection = typeof settingsSections[number]
 export const settingsRoute = (section: SettingsSection) => section === 'general' ? '/settings' : '/settings/' + section
@@ -6,4 +8,4 @@ export const isSettingsRoute = (route: string) => route === '/settings' || route
 /** The renderer can navigate only within this workspace. */
 export const isAppRoute = (route: unknown): route is string => typeof route === 'string' &&
   (['', '/meetings', '/chat', '/trash', '/settings', '/settings/import', '/settings/calendar', '/settings/recordings', '/settings/notes-model', '/settings/bedrock', '/settings/m365', '/settings/atlassian'].includes(route) || settingsSections.some(section => settingsRoute(section) === route) ||
-    /^\/(?:note|chat|folder)\/[\w-]+$/.test(route))
+    /^\/(?:note|chat|folder)\/[\w-]+$/.test(route) || isExpertRoute(route))

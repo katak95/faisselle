@@ -34,7 +34,7 @@ import { logToFile } from './log'
 import { beginReminderOnboarding, meetingRemindersSetting, detectsMeetings, includesRecordingCredit, tellsSpeakersApart, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
 import { CALL_GONE_MS, micPids, useCallApps, watchEveryMs, type MicApp } from './detect'
 import { systemLocale } from './locale'
-import { onLanguage, setLanguage, t } from '../shared/i18n'
+import { language as uiLanguage, onLanguage, setLanguage, t } from '../shared/i18n'
 import bundledCatalog from '../../../catalog/catalog.json'
 import licenses from '../../../catalog/licenses.json'
 import { loadCatalog } from './catalog'
@@ -80,13 +80,14 @@ import { setGenericTitles } from './titles'
 import { installAppMenu } from './appMenu'
 import { backendOrder, engineShim, SHIM, UtilityEngine } from './engine'
 import { createNotesModel } from './notes/model'
-import { createBedrockNotesModel, bedrockClient, bedrockEndpoint } from './notes/bedrock'
+import { createBedrockNotesModel, bedrockClient, bedrockEndpoint, type BedrockConfig } from './notes/bedrock'
 import { fakeMessagesClient } from './notes/fake'
 import { createSwitchingNotesModel } from './notes/provider'
-import { createSso } from './aws/sso'
+import { createSso, SignInNeededError } from './aws/sso'
+import { createApiKeyStore } from './aws/apiKey'
 import { awsSsoApi } from './aws/ssoApi'
 import { fakeSsoApi } from './aws/fakeSso'
-import { bedrockConfig, hookCloud } from './cloudNotes'
+import { bedrockConfig, bedrockSettings, hookCloud } from './cloudNotes'
 import { createM365 } from './m365/client'
 import { bothSources, createM365Context } from './m365/context'
 import { fakeM365Server, fakeMicrosoftSignIn } from './m365/fake'
@@ -98,6 +99,11 @@ import { createAtlassian } from './atlassian/client'
 import { createOAuthStore } from './atlassian/oauth'
 import { fakeAtlassianServer, fakeConfluence } from './atlassian/fake'
 import { hookAtlassian } from './atlassian/ipc'
+import { ExpertStore } from './expert/store'
+import { organisationBlock } from './organisation'
+import { hookExpert } from './expert/ipc'
+import { bedrockSonicTransport } from './expert/sonic'
+import { fakeSonicTransport } from './expert/sonicFake'
 import { notesProviderSetting } from './settings'
 import { FakeEngine } from './notes/fake'
 import { hookNotes } from './notes'
@@ -998,10 +1004,14 @@ app.whenReady().then(() => {
     openExternal: (url) => { if (!isFake()) void shell.openExternal(url) },
     onChange: () => cloud?.statusChanged(),
   })
-  const cloudConfig = () => bedrockConfig(loadSettings(settingsFile), sso)
-  const bedrockModel = createBedrockNotesModel({ config: cloudConfig,
-    // fake mode: the fake engine answers, as for the local model
-    client: (c) => (isFake() ? fakeMessagesClient(engine) : bedrockClient(c.region, () => sso.credentials(c.accountId, c.roleName), bedrockEndpoint(c.modelId))) })
+  // or a Bedrock API key instead (accounts without Identity Center), sealed like the SSO token
+  const bedrockKey = createApiKeyStore({ file: join(userDataDir(), 'bedrock-key.json'),
+    seal: (plain) => (safeStorage.isEncryptionAvailable() ? `k:${safeStorage.encryptString(plain).toString('base64')}` : `b:${Buffer.from(plain).toString('base64')}`),
+    open: (sealed) => (sealed.startsWith('k:') ? safeStorage.decryptString(Buffer.from(sealed.slice(2), 'base64')) : Buffer.from(sealed.slice(2), 'base64').toString()) })
+  const cloudConfig = () => bedrockConfig(loadSettings(settingsFile), sso, bedrockKey)
+  // fake mode: the fake engine answers, as for the local model
+  const bedrockMessages = (c: BedrockConfig) => (isFake() ? fakeMessagesClient(engine) : bedrockClient(c.region, c.auth === 'api-key' ? { apiKey: bedrockKey.get() ?? '' } : { keys: () => sso.credentials(c.accountId, c.roleName) }, bedrockEndpoint(c.modelId)))
+  const bedrockModel = createBedrockNotesModel({ config: cloudConfig, client: bedrockMessages })
   const provider = () => notesProviderSetting(loadSettings(settingsFile))
   const model = createSwitchingNotesModel({ local: localModel, bedrock: bedrockModel, provider })
   /** a note can be written now: the local model is in, or Bedrock is signed in with an account and role */
@@ -1039,7 +1049,7 @@ app.whenReady().then(() => {
     queue.modelArrived(); conversations.refresh()
   }
   cloud = hookCloud({
-    file: settingsFile, sso, canRunLocally: () => setup.canRunLocally(),
+    file: settingsFile, sso, apiKey: bedrockKey, canRunLocally: () => setup.canRunLocally(),
     send: (v) => win?.webContents.send('cloud:changed', v),
     changed: (p) => notesChanged(p),
     test: async () => { const llm = await bedrockModel.llm(); await llm.chat('Reply with the single word OK.', () => {}, { maxTokens: 16 }) },
@@ -1148,6 +1158,23 @@ app.whenReady().then(() => {
   })
   atlassianIpc = hookAtlassian({ file: settingsFile, atlassian, store, send: (v) => win?.webContents.send('atlassian:changed', v), changed: (id) => extras.push(id) })
   if (loadSettings(settingsFile).atlassian?.enabled) void atlassian.resume()
+  // expert interviews (expert/): Bedrock as set up for the notes, kept in a database of their own
+  let expertStore: ExpertStore | undefined
+  // a database that can't be opened leaves the interviews unreadable, never the meetings
+  try {
+    expertStore = new ExpertStore(join(userDataDir(), 'expert'))
+    hookExpert({ store: expertStore, window: () => win, locale: uiLanguage,
+      // the analysis: Claude with the analysis model, signed in like the notes (the uses' own models don't apply)
+      llm: (modelId, signal) => createBedrockNotesModel({ config: () => { const c = cloudConfig(); return c && { ...c, modelId, models: {} } }, client: bedrockMessages }).llm(signal),
+      organisation: organisationBlock,
+      bedrock: () => { const b = bedrockSettings(loadSettings(settingsFile)); return { ready: !!cloudConfig(), region: b.region, modelId: b.modelId } },
+      // the voice signs in like the notes: the SSO role's keys, or the Bedrock API key
+      sonic: isFake() ? fakeSonicTransport() : bedrockSonicTransport(() => {
+        const c = cloudConfig()
+        if (!c) throw new SignInNeededError('Not signed in to AWS')
+        return c.auth === 'api-key' ? { apiKey: bedrockKey.get() ?? '' } : { keys: () => sso.credentials(c.accountId, c.roleName) }
+      }) })
+  } catch (e) { console.error('opening the expert interviews failed', e) }
   let finishing = false, discardUnsaved = false
   busyNow = () => !!activeMeeting() || queue.busy() || setup.state.phase === 'checking' || setup.state.phase === 'downloading'
   const savedTranscriptions = createSavedTranscriptions({
@@ -1365,7 +1392,9 @@ app.whenReady().then(() => {
   hookBackup({ getRecordingPill: () => visibilityOf(loadSettings(settingsFile), platform).showRecordingPill,
     setRecordingPill: preferences.setRecordingPill, db: store.db, meetingsDir: join(userDataDir(), 'meetings'), window: () => win, recording: () => !!activeMeeting() || !!resumingId,
     changed: () => { win?.webContents.send('meetings:changed'); win?.webContents.send('conversations:list', conversations.list()); void indexer.refresh(); folderSuggestions.refresh() },
-    beforeExport: () => { notes.retryDrafts(); return notes.pendingDraftId() } })
+    beforeExport: () => { notes.retryDrafts(); return notes.pendingDraftId() },
+    // the expert interviews go in the backup too, when their database opened
+    expert: () => expertStore && { db: expertStore.db, dir: expertStore.dir, changed: () => win?.webContents.send('expert:changed') } })
   // a copy of each meeting in the person's own folder, kept up to date; the database itself stays here
   hookAutoExport({ settingsFile, indexFile: join(userDataDir(), 'auto-export.json'), store, window: () => win, audio: recordingFiles,
     credit: () => includesRecordingCredit(loadSettings(settingsFile)), busy: (id) => ['waiting', 'writing'].includes(notes.view(id).status) })

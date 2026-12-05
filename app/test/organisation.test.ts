@@ -52,7 +52,7 @@ describe('a model for each use on Bedrock', () => {
       const s = { on: () => s, finalMessage: async () => ({ stop_reason: 'end_turn', content: [{ type: 'text', text: 'ok' }], usage: { input_tokens: 1, output_tokens: 1 } }) }
       return s
     }) as never } })
-    const config = { region: 'eu-west-1', modelId: BEDROCK_DEFAULTS.modelId, accountId: '123456789012', roleName: 'R', models: { brief: 'eu.anthropic.claude-sonnet-4-5-20250929-v1:0' } }
+    const config = { region: 'eu-west-1', modelId: BEDROCK_DEFAULTS.modelId, auth: 'sso' as const, accountId: '123456789012', roleName: 'R', authId: 'sso:123456789012|R', models: { brief: 'eu.anthropic.claude-sonnet-4-5-20250929-v1:0' } }
     const llm = await createBedrockNotesModel({ config: () => config, client: (c) => { made.push(c.modelId); return client(c.modelId) } }).llm()
     await llm.chat('Notes', () => {}, { use: 'summary' })
     await llm.chat('Brief', () => {}, { use: 'brief' })

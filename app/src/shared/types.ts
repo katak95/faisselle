@@ -191,6 +191,11 @@ export type YogurtApi = {
     signOut(): Promise<CloudNotesView>
     accounts(): Promise<Array<{ id: string; name: string }>>
     roles(accountId: string): Promise<string[]>
+    /** how requests are signed: the SSO role, or a Bedrock API key */
+    setAuth(auth: 'sso' | 'api-key'): Promise<CloudNotesView>
+    /** saves a Bedrock API key; ok false when it doesn't look like one */
+    setApiKey(key: string): Promise<{ ok: boolean; view: CloudNotesView }>
+    removeApiKey(): Promise<CloudNotesView>
     test(): Promise<{ ok: true } | { ok: false; message: string }>
     /** on Bedrock: removes the local notes models' files (they download again if the notes come back here) */
     removeLocal(): Promise<CloudNotesView>
@@ -308,9 +313,10 @@ export type YogurtApi = {
     /** import waits while a meeting records */
     status(): Promise<{ recording: boolean }>
     /** asks where to save, then writes the zip */
-    export(): Promise<{ ok: true; meetings: number } | { ok: false; error: 'cancelled' | 'failed' } | { ok: false; error: 'unsaved'; meetingId: string }>
+    /** interviews: the expert interviews in it too */
+    export(): Promise<{ ok: true; meetings: number; interviews?: number } | { ok: false; error: 'cancelled' | 'failed' } | { ok: false; error: 'unsaved'; meetingId: string }>
     /** asks for a backup, then adds what is new in it */
-    import(): Promise<{ ok: true; added: number; skipped: number } | { ok: false; error: 'cancelled' | 'recording' | 'newer' | 'invalid' | 'failed' }>
+    import(): Promise<{ ok: true; added: number; skipped: number; interviews?: number; interviewsFailed?: boolean } | { ok: false; error: 'cancelled' | 'recording' | 'newer' | 'invalid' | 'failed' }>
     /** the file just exported, in Finder */
     show(): void
   }
@@ -472,6 +478,8 @@ export type YogurtApi = {
     setOpen(open: boolean | null): void
     onToggle(cb: () => void): () => void
   }
+  /** expert interviews (Faisselle, shared/expert/types.ts) */
+  expert: import('./expert/types').ExpertApi
   nav: {
     takeAsk(): Promise<boolean>
     onAsk(cb: () => void): () => void
@@ -653,8 +661,10 @@ export type CloudNotesView = {
   /** a notes model fits this computer (it can go back to local) */
   canRunLocally: boolean
   sso: SsoStatus
-  config: { startUrl: string; ssoRegion: string; accountId: string; roleName: string; region: string; modelId: string; /** a model for some uses; '' in setConfig gives a use back to modelId */ models: Partial<Record<ModelUse, string>> }
-  /** signed in, with an account and role: notes can be written on Bedrock */
+  config: { auth: 'sso' | 'api-key'; startUrl: string; ssoRegion: string; accountId: string; roleName: string; region: string; modelId: string; /** a model for some uses; '' in setConfig gives a use back to modelId */ models: Partial<Record<ModelUse, string>> }
+  /** a Bedrock API key is saved (the key itself never leaves main) */
+  hasApiKey: boolean
+  /** signed in with an account and role, or a key saved: notes can be written on Bedrock */
   ready: boolean
   /** the local notes models' files on this computer (0: none), which Bedrock lets the person remove */
   localBytes: number
