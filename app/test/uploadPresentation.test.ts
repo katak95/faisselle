@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {afterEach,expect,it,vi} from 'vitest'
 import {useState,type ReactElement,type ReactNode} from 'react'
 import {Transcript} from '../src/renderer/src/components/Transcript'
-import {Swap,SwapText} from '../src/renderer/src/components/Swap'
+import {SwapText} from '../src/renderer/src/components/Swap'
 import {TranscriptionControl, TranscriptionNotice, transcriptionNotice, type TranscriptNotice} from '../src/renderer/src/components/Transcription'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {stepUploadClock,uploadClock} from '../src/shared/audioUpload'
@@ -98,15 +98,22 @@ it('keeps the shared busy button box and label, without the extra inset edge',()
  expect(busy).not.toMatch(/border-color:|background:/)
  expect(busy).not.toMatch(/box-shadow|gradient/)
  for(const state of ['preparing','transcribing'] as const) {
-  const control=TranscriptionControl({state,onStop:()=>{}})
-  expect(control.props.className).toContain('note-resume-action')
+  const onStop=vi.fn()
+  const control=TranscriptionControl({state,onStop})
+  expect(control.props.className).toBe('ghost-btn note-resume-action')
+  expect(control.props['data-testid']).toBe('transcription-stop')
+  expect(control.props['aria-label']).toBe(state==='preparing'?'Cancel':'Stop transcription')
+  expect(control.props.title).toBe(control.props['aria-label'])
   expect(control.props['data-processing']).toBe('true')
   expect(control.props['aria-busy']).toBe('true')
   const children=elements(control)
   expect(children.find(e=>e.type===SwapText)?.props.text).toBe(state==='preparing'?'Preparing audio…':'Transcribing…')
   expect(children.some(e=>e.props.className==='chat-step')).toBe(false)
-  const icon=children.find(e=>e.type===Swap)!
-  expect(elements(Swap(icon.props)).some(e=>e.props.className==='summary-stop-square')).toBe(true)
+  const html=renderToStaticMarkup(control)
+  expect(html).toContain('data-icon="Loader"')
+  expect(html).toContain('class="summary-stop-square"')
+  control.props.onClick()
+  expect(onStop).toHaveBeenCalledOnce()
  }
 })
 it('steps minutes and hours without changing the chosen date, including midnight',()=>{
@@ -115,4 +122,19 @@ it('steps minutes and hours without changing the chosen date, including midnight
  expect(new Date(stepUploadClock(at,60))).toEqual(new Date(2026,10,17,0,59))
  expect(new Date(stepUploadClock(+new Date(2026,10,17),-1))).toEqual(new Date(2026,10,17,23,59))
  expect(new Date(stepUploadClock(uploadClock('2:45 PM',at,'en')!,1))).toEqual(new Date(2026,10,17,14,46))
+})
+
+it('keeps manual transcription quiet during the call and offers a primary action after Stop', () => {
+ const run=vi.fn()
+ const during=TranscriptionNotice({notice:{kind:'manual-call'},centered:true,hasLines:false})
+ expect(elements(during).some(e=>e.type==='button')).toBe(false)
+ expect(renderToStaticMarkup(during)).toContain('You can transcribe this call when you are ready.')
+ const notice=transcriptionNotice('manual',run,false)!
+ const after=TranscriptionNotice({notice,centered:true,hasLines:false})
+ const button=elements(after).find(e=>e.type==='button')!
+ expect(button.props.children).toContain('Transcribe')
+ expect(button.props.className).toBe('workspace-button primary')
+ button.props.onClick();expect(run).toHaveBeenCalledOnce()
+ const disabled=TranscriptionNotice({notice:transcriptionNotice('manual',run,true)!,centered:true,hasLines:false})
+ expect(elements(disabled).find(e=>e.type==='button')!.props.disabled).toBe(true)
 })

@@ -1,4 +1,6 @@
 import { AUDIO_SPEAKER } from '../../shared/audioUpload'
+import { isMine, micVoice } from '../../shared/micVoice'
+import { spokenLanguageName, type Spoken } from '../../shared/spoken'
 import type { ContextChip } from '../../shared/askContext'
 import { toMarkdownFile } from '../../shared/exportNotes'
 import type { LibrarySource, StartResult } from '../../shared/types'
@@ -24,7 +26,7 @@ export type McpApp = {
   ask(question: string, chips: ContextChip[]): Promise<{ unavailable: 'model' | 'recording' } | { answer: string; sources: LibrarySource[]; stopped?: true }>
   comingUp(): Promise<{ status: CalendarStatus; events: CalEvent[] }>
   calendarDay(at: number): Promise<{ status: CalendarStatus; events: CalEvent[] }>
-  settings(): { myName: string; locale: string; spoken: 'en' | 'multi'; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean }
+  settings(): { myName: string; locale: string; spoken: Spoken; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean; liveTranscript: boolean; transcriptionTiming: import('../../shared/types').TranscriptionTiming; summaryTiming: import('../../shared/types').SummaryTiming }
   /** the windows hear that meetings or folders changed */
   changed(what: 'meetings' | 'folders'): void
   /** a meeting came in from another app: shown, searched and read for Ask like one recorded here */
@@ -45,8 +47,10 @@ export type McpApp = {
   stopRecording(id: string): boolean
   recording(): Meeting | null
   setJargon(terms: string[]): string[]
-  setSpoken(v: 'en' | 'multi'): boolean
+  setSpoken(v: Spoken): boolean
   setSummaryLanguage(v: string): boolean
+  setTranscriptionTiming(v: import('../../shared/types').TranscriptionTiming): boolean
+  setSummaryTiming(v: import('../../shared/types').SummaryTiming): boolean
 }
 export type McpDeps = {
   store: Store
@@ -97,7 +101,7 @@ const readTools = (platform: string): Tool[] => [
     inputSchema: { type: 'object', properties: { date: { type: 'string', description: 'The day, like 2026-11-03' } }, required: ['date'] } },
   { name: 'list_trash', description: 'Meetings in the Trash: id, title, start and when they were moved there. They are deleted for good 30 days after. restore_meeting brings one back.',
     inputSchema: { type: 'object', properties: {} } },
-  { name: 'get_settings', description: "Faisselle's settings that shape notes: the person's name, the interface language, the language spoken in meetings, the language summaries are written in, custom words spelled right in transcripts, whether recording stops when a call ends, and whether audio is kept.",
+  { name: 'get_settings', description: "Faisselle's settings that shape notes: the person's name, the interface language, the language spoken in meetings, the language summaries are written in, custom words spelled right in transcripts, when transcription and summaries run, whether recording stops when a call ends, and whether audio is kept.",
     inputSchema: { type: 'object', properties: {} } },
   { name: 'export_meeting', description: "A meeting as one Markdown document, exactly as Faisselle's Export Markdown saves it: title, date, people, the notes, and the transcript. side \"summary\" (default) uses Faisselle's summary, \"my_notes\" the person's own notes.",
     inputSchema: { type: 'object', properties: { id: idArg, side: { type: 'string', enum: ['summary', 'my_notes'] } }, required: ['id'] } },
@@ -172,7 +176,7 @@ export function createMcp(d: McpDeps): Mcp {
     const f = s.state === 'pending' && s.folderId ? d.store.folder(s.folderId) : undefined
     return f ? { id: f.id, name: f.name } : null
   }
-  const who = (speaker: string | null, track: Track) => (speaker === AUDIO_SPEAKER ? 'Audio' : track === 'me' || speaker === 'me' ? d.me() || 'You' : speaker || 'Them')
+  const who = (speaker: string | null, track: Track) => (speaker === AUDIO_SPEAKER ? 'Audio' : speaker === 'me' || (track === 'me' && !micVoice({ track, speaker })) ? d.me() || 'You' : speaker || 'Them')
   const events = (r: { status: CalendarStatus; events: CalEvent[] }) => {
     if (!r.events.length && r.status !== 'granted') {
       return r.status === 'unsupported' ? 'Faisselle has no calendar on this computer. The person can add a calendar link in Faisselle: Settings, Calendars.'
@@ -213,7 +217,7 @@ export function createMcp(d: McpDeps): Mcp {
     async get_transcript(a) {
       const m = meetingOf(a.id)
       const lines = d.store.segments(m.id)
-      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: s.track === 'me', text: s.text })), null, 2)
+      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: isMine(s), text: s.text })), null, 2)
       return lines.map((s) => `[${clock(s.startMs)}] ${who(s.speaker, s.track)}: ${s.text}`).join('\n') || 'Nothing was transcribed in this meeting.'
     },
     async search(a) {
@@ -252,9 +256,9 @@ export function createMcp(d: McpDeps): Mcp {
     async get_settings() {
       const s = d.app.settings()
       return JSON.stringify({ my_name: s.myName, interface_language: s.locale,
-        spoken_language: s.spoken === 'multi' ? 'multi (any language, heard per meeting)' : 'en (English only)',
+        spoken_language: s.spoken === 'multi' ? 'multi (any language, heard per meeting)' : `${s.spoken} (${spokenLanguageName(s.spoken, 'en')} only)`,
         summary_language: s.summaryLanguage || "each meeting's own language", custom_words: s.jargon,
-        stop_recording_when_call_ends: s.stopWhenCallEnds, keep_audio_recordings: s.keepRecordings }, null, 2)
+        stop_recording_when_call_ends: s.stopWhenCallEnds, keep_audio_recordings: s.keepRecordings, live_transcript: s.liveTranscript, transcription_timing: s.transcriptionTiming, summary_timing: s.summaryTiming }, null, 2)
     },
     async export_meeting(a) {
       const m = meetingOf(a.id)

@@ -7,6 +7,7 @@ import { hookNotes, NOTES_MAX } from '../src/main/notes'
 import { createQueue } from '../src/main/notes/queue'
 import type { Llm } from '../src/main/notes/enhance'
 import type { NoteView } from '../src/shared/types'
+import { attendeeMembership, matchingEmailAttendee } from '../src/shared/people'
 
 const dirs: string[] = []
 const stores: Store[] = []
@@ -15,10 +16,12 @@ afterEach(() => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 })
 const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms))
+/** stops the meeting as the store has it now (setup's own stop sends the row it was made with) */
+const stopsOf = (s: { store: Store; m: Meeting; stopWith: (m: Meeting) => void }) => s.stopWith(s.store.meeting(s.m.id)!)
 /** waits for what an assertion needs, up to 5 s: a fixed sleep was too short on a slow Windows runner */
 const until = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 })
 
-function setup(o: { source?: string; summaryLanguage?: () => string; me?: string; named?: () => Promise<void>; namesWaitMs?: number; reply?: string | ((prompt: string) => string); during?: () => void; load?: Promise<void>; title?: string; recording?: () => boolean; smallMac?: boolean; showLoading?: boolean } = {}) {
+function setup(o: { source?: string; summaryLanguage?: () => string; me?: string; named?: () => Promise<void>; namesWaitMs?: number; voiced?: (id: string) => Promise<void>; reply?: string | ((prompt: string) => string); during?: () => void; load?: Promise<void>; title?: string; recording?: () => boolean; smallMac?: boolean; showLoading?: boolean } = {}) {
   const d = mkdtempSync(join(tmpdir(), 'yogurt-notes-'))
   dirs.push(d)
   const store = openStore(join(d, 'yogurt.db'))
@@ -40,10 +43,10 @@ function setup(o: { source?: string; summaryLanguage?: () => string; me?: string
   const queue = createQueue({ recording: o.recording ?? (() => false), smallMac: o.smallMac ?? false })
   const notes = hookNotes({
     store, queue, model: { llm: async (signal) => { if (signal) signals.push(signal); await o.load; return llm }, needsLoad: () => true }, showLoading: o.showLoading,
-    transcribed: () => transcript, named: o.named, namesWaitMs: o.namesWaitMs, language: () => 'spanish', summaryLanguage: o.summaryLanguage,
+    transcribed: () => transcript, named: o.named, namesWaitMs: o.namesWaitMs, voiced: o.voiced, language: () => 'spanish', summaryLanguage: o.summaryLanguage,
     onStop: (fn) => stops.push(fn), send: (v) => sent.push(v), changed: (id) => changed.push(id), peopleRewriteMs: 30, me: () => o.me ?? '',
   })
-  return { store, m, notes, sent, prompts, changed, queue, llm, signals, stop: () => stops.forEach((f) => f(m)), transcribed }
+  return { store, m, notes, sent, prompts, changed, queue, llm, signals, stop: () => stops.forEach((f) => f(m)), stopWith: (now: Meeting) => stops.forEach((f) => f(now)), transcribed }
 }
 
 describe('hookNotes', () => {
@@ -217,6 +220,15 @@ describe('hookNotes', () => {
     expect(s.notes.pendingDraftId()).toBeUndefined()
     expect(s.notes.view(s.m.id).saves?.mine).toEqual({ revision: 2, status: 'saved' })
   })
+  it('My notes from the iPhone save as the next revision and tell an open editor what they replaced', () => {
+    const s = setup()
+    expect(s.notes.setMine(s.m.id, 'typed on the desktop', 3).status).toBe('saved')
+    expect(s.notes.phoneMine(s.m.id, 'typed on the phone')).toEqual({ revision: 4, status: 'saved' })
+    expect(s.store.notes(s.m.id).mine).toBe('typed on the phone')
+    expect(s.sent.at(-1)).toMatchObject({ mine: 'typed on the phone', mineFrom: 'typed on the desktop', saves: { mine: { revision: 4, status: 'saved' } } })
+    // the editor's next edit comes after it
+    expect(s.notes.setMine(s.m.id, 'both', 5).status).toBe('saved')
+  })
   it('retains an oversized note in full without acknowledging a truncated save, then saves a shorter revision', () => {
     const s = setup(), original = s.store.notes(s.m.id).mine
     const full = 'x'.repeat(NOTES_MAX) + 'IMPORTANT-END-SENTINEL'
@@ -269,6 +281,36 @@ describe('hookNotes', () => {
     await wait(10)
     expect(s.prompts).toEqual([])
     await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('the voices are told apart before the notes are written, after the names from the call', async () => {
+    const order: string[] = []
+    let voiced!: () => void
+    const s = setup({ named: async () => { order.push('named') }, voiced: (id) => { order.push(`voices ${id === s.m.id}`); return new Promise<void>((r) => { voiced = r }) } })
+    s.stop(); s.transcribed()
+    await until(() => expect(order).toEqual(['named', 'voices true']))
+    await wait(20)
+    expect(s.prompts).toEqual([])
+    voiced()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('a voice pass that fails never fails the notes', async () => {
+    const s = setup({ voiced: () => Promise.reject(new Error('the voices process ended')) })
+    s.stop(); s.transcribed()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+    expect(s.notes.view(s.m.id).status).toBe('done')
+  })
+  it('a voice pass that throws before it starts never fails the notes either', async () => {
+    const s = setup({ voiced: () => { throw new Error('no worker') } })
+    s.stop(); s.transcribed()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('a meeting whose summary is written by hand asks for no voices here (they are told apart on their own)', async () => {
+    const voiced = vi.fn(async () => {})
+    const s = setup({ voiced })
+    s.store.updateMeeting(s.m.id, { summaryManual: true })
+    stopsOf(s)
+    s.transcribed(); await wait(20)
+    expect(voiced).not.toHaveBeenCalled()
   })
   it('edits to the enhanced notes are saved and marked as edited; writing again clears that', async () => {
     const s = setup()
@@ -389,6 +431,33 @@ describe('hookNotes', () => {
     expect(s.prompts).toHaveLength(1)
     expect(s.notes.view(s.m.id).peopleChanged).toBe(true)
   })
+  it('dismisses only the attendee change that was shown and remembers it after reopening', () => {
+    const s = setup(), id = s.m.id, ann = { name: 'Ann Lee', email: null }
+    const baseline = attendeeMembership([]), membership = attendeeMembership([ann])
+    s.store.setNotes(id, { enhanced: 'My summary', edited: true })
+    s.store.setWrittenWith(id, baseline)
+    s.store.updateMeeting(id, { attendees: [ann] })
+    expect(s.notes.view(id).peopleChanged).toBe(true)
+    s.notes.dismissPeopleChange(id, membership)
+    expect(s.sent.at(-1)).toMatchObject({ peopleChanged: false, enhanced: 'My summary', edited: true })
+    expect(s.store.writtenWith(id)).toBe(baseline)
+
+    const reopened = openStore(s.store.db.location()!)
+    stores.push(reopened)
+    const notes = hookNotes({ store: reopened, queue: s.queue, model: { llm: async () => s.llm },
+      transcribed: async () => {}, language: () => null, onStop: () => {}, send: () => {}, changed: () => {} })
+    expect(notes.view(id).peopleChanged).toBe(false)
+    reopened.renameAttendee(id, 0, 'Annie Lee')
+    expect(notes.view(id).peopleChanged).toBe(false)
+    reopened.renameAttendee(id, 0, ann.name)
+    reopened.updateMeeting(id, { attendees: [ann, { name: ' ANN   lee ', email: null }] })
+    expect(notes.view(id).peopleChanged).toBe(false)
+    reopened.updateMeeting(id, { attendees: [ann, { name: 'Bo', email: null }] })
+    notes.dismissPeopleChange(id, membership)
+    expect(notes.view(id).peopleChanged).toBe(true)
+    reopened.updateMeeting(id, { attendees: [ann] })
+    expect(notes.view(id).peopleChanged).toBe(true)
+  })
   it('notes written before Faisselle kept who was there are not marked out of date for their attendees', async () => {
     const s = setup()
     s.store.updateMeeting(s.m.id, { attendees: [{ name: 'Ann Lee', email: null }] })
@@ -401,6 +470,21 @@ describe('hookNotes', () => {
     s.notes.applyPeople(s.m.id)
     await wait(80)
     expect(s.prompts).toHaveLength(1)
+  })
+  it('removing a duplicate from an older note neither shows a hint nor queues a rewrite', async () => {
+    const s = setup(), ann = { name: 'Ann Lee', email: null }
+    s.store.setNotes(s.m.id, { enhanced: 'Original summary' })
+    s.store.setWrittenWith(s.m.id, 'members:["name:Ann  Lee","name:Ann Lee"]')
+    s.store.updateMeeting(s.m.id, { attendees: [ann] })
+    expect(s.notes.view(s.m.id).peopleChanged).toBe(false)
+    s.notes.applyPeople(s.m.id)
+    await wait(80)
+    expect(s.prompts).toHaveLength(0)
+    s.store.setNotes(s.m.id, { edited: true })
+    s.store.updateMeeting(s.m.id, { attendees: [] })
+    expect(s.notes.view(s.m.id).peopleChanged).toBe(true)
+    s.store.updateMeeting(s.m.id, { attendees: [ann, ann] })
+    expect(s.notes.view(s.m.id).peopleChanged).toBe(false)
   })
   it('written() resolves once the notes after the meeting are done', async () => {
     const s = setup()
@@ -467,6 +551,20 @@ describe('a title from the notes', () => {
     await s.notes.writeAgain(s.m.id); await wait(30)
     expect(s.store.meeting(s.m.id)).toMatchObject({ title: 'Title 2', titleSource: 'auto' })
   })
+})
+
+it('filling an email-only attendee name neither shows the change notice nor rewrites the Summary', async () => {
+  const s = setup(), email = 'jquill@example.test'
+  s.store.updateMeeting(s.m.id, { attendees: [{ name: email, email }] })
+  const before = s.store.meeting(s.m.id)!.attendees
+  s.store.setNotes(s.m.id, { enhanced: 'Saved summary' })
+  s.store.setWrittenWith(s.m.id, attendeeMembership(before))
+  const match = matchingEmailAttendee('Jamie Quill', before)!
+  s.store.updateMeeting(s.m.id, { attendees: [{ ...match, name: 'Jamie Quill' }] })
+  s.notes.applyPeople(s.m.id)
+  await wait(60)
+  expect(s.notes.view(s.m.id)).toMatchObject({ peopleChanged: false, enhanced: 'Saved summary' })
+  expect(s.prompts).toEqual([])
 })
 
 it('inline renaming never rewrites a Summary, even while it is being generated', async () => {
@@ -550,9 +648,9 @@ describe('titles after attendee edits', () => {
     s.store.updateMeeting(s.m.id, { titleSource: 'auto' })
     s.notes.setEnhanced(s.m.id, 'Keep the summary')
     s.notes.applyPeople(s.m.id)
-    await wait(160)
+    // waits for the second ask instead of a fixed 160 ms: a busy Windows runner took longer
+    await vi.waitFor(() => expect(s.changed).toHaveLength(1), { timeout: 5000 })
     expect(s.prompts).toHaveLength(2)
-    expect(s.changed).toHaveLength(1)
     expect(s.prompts[1]).toContain('["Guest"]')
   })
   it('rejects an owner name from the title-only path', async () => {

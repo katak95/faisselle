@@ -1,4 +1,5 @@
 export const WAVE_PERIOD = 900
+export const REST_OPACITY = .45
 export const RISE = 300, FALL = 520
 export const SPEECH_PACKET_TIMEOUT = 300
 export type SpeechAnchor = { at: number; phase: number; drive: number; speaking: boolean }
@@ -16,13 +17,34 @@ export function speechAt(anchor: SpeechAnchor, now: number) {
   return { drive, phase: anchor.phase + rise + fall }
 }
 
-export function speechSample(previous: SpeechAnchor, input: { me: number; them: number }, now: number): SpeechAnchor {
-  const db = Number.isFinite(input.me) ? input.me * 60 - 60 : -Infinity
-  const held = previous.speaking && now - previous.at <= SPEECH_PACKET_TIMEOUT
-  return { ...speechAt(previous, now), at: now, speaking: db >= -44.4 || (held && db > -49.2) }
+const micDb = (me: number) => Number.isFinite(me) ? me * 60 - 60 : -Infinity
+
+/**
+ * The mic's noise floor: its quietest tenth over the last minute of level packets (10 a second), as the transcriber
+ * measures it (asr/chunker.ts). A laptop mic in a quiet room can sit at -44 dB, where a fixed gate stays open for the
+ * whole call. Until five seconds have come in there is no floor and only the fixed levels apply.
+ */
+export function micFloor(recent: number[], input: { me: number }) {
+  recent.push(micDb(input.me))
+  if (recent.length > 600) recent.shift()
+  return recent.length < 50 ? -Infinity : [...recent].sort((a, b) => a - b)[Math.floor(recent.length / 10)]
 }
 
-export function speechBars({ drive, phase }: ReturnType<typeof speechAt>, reduced: boolean) {
+/** Someone is talking at 10 dB over the floor (about 3x its loudness), and keeps talking down to 6 dB over it. */
+export function speechSample(previous: SpeechAnchor, input: { me: number; them: number }, now: number, floor = -Infinity): SpeechAnchor {
+  const db = micDb(input.me)
+  const held = previous.speaking && now - previous.at <= SPEECH_PACKET_TIMEOUT
+  return { ...speechAt(previous, now), at: now, speaking: db >= Math.max(-44.4, floor + 10) || (held && db > Math.max(-49.2, floor + 6)) }
+}
+
+/** The two recording waves share a source and its own noise floor. */
+export function recordingSpeech(previous: SpeechAnchor, levels: { me: number; them: number }, floors: { me: number[]; them: number[] }, muted: boolean, now: number) {
+  const source = muted ? 'them' : 'me'
+  const input = { me: levels[source], them: 0 }
+  return speechSample(previous, input, now, micFloor(floors[source], input))
+}
+
+export function speechBars({ drive, phase }: ReturnType<typeof speechAt>, reduced: boolean, restOpacity = REST_OPACITY) {
   const energy = drive * drive * (3 - 2 * drive)
   // The captured crest is 48 px tall and the trough 14 px. Our 3 px resting stub supplies part of that trough.
   const heights = Array.from({ length: 5 }, (_, i) => {
@@ -30,7 +52,7 @@ export function speechBars({ drive, phase }: ReturnType<typeof speechAt>, reduce
     const hump = (1 + Math.cos(2 * Math.PI * angle)) / 2
     return .70 * energy * (.11 + .89 * hump)
   })
-  return { heights, alpha: heights.map(() => .45 + .55 * energy) }
+  return { heights, alpha: heights.map(() => restOpacity + (1 - restOpacity) * energy) }
 }
 
 /** Latest possible rest time, for static, reduced-motion renderers if the input stream stops. */

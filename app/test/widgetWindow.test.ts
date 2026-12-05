@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
@@ -20,7 +21,7 @@ vi.mock('electron', () => ({
   BrowserWindow: class {
     static getAllWindows() { return state.windows }
     bounds: any; options: any; dead = false; listeners = new Map<string, () => void>()
-    webContents = { send: vi.fn(), once: (_name: string, fn: () => void) => fn(), setBackgroundThrottling: vi.fn() }
+    webContents = Object.assign(new EventEmitter(), { send: vi.fn(), isLoadingMainFrame: vi.fn(() => false), setBackgroundThrottling: vi.fn() })
     constructor(options: any) { this.options = options; this.bounds = { x: options.x, y: options.y, width: options.width, height: options.height }; state.windows.push(this) }
     getBounds() { return { ...this.bounds } }
     setBounds(bounds: any) { this.bounds = bounds }
@@ -31,6 +32,7 @@ vi.mock('electron', () => ({
     hide = vi.fn()
     showInactive() {}
     destroy() { this.dead = true; this.listeners.get('closed')?.() }
+    close() { this.destroy() }
     loadFile() { return Promise.resolve() }
   },
   ipcMain: { on: (name: string, fn: (...args: any[]) => unknown) => state.handlers.set(name, fn), handle: vi.fn() },
@@ -59,6 +61,7 @@ vi.mock('../src/main/meeting', () => ({
 const send = (channel: string, ...args: unknown[]) => state.handlers.get(channel)!({ sender: win.webContents }, ...args)
 let win: any
 const open = vi.fn()
+const stop = vi.fn()
 let showRecordingPill = true
 let widget: ReturnType<typeof import('../src/main/widget').createWidget>
 beforeEach(async () => {
@@ -67,10 +70,10 @@ beforeEach(async () => {
   vi.stubEnv('YOGURT_BACKGROUND', '0')
   vi.resetModules(); state.handlers.clear(); state.windows.length = 0
   state.notifications.length = 0; state.fake = false; state.stopPending = false; state.supported = true
-  state.finished.mockReset().mockResolvedValue(); open.mockReset()
+  state.finished.mockReset().mockResolvedValue(); open.mockReset(); stop.mockReset()
   const { createWidget } = await import('../src/main/widget')
   showRecordingPill = true
-  widget = createWidget({ open, stop: vi.fn(), foreground: () => false, platform: 'darwin', showRecordingPill: () => showRecordingPill })
+  widget = createWidget({ open, stop, foreground: () => false, platform: 'darwin', showRecordingPill: () => showRecordingPill })
   state.start!({ id: 'meeting', title: 'Review', startedAt: 0 })
   win = state.windows[0]
 })
@@ -83,13 +86,19 @@ describe('floating recorder placement', () => {
     expect(win.options.width).toBeGreaterThanOrEqual(340)
     expect(win.options.height).toBeGreaterThanOrEqual(446)
     expect(win.setIgnoreMouseEvents).toHaveBeenCalledWith(true, { forward: true })
-    expect(widget.snapshot().bounds).toMatchObject({ width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toMatchObject({ width: 79, height: 42 })
   })
   it('uses a tool window on Windows without taking focus', async () => {
     const { createWidget } = await import('../src/main/widget')
     createWidget({ open, stop: vi.fn(), foreground: () => false, windowOs: 'win32', platform: 'win32' })
     state.start!({ id: 'meeting2', title: 'Review', startedAt: 0 })
     expect(state.windows.at(-1).options).toMatchObject({ type: 'toolbar', focusable: false, skipTaskbar: true })
+  })
+  it('on Linux, never takes keyboard focus: a notification window, not a tool window (#193)', async () => {
+    const { createWidget } = await import('../src/main/widget')
+    createWidget({ open, stop: vi.fn(), foreground: () => false, windowOs: 'linux', platform: 'linux' })
+    state.start!({ id: 'meeting2', title: 'Review', startedAt: 0 })
+    expect(state.windows.at(-1).options).toMatchObject({ type: 'notification', focusable: false, skipTaskbar: true })
   })
   it('on Linux, hides a stopped pill and destroys it only once the next recording has its own', async () => {
     // X11: Electron crashes on a window destroyed while the X server still answers about its size (a quick stop)
@@ -109,9 +118,27 @@ describe('floating recorder placement', () => {
     // the old window's closed event leaves the new one in place
     expect(linux.snapshot().bounds).not.toBeNull()
   })
-  it('destroys a stopped pill at once elsewhere', () => {
+  it('closes a loaded pill at once on macOS', () => {
     state.stop!({ id: 'meeting' })
     expect(win.dead).toBe(true)
+  })
+  it('a quick stop hides a still-loading pill and closes only that window when loading ends', () => {
+    win.webContents.isLoadingMainFrame.mockReturnValue(true)
+    state.stop!({ id: 'meeting' })
+    expect(win.dead).toBe(false)
+    expect(win.hide).toHaveBeenCalled()
+    expect(widget.snapshot().bounds).toBeNull()
+
+    state.start!({ id: 'next', title: 'Next meeting', startedAt: 1 })
+    const next = state.windows.at(-1)
+    send('widget:open')
+    send('widget:stop')
+    expect(open).not.toHaveBeenCalled()
+    expect(stop).not.toHaveBeenCalled()
+    win.webContents.emit('did-stop-loading')
+    expect(win.dead).toBe(true)
+    expect(next.dead).toBe(false)
+    expect(widget.owns(next.webContents)).toBe(true)
   })
   it('moves the surface and pill together and remembers the pill for the next meeting', () => {
     const before = widget.snapshot().bounds!, frame = win.getBounds()
@@ -120,7 +147,7 @@ describe('floating recorder placement', () => {
     expect(chosen).toEqual({ ...before, x: before.x - 100, y: before.y + 10 })
     expect(win.getBounds()).toEqual({ ...frame, x: frame.x - 100, y: frame.y + 10 })
     send('widget:size', 118, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x + 9, width: 118 })
+    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x + chosen.width - 118, width: 118 })
     const resized = widget.snapshot().bounds
     state.stop!({ id: 'meeting' })
     state.start!({ id: 'next', title: 'Next meeting', startedAt: 1 })
@@ -165,18 +192,28 @@ describe('floating recorder placement', () => {
       if (height > 42) {
         send('widget:size', 134, 42)
         expect(win.getBounds()).toEqual(dropped)
-        expect(widget.snapshot().bounds).toEqual({ ...before, ...previous })
+        expect(widget.snapshot().bounds).toEqual({ ...before, ...previous, x: previous.x + before.width - 134, width: 134 })
       }
       else expect(win.getBounds()).toEqual(widgetLayout({ ...before, ...previous }, area).bounds)
       expect(state.windows).toHaveLength(1)
     } finally { area.y = 0; area.height = 800 }
   })
-  it('defers timer sizing while pressed and keeps the right edge fixed afterward', () => {
+  it('defers row sizing while pressed and keeps the right edge fixed afterward', () => {
     const before = widget.snapshot().bounds!
     send('widget:pressed', true); send('widget:size', 134, 42)
     expect(widget.snapshot().bounds).toEqual(before)
     send('widget:pressed', false); send('widget:size', 134, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x - 7, width: 134 })
+    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x + before.width - 134, width: 134 })
+  })
+  it('accepts the new compact width even when the last reported surface was expanded', () => {
+    const native = win.getBounds(), initial = widget.snapshot().bounds!
+    const right = initial.x + initial.width
+    send('widget:surface', { x: 8, y: 8, width: 340, height: 390, radius: 16 })
+    for (const width of [79, 128, 79]) {
+      send('widget:size', width, 42)
+      expect(widget.snapshot().bounds).toEqual({ ...initial, width, x: right - width })
+      expect(win.getBounds()).toEqual(native)
+    }
   })
   it('restores the normal card after dragging during opening, dropping, closing and reopening', async () => {
     const { widgetLayout, widgetExpanded, WidgetIntent } = await import('../src/shared/widgetMorph')
@@ -187,13 +224,12 @@ describe('floating recorder placement', () => {
     send('widget:surface', partial); send('widget:pressed', true)
     send('widget:drag', -frame.bounds.x - partial.x, -frame.bounds.y - partial.y)
     const latest = () => win.webContents.send.mock.calls.filter(([channel]: [string]) => channel === 'widget:layout').at(-1)[1]
-    const clipped = latest()
-    expect(clipped.bounds.width).toBeLessThan(340)
+    expect(widgetExpanded(latest(), false)).toMatchObject({ width: 340, height: 390 })
     send('widget:drag-end'); send('widget:pressed', false)
     intent.release(300, true)
     expect(intent.open).toBe(true)
     expect(widgetExpanded(latest(), false)).toMatchObject({ width: 340, height: 390 })
-    // Finish closing, with an unchanged timer width, then use the same target on reopen.
+    // Finish closing, with an unchanged row width, then use the same target on reopen.
     intent.leave(1000); expect(intent.tick(1480)).toBe(false)
     send('widget:surface', { ...latest().pill, radius: 10 })
     send('widget:size', frame.pill.width, 42)
@@ -214,11 +250,11 @@ describe('floating recorder placement', () => {
   })
   it('turns inward at both screen edges without changing the pill anchor', () => {
     send('widget:drag', 9999, 9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: 1073, y: 758, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: 1121, y: 758, width: 79, height: 42 })
     expect(win.getBounds().x + win.getBounds().width).toBe(1200)
     expect(win.getBounds().y + win.getBounds().height).toBe(800)
     send('widget:drag', -9999, -9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 79, height: 42 })
     expect(win.getBounds()).toMatchObject({ x: -1000, y: -200 })
   })
   it('refits after display changes and removes its display listeners on stop', () => {
@@ -386,7 +422,7 @@ describe('hidden, the recorder does no work (the audit: its 4/s clock and meter 
     const w = createWidget({ open, stop: vi.fn(), foreground: () => front, platform: 'darwin' })
     state.start!({ id: 'meeting3', title: 'Review', startedAt: 0 })
     const win3 = state.windows.at(-1)
-    send('widget:size', 127, 42)
+    send('widget:size', 79, 42)
     w.visibilityChanged()
     expect(win3.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(true)
     front = false

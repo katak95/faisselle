@@ -22,7 +22,7 @@ import re
 import sys
 from pathlib import Path
 
-GLOBS = ['app/src/**/*', 'app/e2e/**/*', 'app/test/**/*', 'app/native/**/*', 'app/scripts/**/*', 'app/build/*.sh', 'app/build/*.svg',
+GLOBS = ['app/src/**/*', 'app/e2e/**/*', 'app/test/**/*', 'app/native/**/*', 'app/scripts/**/*', 'app/build/*.sh', 'app/build/*.nsh', 'app/build/*.svg',
          'app/build/*.plist', 'app/resources/about/*', '.github/workflows/*', 'docs/**/*', 'README.md', 'THIRD_PARTY_NOTICES.md',
          'app/electron-builder.yml', 'app/playwright.config.ts']
 SKIP_EXT = {'.png', '.icns', '.ttf', '.wav', '.zip', '.jpg', '.jpeg', '.webp', '.ico', '.lock', '.pdf', '.gif', '.mp4'}
@@ -55,6 +55,8 @@ FIXED = {
     'app/test/exportNotes.test.ts': [(r'\(https:\/\/yogurt\.so\)', r'\(https:\/\/github\.com\/katak95\/faisselle\)')],
     'app/test/aboutYogurt.test.ts': [('href="https://github.com/FrigadeHQ/yogurt"', 'href="https://github.com/katak95/faisselle"')],
     'app/test/share.test.ts': [("urls: ['https://yogurt.so']", "urls: ['https://github.com/katak95/faisselle']")],
+    # the Mac app's UUID is a hash of its identifier: Faisselle's, as Python's uuid.uuid5 gives it
+    'app/test/macUuid.test.ts': [("toBe('0d85195c34515340a0bf891a38e63e06')", "toBe('33d56d32332657a785ed2801afba522b')")],
 }
 # whole-file word swaps for files that name the Linux binary
 FIXED_WORDS = {'app/test/linuxLauncher.test.ts': [("'yogurt'", "'faisselle'")]}

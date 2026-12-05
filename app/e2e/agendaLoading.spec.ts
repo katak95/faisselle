@@ -126,7 +126,7 @@ test('agenda uses each date once while preserving Today and Tomorrow labels', as
   } finally { await app.close() }
 })
 
-test('the compact calendar keeps its original type and geometry with a bright today in both themes', async () => {
+test('the compact calendar keeps its original type and geometry with distinct selected and current dates in both themes', async () => {
   const app = await electron.launch({ args: [join(import.meta.dirname, '../out/main/index.js')], env: {
     ...process.env, YOGURT_FAKE: '1', YOGURT_USER_DATA: mkdtempSync(join(tmpdir(), 'yogurt-agenda-states-')),
   } })
@@ -139,9 +139,21 @@ test('the compact calendar keeps its original type and geometry with a bright to
     const week = page.locator('.agenda-week')
     for (const colorScheme of ['light', 'dark'] as const) {
       await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' })
+      const fill = 'rgb(111, 0, 255)', white = 'rgb(255, 255, 255)'
+      for (const id of ['new-note', 'recording-choices']) {
+        const control = page.getByTestId(id)
+        await expect(control).toHaveCSS('background-color', fill)
+        await expect(control).toHaveCSS('color', white)
+        await expect(control.locator('svg')).toHaveCSS('stroke', white)
+      }
+      const clear = 'rgba(0, 0, 0, 0)'
+      const layer = (b: typeof week, which: '::before' | '::after') =>
+        b.evaluate((el, w) => { const s = getComputedStyle(el, w); return { bg: s.backgroundColor, top: s.top } }, which)
       const today = week.locator('[aria-current=date]')
-      await expect(today.locator('b')).toHaveCSS('background-color', 'rgb(111, 0, 255)')
-      await expect(today.locator('b')).toHaveCSS('color', 'rgb(255, 255, 255)')
+      await today.click()
+      // Today is the only filled day, whether or not it is selected.
+      await expect(today.locator('b')).toHaveCSS('background-color', fill)
+      await expect(today.locator('b')).toHaveCSS('color', white)
       await expect(today.locator('b')).toHaveCSS('font-size', '11px')
       await expect(today.locator('b')).toHaveCSS('width', '26px')
       await expect(today.locator('b')).toHaveCSS('height', '26px')
@@ -158,10 +170,19 @@ test('the compact calendar keeps its original type and geometry with a bright to
       await page.keyboard.press('Space')
       await expect(other).toHaveAttribute('aria-pressed', 'true')
       await expect(today).toHaveAttribute('aria-pressed', 'false')
-      await expect(today.locator('b')).toHaveCSS('background-color', 'rgb(111, 0, 255)')
+      await expect(today.locator('b')).toHaveCSS('background-color', fill)
+      // The selected day keeps a larger neutral box that sits outside the numeral box.
+      const selected = await layer(other.locator('b'), '::before')
+      expect(selected.top).toBe('-2.5px')
+      expect(selected.bg).not.toBe(clear)
+      await expect(other.locator('b')).toHaveCSS('background-color', clear)
+      // Hovering today leaves it solid; hovering another day shows only the smaller hover box.
       await today.hover()
-      await expect(today.locator('b')).toHaveCSS('background-color', 'rgb(111, 0, 255)')
-      await expect(other.locator('b')).toHaveCSS('background-color', colorScheme === 'light' ? 'rgb(241, 230, 255)' : 'rgb(44, 22, 74)')
+      await expect(today.locator('b')).toHaveCSS('background-color', fill)
+      const idle = week.locator('button:not([aria-current=date]):not([aria-pressed=true]):enabled').first()
+      await idle.hover()
+      await expect.poll(async () => (await layer(idle.locator('b'), '::after')).bg).not.toBe(clear)
+      expect((await layer(idle.locator('b'), '::before')).bg).toBe(clear)
       await expect(other).toHaveCSS('outline-style', 'solid')
       await expect(other).toHaveCSS('outline-width', '2px')
       // Logical order and hit targets stay within the compact calendar in either direction.

@@ -1,5 +1,6 @@
 import { isLocale, LOCALES } from '../../shared/i18n'
 import { MAX_TERM, MAX_TERMS } from '../../shared/jargon'
+import { WHISPER_CODES, spokenLanguageName } from '../../shared/spoken'
 import { REWRITE_NOTE_MAX } from '../../shared/rewriteNote'
 import { NOTES_MAX } from '../notes'
 import { TITLE_MAX, PEOPLE_MAX } from '../meeting'
@@ -45,11 +46,15 @@ export const changeTools: Tool[] = [
     { title: { type: 'string', description: 'At most 200 characters' }, event_id: { type: 'string' } }),
   tool('pause_recording', 'Pauses the recording (id: the meeting recording now, the one recording when left out).', { id }),
   tool('resume_recording', 'Carries on a paused recording.', { id }),
-  tool('stop_recording', 'Stops the recording. Faisselle then finishes the transcript and writes the summary.', { id }, [], true),
+  tool('stop_recording', 'Stops the recording. Transcription and summary follow the saved timing choices.', { id }, [], true),
   tool('set_custom_words', `Sets the custom words Faisselle spells right in transcripts and notes (names, products, acronyms), replacing the list: at most ${MAX_TERMS}, each at most ${MAX_TERM} characters. Gives the list kept.`,
     { words: { type: 'array', items: { type: 'string' } } }, ['words'], true),
-  tool('set_spoken_language', 'Sets the language spoken in meetings: "en" (English only, the most accurate for English) or "multi" (any language, heard per meeting).',
-    { language: { type: 'string', enum: ['en', 'multi'] } }, ['language']),
+  tool('set_spoken_language', 'Sets the language spoken in meetings: "en" (English only, the most accurate for English), another language\'s code ("es", "de"…: the most accurate for meetings all in that language) or "multi" (any language, heard per meeting).',
+    { language: { type: 'string', enum: [...WHISPER_CODES, 'multi'] } }, ['language']),
+  tool('set_transcription_timing', 'Sets when future recordings are transcribed.',
+    { timing: { type: 'string', enum: ['live', 'after-call', 'manual'] } }, ['timing']),
+  tool('set_summary_timing', 'Sets when future recordings are summarized.',
+    { timing: { type: 'string', enum: ['after-call', 'manual'] } }, ['timing']),
   tool('set_summary_language', `Sets the language Faisselle writes new summaries in: a language id (${LOCALES.map((l) => l.id).join(', ')}), or "" for each meeting's own language.`,
     { language: { type: 'string' } }, ['language']),
 ]
@@ -208,10 +213,22 @@ export function changeHandlers({ d, meetingOf, folderOf, summary, log }: Ctx): R
       return ok({ custom_words: d.app.setJargon(words as string[]) })
     },
     async set_spoken_language(a) {
-      const v = oneOf(a, 'language', ['en', 'multi'] as const)
-      if (!v) throw new Refusal('language is needed: "en" or "multi".')
+      const v = oneOf(a, 'language', [...WHISPER_CODES, 'multi'] as const)
+      if (!v) throw new Refusal('language is needed: "en", another language\'s code ("es", "de"…) or "multi".')
       d.app.setSpoken(v)
-      return `Meetings are now heard as ${v === 'en' ? 'English only' : 'any language'}.`
+      return `Meetings are now heard as ${v === 'multi' ? 'any language' : `${spokenLanguageName(v, 'en')} only`}.`
+    },
+    async set_transcription_timing(a) {
+      const value = oneOf(a, 'timing', ['live', 'after-call', 'manual'] as const)
+      if (!value) throw new Refusal('timing is required.')
+      d.app.setTranscriptionTiming(value)
+      return `Transcription timing is now ${value} for future recordings.`
+    },
+    async set_summary_timing(a) {
+      const value = oneOf(a, 'timing', ['after-call', 'manual'] as const)
+      if (!value) throw new Refusal('timing is required.')
+      d.app.setSummaryTiming(value)
+      return `Summary timing is now ${value} for future recordings.`
     },
     async set_summary_language(a) {
       const v = str(a, 'language', { max: 16 })

@@ -98,8 +98,10 @@ test('approved welcome conversation and wordmark belong to the introduction', as
         await expect(call.locator('img')).toHaveCount(2)
         await expect(call.getByTestId('widget-wave')).toBeVisible()
         await expect.poll(() => call.locator('img').evaluateAll(tiles => tiles.every(tile => tile instanceof HTMLImageElement && tile.complete && tile.naturalWidth > 0))).toBe(true)
-        await expect(call.locator('.ob-tile-name')).toHaveText(['Ray', 'You'])
-        await expect(call.getByTestId('widget-time')).toHaveText('0:24')
+        await expect(call.locator('.ob-tile-name')).toHaveText(['Nina', 'You'])
+        await expect(call.getByTestId('widget-time')).toHaveCSS('width', '0px')
+        await expect(call.getByTestId('logo')).toBeVisible()
+        await expect(call.locator('.widget-pill')).toHaveCSS('width', '79px')
         await expect(page.locator('.ob-conversation .ob-transcript')).toHaveCount(0)
         const activeTile = call.locator('[data-talking=true]')
         expect(await activeTile.evaluate(el => getComputedStyle(el, '::after').borderTop)).toBe('2px solid rgb(91, 212, 138)')
@@ -112,7 +114,7 @@ test('approved welcome conversation and wordmark belong to the introduction', as
   } finally { await app.close() }
 })
 
-test('approved compact call card shows the Dock icon and pausing countdown in both themes', async ({}, info) => {
+test('approved compact call card shows the Dock icon and fades its paused countdown in both themes', async ({}, info) => {
   const app = await launch()
   try {
     const page = await app.firstWindow()
@@ -131,8 +133,9 @@ test('approved compact call card shows the Dock icon and pausing countdown in bo
         await expect(prompt.locator('.call-prompt-icon')).toBeVisible()
         const bar = prompt.getByTestId('prompt-countdown')
         await expect(bar).toHaveCSS('animation-play-state', 'paused')
-        await bar.evaluate(el => { el.getAnimations()[0].currentTime = 3000 })
+        await bar.evaluate(el => { el.getAnimations().find((animation): animation is CSSAnimation => animation instanceof CSSAnimation && animation.animationName === 'call-countdown')!.currentTime = 3000 })
         await expect(bar).toHaveCSS('transform', 'matrix(0.75, 0, 0, 1, 0, 0)')
+        await expect(bar).toHaveCSS('opacity', '0')
         await expect(prompt.getByTestId('prompt-take-notes')).not.toHaveClass(/primary/)
       }
       await prompt.screenshot({ path: info.outputPath(`call-card-${before ? 'before' : 'after'}-${theme}.png`) })
