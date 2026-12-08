@@ -2,6 +2,8 @@
 // Internet Accounts) through EventKit, and which apps are using the microphone (Core Audio, macOS 14+).
 // Prints JSON; errors go to stderr with exit 1.
 //   yogurt-mac display-notch         → active built-in camera housing in screen-local points, or {}
+//   yogurt-mac dictation-deliver paste|copy → reads JSON text, checks focus, then waits for commit before writing
+//   yogurt-mac dictation-sound start|done  → plays the system cue and exits when it ends
 //   yogurt-mac computer-name         → {"name":string}: the name in System Settings, or empty if unavailable
 //   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
 //   yogurt-mac calendar-auth         → asks once (the system's own prompt), then the status
@@ -22,12 +24,15 @@
 //   yogurt-mac media-resume ID...    → {"resumed":[bundle ids]}: plays those again, unless they are already playing
 //   yogurt-mac mic-devices           → {"devices":[{"uid","name","default":bool}]}: every microphone, and which one the Mac uses now
 //   yogurt-mac ax-auth               → asks for Accessibility once (the system's own prompt), then {"trusted":bool}
+//   yogurt-mac fn-watch              → standalone Fn down/up/cancel until stdin closes; requires Accessibility
+//   yogurt-mac held cmd,shift        → returns once one of those keys is let go (dictation's push to talk)
 //   yogurt-mac call-watch MS [--pid N]... ID...
 //                                    → one JSON line every MS ms until stdin closes: the call app's meeting windows as
 //                                       accessibility trees {"t","app","windows":[{"title","id","tree"}]}, or {"t","error"};
 //                                       with --pid, only the app processes those mic processes belong to
 import AVFoundation
 import AppKit
+import Carbon.HIToolbox
 import CoreAudio
 import EventKit
 import Foundation
@@ -397,7 +402,13 @@ func isMeetTitle(_ t: String) -> Bool { t.range(of: #"\bMeet\b"#, options: .regu
 func callWindows(_ app: AXUIElement, _ id: String) -> (wins: [AXUIElement], tab: String?) {
   let all = (axAttr(app, kAXWindowsAttribute) as? [AXUIElement]) ?? []
   if id == "us.zoom.xos" {
-    return (all.filter { w in
+    // The window list leaves out a window on another desktop or in full screen, but the app's children still have it:
+    // a full-screen Zoom 7.2.5 meeting read as out of sight after 13 s and was never read again (#230), while its
+    // children showed the meeting window the whole call
+    let kids = ((axAttr(app, kAXChildrenAttribute) as? [AXUIElement]) ?? []).filter { k in
+      (axText(axAttr(k, kAXRoleAttribute)) ?? "") == "AXWindow" && !all.contains { CFEqual($0, k) }
+    }
+    return ((all + kids).filter { w in
       let ident = axText(axAttr(w, kAXIdentifierAttribute)) ?? "", title = axText(axAttr(w, kAXTitleAttribute)) ?? ""
       // while the person shares their screen Zoom hides the meeting window and shows its floating video window
       // ("zoom floating video window"), which still shows the tiles and who is talking
@@ -629,6 +640,52 @@ func watchMic() {
   dispatchMain()
 }
 
+// Only modifier changes enter this tap. The aggregate key-down count disqualifies a chord without reading its keys.
+private final class FnWatch {
+  var tap: CFMachPort?
+  var downAt: UInt32?
+  func send(_ edge: String) { FileHandle.standardOutput.write(Data((edge + "\n").utf8)) }
+  func cancel() { if downAt != nil { downAt = nil; send("cancel") } }
+  func update(_ type: CGEventType, _ event: CGEvent) {
+    if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+      cancel()
+      if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      return
+    }
+    guard type == .flagsChanged else { return }
+    let flags = event.flags
+    guard event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Function),
+          flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty else {
+      cancel()
+      return
+    }
+    let count = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
+    if flags.contains(.maskSecondaryFn) {
+      if downAt == nil { downAt = count; send("down") }
+    } else if let down = downAt {
+      downAt = nil
+      send(down == count ? "up" : "cancel")
+    }
+  }
+}
+func watchFn() {
+  // A session default tap uses the same Accessibility grant as paste. Never ask for a grant from the helper.
+  guard AXIsProcessTrusted() else { exit(2) }
+  let watch = FnWatch()
+  let mask = CGEventMask(1) << CGEventType.flagsChanged.rawValue
+  guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
+    eventsOfInterest: mask, callback: { _, type, event, context in
+      if let context { Unmanaged<FnWatch>.fromOpaque(context).takeUnretainedValue().update(type, event) }
+      return Unmanaged.passUnretained(event)
+    }, userInfo: Unmanaged.passUnretained(watch).toOpaque()) else { exit(1) }
+  watch.tap = tap
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+  CGEvent.tapEnable(tap: tap, enable: true)
+  DispatchQueue.global().async { while readLine() != nil {}; exit(0) }
+  watch.send("ready")
+  withExtendedLifetime(watch) { CFRunLoopRun() }
+}
+
 func displayNotch() -> [String: Any] {
   let power = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
   if power != IO_OBJECT_NULL {
@@ -734,6 +791,37 @@ case "media-resume":
   out(["resumed": resumePlayers(Array(args.dropFirst()))])
 case "ax-auth":
   out(["trusted": AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)])
+case "dictation-sound":
+  guard args.count == 2, let (file, fallback) = ["start": ("jbl_begin", "Purr"), "done": ("jbl_confirm", "Glass")][args[1]] else { fail("dictation-sound start|done") }
+  let url = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/siri/\(file).caf")
+  let preferred = NSSound(contentsOf: url, byReference: true)
+  if let sound = preferred ?? NSSound(named: NSSound.Name(fallback)), DictationTarget.current().allowsSound {
+    sound.volume = preferred == nil ? 0.4 : 0.3
+    final class Completion: NSObject, NSSoundDelegate {
+      var finished = false
+      func sound(_ sound: NSSound, didFinishPlaying flag: Bool) { finished = true }
+    }
+    let playback = Completion()
+    sound.delegate = playback
+    if sound.play() {
+      withExtendedLifetime(sound) {
+        while !playback.finished { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+      }
+    }
+  }
+case "dictation-deliver":
+  guard args.count == 2, ["paste", "copy"].contains(args[1]) else { exit(1) }
+  exit(dictationClipboard(.general, automatic: args[1] == "paste").rawValue)
+case "fn-watch":
+  watchFn()
+case "held":
+  // push to talk: ends once any of the shortcut's modifier keys (cmd, ctrl, alt, shift) is let go, at most 10 minutes
+  guard args.count >= 2 else { fail("held KEYS") }
+  let names: [String: CGEventFlags] = ["cmd": .maskCommand, "ctrl": .maskControl, "alt": .maskAlternate, "shift": .maskShift]
+  let wanted = CGEventFlags(args[1].split(separator: ",").compactMap { names[String($0)] })
+  let start = Date()
+  while !wanted.isEmpty && CGEventSource.flagsState(.combinedSessionState).contains(wanted) && Date().timeIntervalSince(start) < 600 { usleep(15_000) }
+  exit(0)
 case "call-watch":
   guard args.count >= 3, let every = Int(args[1]) else { fail("call-watch MS [--pid N]... BUNDLE_ID...") }
   var rest = Array(args.dropFirst(2)), pids: [pid_t] = []
@@ -742,5 +830,5 @@ case "call-watch":
 case "mic-devices":
   out(["devices": inputDevices()])
 default:
-  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | call-watch MS [--pid N]... ID...")
+  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | calendars | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | dictation-deliver paste|copy | dictation-sound start|done | fn-watch | held KEYS | call-watch MS [--pid N]... ID...")
 }

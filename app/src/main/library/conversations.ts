@@ -44,7 +44,7 @@ type Deps = {
   onAgentRead?: (trace: import('./agent').AgentReadTrace) => void
   betaEnabled?: () => boolean
   agentEnabled?: () => boolean
-  locale?: () => string
+  locale?: () => string | undefined
   now?: () => number
 }
 

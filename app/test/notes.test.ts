@@ -177,8 +177,55 @@ describe('hookNotes', () => {
     const load = new Promise<void>((resolve) => { release = resolve })
     const s = setup({ load })
     s.stop(); s.transcribed(); await wait(20)
-    expect(s.sent.some((v) => v.step)).toBe(false)
+    expect(s.sent.some((v) => v.step === 'loading')).toBe(false)
     release(); await s.notes.written(s.m.id)
+  })
+
+  it('from Stop until the summary is queued the notes say the transcript is being finished, then Summarizing as before', async () => {
+    let named!: () => void, voiced!: () => void
+    const s = setup({ named: () => new Promise<void>((r) => { named = r }), voiced: () => new Promise<void>((r) => { voiced = r }) })
+    const seen = () => s.sent.map((v) => `${v.status}${v.step ? `/${v.step}` : ''}`).filter((x, i, all) => x !== all[i - 1])
+    s.stop()
+    expect(s.notes.view(s.m.id)).toMatchObject({ status: 'waiting', step: 'transcribing' })
+    s.transcribed(); await wait(20)
+    named(); await wait(20)
+    // the transcript is in and the names too: still telling the voices apart, so still not summarizing
+    expect(s.notes.view(s.m.id)).toMatchObject({ status: 'waiting', step: 'transcribing' })
+    expect(seen()).toEqual(['waiting/transcribing'])
+    expect(s.prompts).toEqual([])
+    // voices.forSummary resolves when the pass is done, or at VOICES_WAIT_MS with the pass put behind the summary
+    // (voicesPass.test.ts): either way the summary is queued now, and the status moves to Summarizing at that moment
+    voiced()
+    await s.notes.written(s.m.id)
+    expect(seen()).toEqual(['waiting/transcribing', 'waiting', 'writing', 'done'])
+    expect(s.notes.view(s.m.id).step).toBeUndefined()
+  })
+
+  it('a stop during that phase still cancels the summary, and the step goes with it', async () => {
+    const s = setup({ voiced: () => new Promise<void>(() => {}) })
+    s.stop(); s.transcribed(); await wait(20)
+    await s.notes.stop(s.m.id)
+    expect(s.notes.view(s.m.id)).toMatchObject({ status: 'stopped' })
+    expect(s.notes.view(s.m.id).step).toBeUndefined()
+  })
+
+  it('manual summary timing and transcription after the call keep their own timing: no Transcribing step on Stop', async () => {
+    for (const patch of [{ summaryManual: true }, { transcriptionDeferred: true, transcriptionPending: true }]) {
+      const s = setup()
+      s.store.updateMeeting(s.m.id, patch)
+      stopsOf(s); s.transcribed(); await wait(20)
+      expect(s.sent).toEqual([])
+      expect(s.notes.view(s.m.id).status).toBe('idle')
+      expect(s.prompts).toEqual([])
+    }
+    // transcribed after the call: its summary is queued when the transcript is done (index.ts summarize → writeAgain)
+    const s = setup()
+    s.store.updateMeeting(s.m.id, { transcriptionDeferred: true })
+    stopsOf(s); s.transcribed(); await wait(20)
+    await s.notes.writeAgain(s.m.id)
+    expect(s.sent.map((v) => v.status)).toContain('waiting')
+    expect(s.sent.some((v) => v.step)).toBe(false)
+    expect(s.notes.view(s.m.id).status).toBe('done')
   })
 
   it('resume cancels obsolete generation without replacing the prior summary and next Stop writes combined notes', async () => {
