@@ -64,6 +64,9 @@ struct HomeView: View {
             }
         }
         .task(id: RecordingNavigation.shared.recordingID) { await openRecording() }
+        // Shortcuts, the Action Button or the Record control: Record asked for, or a recording started out of sight
+        .task(id: RecordingNavigation.shared.recordAsked) { await openRecording() }
+        .task(id: model.recording?.id) { await openRecording() }
     }
 
     private func openRecording() async {

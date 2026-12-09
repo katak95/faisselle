@@ -234,6 +234,8 @@ export function createWhisperServer(o: Opts) {
     get running() { return !!child && !!address },
     /** how many times the program has been started */
     get launches() { return launches },
+    /** running and answering: a request now gets no start-up wait */
+    get ready() { return !!(address && child) },
     /** it runs without the graphics card from now on (gpuFallback) */
     get cpuOnly() { return cpuOnly },
     /**

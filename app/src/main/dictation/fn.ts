@@ -10,8 +10,9 @@ export function fnSystemAction(): Promise<boolean | null> {
     { timeout: 1200 }, (err, value) => resolve(!err && /^\d+$/.test(value.trim()) ? Number(value) !== 0 : null)))
 }
 
-export function watchFn(event: (edge: FnEvent) => void): () => void {
-  const child = spawn(helperPath(), ['fn-watch'], { stdio: ['pipe', 'pipe', 'ignore'] })
+/** key: fn, or a right-side modifier (right-shift, right-option, right-command, right-control), held alone */
+export function watchFn(event: (edge: FnEvent) => void, key = 'fn'): () => void {
+  const child = spawn(helperPath(), ['fn-watch', key], { stdio: ['pipe', 'pipe', 'ignore'] })
   const lines = createInterface({ input: child.stdout })
   let stopped = false
   lines.on('line', line => {

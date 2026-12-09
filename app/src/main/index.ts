@@ -47,7 +47,7 @@ import { readSysInfo, toHardware, type GpuProbe } from './hardware'
 import { downloadDeps } from './downloader'
 import { proxyAwareFetch, proxySwitches } from './proxyFetch'
 import { wavOf } from './fakeCapture'
-import { askFakeNotifications, chatMeetings, fakeAccess, fakeDownloadDeps, fakeHardware, fakeHelper, fakeNow, installFakeHooks, manyMeetings, mediaCalls, waitForFakeAudioMetadata } from './fake'
+import { askFakeNotifications, chatMeetings, fakeAccess, fakeDownloadDeps, fakeHardware, fakeHelper, fakeNow, installFakeHooks, manyMeetings, messyMeeting, mediaCalls, waitForFakeAudioMetadata } from './fake'
 import { createPermissions } from './permissions'
 import { hookPreferences, onboardingShowing } from './preferences'
 import { BOOT } from '../shared/onboarding'
@@ -75,7 +75,7 @@ import { isId, text, rewriteNote } from './ipcArgs'
 import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setMicMuted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
-import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, transcriptOpen, transcriptPartials, readDictation } from './asr'
+import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, transcriptOpen, transcriptPartials, readDictation, warmDictation } from './asr'
 import { hookCallNames, type Watch } from './callNames'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
@@ -425,7 +425,7 @@ let indexerRef: { schedule(): Promise<unknown> } | undefined
 
 /** Notice calls, offer to take notes, stop when the call ends (or ask, with that setting off). Starts nothing without a click. */
 function startDetection(refreshCalendarLinks: () => void) {
-  if (isFake()) setHelper(fakeHelper)
+  if (isFake()) setHelper(fakeHelper, { remember: false })
   // Start the native watcher on the first authorized read, including after a quiet launch or re-enabling detection.
   let micWatch: ReturnType<typeof createMicWatch> | undefined
   const makeSignals = () => createSignals({ helper: runHelper, events: (from, to) => readCalendar(from, to, undefined, undefined, {
@@ -718,6 +718,7 @@ function startDetection(refreshCalendarLinks: () => void) {
       notice: () => prompts.notice(),
       noticeClick: () => prompts.clickNotice(),
       chatMeetings: async () => { const ids = chatMeetings(storeRef!); await indexerRef?.schedule(); return ids },
+      messyMeeting: () => messyMeeting(storeRef!),
       crashCapture: () => { (activeCapture() as unknown as { proc: { kill(s: NodeJS.Signals): boolean } } | null)?.proc.kill('SIGKILL') },
     })
   }
@@ -757,7 +758,7 @@ app.whenReady().then(() => {
   const generic = () => setGenericTitles({ meeting: t('Meeting'), appCall: t('{app} call', { app: '\u0000' }) })
   generic()
   onLanguage(generic)
-  if (isFake()) setHelper(fakeHelper)
+  if (isFake()) setHelper(fakeHelper, { remember: false })
   if (platform === 'darwin') watchDisplayNotch(notch => {
     const availabilityChanged = !!displayNotch !== !!notch
     displayNotch = notch
@@ -838,12 +839,12 @@ app.whenReady().then(() => {
   // Settings → Dictation: the same speech models type into any app (Mac and Windows)
   // a dictation pauses model work (a summary, Ask) so it reads at once; on a small Mac the notes model is let go for it
   let dictating = false, onDictation: (() => void) | undefined
-  const dictation = hookDictation({ settingsFile, profile: userDataDir(),
+  const dictation = hookDictation({ settingsFile, profile: userDataDir(), english: () => spokenSetting(loadSettings(settingsFile)) === 'en',
     active: (on) => { dictating = on; onDictation?.() },
     canPaste: async () => (await permissions.status()).accessibility === 'granted',
     allowPaste: () => permissions.openSettings('accessibility'),
     words: () => cleanJargon(loadSettings(settingsFile).jargon),
-    read: (samples, signal, words) => readDictation(samples, { signal, words }) })
+    read: (samples, signal, words) => readDictation(samples, { signal, words }), warm: warmDictation })
   app.on('will-quit', () => dictation.stop())
   // names from the call: the call app is read while a meeting records, and each line of the other side gets the name talking then
   const callNames = hookCallNames({
@@ -1027,7 +1028,7 @@ app.whenReady().then(() => {
   })
   const voices = hookVoices({
     early,
-    store, queue, on: speakersApart, model: voicesModel.path, off: isFake() && process.env.YOGURT_FAKE_VOICES !== '1', fake: isFake(),
+    store, queue, on: speakersApart, model: voicesModel.path, myNames: () => [me(), macName()], off: isFake() && process.env.YOGURT_FAKE_VOICES !== '1', fake: isFake(),
     trackFile: (id, track) => trackFile(meetingDir(id), track, audioKinds),
     passed: passedMeetings(join(userDataDir(), 'voices-passed.json')),
     meetings: () => store.meetings({ limit: 1000 }).filter(m => m.state === 'stopped' || m.state === 'done').map(m => m.id),
@@ -1166,7 +1167,7 @@ app.whenReady().then(() => {
     locale: () => localeTag(app.getSystemLocale()),
     // test mode's stand-in model makes no tool calls: it answers the one-shot way
     agentEnabled: () => !isFake() && agentEnabled(true, bundledCatalog.models.find(m => m.builds.some(b => basename(setup.notesPath() ?? '') === b.url.split('/').pop()))?.id),
-    store, library, indexer, embedder, queue, model,
+    store, library, indexer, embedder, queue, model, onProcessor: () => 'onProcessor' in engine && engine.onProcessor(),
     send: (v) => {
       win?.webContents.send('conversations:changed', v)
       if (v.chips.length === 1 && v.chips[0].kind === 'meeting') win?.webContents.send('chat:changed', { ...v, meetingId: v.chips[0].id })
@@ -1623,19 +1624,19 @@ app.whenReady().then(() => {
   ipcMain.handle('calendar:add-link', async (_e, url: unknown) => {
     if (!calendarLinks || typeof url !== 'string' || url.length > 4096) return { ok: false, error: 'bad-url' }
     const got = await calendarLinks.add(url)
-    if (got.ok) { await refreshCalendarStatus(); refreshCalendarConsumers(); win?.webContents.send('calendar:changed') }
+    if (got.ok) { await refreshCalendarStatus({ fresh: true }); refreshCalendarConsumers(); win?.webContents.send('calendar:changed') }
     return got
   })
   ipcMain.handle('calendar:remove-link', async (_e, id: unknown) => {
     if (!calendarLinks || typeof id !== 'string') return false
     calendarLinks.remove(id)
-    await refreshCalendarStatus(); refreshCalendarConsumers(); win?.webContents.send('calendar:changed')
+    await refreshCalendarStatus({ fresh: true }); refreshCalendarConsumers(); win?.webContents.send('calendar:changed')
     return true
   })
   ipcMain.handle('calendar:connect', async () => {
     // a calendar link is pasted in Settings' calendars: the same form as the first run's
-    if (calendarLinks && caps.calendarLink) { goTo('/settings/calendar'); return refreshCalendarStatus() }
-    const was = await refreshCalendarStatus()
+    if (calendarLinks && caps.calendarLink) { goTo('/settings/calendar'); return refreshCalendarStatus({ fresh: true }) }
+    const was = await refreshCalendarStatus({ fresh: true })
     if (was === 'notDetermined') return requestCalendarAccess()
     if (was === 'denied') {
       if (isFake()) settingsOpened++

@@ -193,6 +193,24 @@ export async function readDictation(samples: Float32Array, o: { signal?: AbortSi
   } finally { armServerIdle() }
 }
 
+/**
+ * Dictation's press: starts the model readDictation will use, so it loads while the person talks rather than after.
+ * undefined when it is loaded already (or a meeting's servers will be borrowed); else settles once it is.
+ */
+export function warmDictation(): Promise<void> | undefined {
+  const p = dictationDeps
+  const model = p?.modelPath()
+  if (isFake() || !p || !model || sessions.size > 0) return undefined
+  const told = whisperLanguage(spokenNow())
+  const pk = parakeetTrouble ? undefined : p.parakeet?.()
+  const pidBeside = (name: string) => (p.pidFile ? join(dirname(p.pidFile), name) : undefined)
+  const srv = pk && (!told || parakeetCovers(told))
+    ? serverFor(pk.model, pidBeside('parakeet-server.pid'), p.server, { slot: 'parakeet' })
+    : serverFor(model, p.pidFile, p.server)
+  if (srv.ready) return undefined
+  return srv.url().then(() => undefined).finally(armServerIdle)
+}
+
 export const SERVER_IDLE_MS = 10 * 60_000
 let idleTimer: NodeJS.Timeout | undefined
 let idleMs = SERVER_IDLE_MS

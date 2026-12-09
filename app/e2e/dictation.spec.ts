@@ -21,12 +21,22 @@ test('dictation is off until turned on, keeps the shortcut picked, and lists wha
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
     const mac = process.platform === 'darwin'
     await expect(page.getByTestId('dictation-shortcut')).toHaveText(mac ? '⌘⇧ Space' : 'Ctrl+Shift+Space')
+    await expect(page.getByTestId('dictation-shortcut')).toBeDisabled()
+    await expect(page.getByTestId('dictation-sounds')).toBeDisabled()
+    await expect(page.getByTestId('dictation-history')).toBeVisible()
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'true')
     await expect(page.getByTestId('dictation-shortcut')).toHaveText(mac ? '⌘⇧ Space' : 'Ctrl+Shift+Space')
 
     const chooser = page.getByTestId('dictation-shortcut')
+    await chooser.press('ArrowDown')
+    await expect(page.getByRole('menuitemradio')).toHaveCount(mac ? 4 : 1)
+    await page.keyboard.press('Escape')
+    await expect(chooser).toBeFocused()
+    // the Globe key's own setting matters only when Fn is the shortcut
+    await expect(page.getByText('Press 🌐 key to', { exact: false })).toHaveCount(0)
     await chooser.click()
+    await page.getByRole('menuitem', { name: 'Define your own…' }).click()
     await page.keyboard.press('a')
     await expect(page.getByText('That key can’t be used. Try another shortcut.')).toBeVisible()
     await page.keyboard.press('Escape')
@@ -37,6 +47,7 @@ test('dictation is off until turned on, keeps the shortcut picked, and lists wha
 
     // a new shortcut: the next keys pressed
     await page.getByTestId('dictation-shortcut').click()
+    await page.getByRole('menuitem', { name: 'Define your own…' }).click()
     await expect(page.getByTestId('dictation-shortcut')).toHaveText('Press new shortcut')
     await page.keyboard.press(mac ? 'Meta+Alt+KeyK' : 'Control+Alt+KeyK')
     await expect(page.getByTestId('dictation-shortcut')).toHaveText(mac ? '⌘⌥K' : 'Ctrl+Alt+K')
@@ -58,8 +69,11 @@ test('dictation is off until turned on, keeps the shortcut picked, and lists wha
     await expect(page.getByTestId('dictation-item')).toHaveCount(1)
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await expect(chooser).toBeDisabled()
+    await expect(page.getByTestId('dictation-sounds')).toBeDisabled()
     await page.getByTestId('dictation-item').getByRole('button', { name: 'Delete' }).click()
     await expect(page.getByTestId('dictation-item')).toHaveCount(0)
+    await expect(page.getByTestId('dictation-history')).toBeVisible()
     await expect(page.getByTestId('dictation-shortcut')).toHaveText(mac ? '⌘⌥K' : 'Ctrl+Alt+K')
   } finally { await app.close() }
 })

@@ -1,6 +1,6 @@
 import { BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, systemPreferences } from 'electron'
 import { join } from 'node:path'
-import { DEFAULT_SHORTCUT, dictationAvailable, heldKeys, type DictationSettings, type DictationView } from '../../shared/dictation'
+import { DEFAULT_SHORTCUT, dictationAvailable, heldKeys, soloKeyOf, type DictationSettings, type DictationView } from '../../shared/dictation'
 import { floatingType, floatOverFullScreen } from '../float'
 import { loadSettings, updateSettings } from '../settings'
 import { isFake } from '../paths'
@@ -19,16 +19,18 @@ const RECOVERY_W = 520, RECOVERY_H = 132
 /**
  * Dictation (Settings → Dictation, off until turned on): a shortcut starts capture and a level meter, and the next press types the final words. Mac and Windows; never Linux.
  */
-export function hookDictation(d: { settingsFile: string; profile: string; canPaste(): Promise<boolean>; allowPaste(): Promise<void>; read(samples: Float32Array, signal: AbortSignal, words: string[]): Promise<string>; words(): string[]
+export function hookDictation(d: { settingsFile: string; profile: string; english?(): boolean; canPaste(): Promise<boolean>; allowPaste(): Promise<void>; read(samples: Float32Array, signal: AbortSignal, words: string[]): Promise<string>; words(): string[]
   /** a dictation started or ended */
-  active?(on: boolean): void }) {
+  active?(on: boolean): void
+  /** starts the speech model on a press (settles once it's loaded; undefined: it is) */
+  warm?(): Promise<void> | undefined }) {
   const available = dictationAvailable(process.platform)
   const history = createHistory(join(d.profile, 'dictations.json'))
   let win: BrowserWindow | undefined
   let workArea: Electron.Rectangle | undefined
   let registered: string | null = null
   let picker: BrowserWindow | undefined
-  let stopFn: (() => void) | undefined
+  let stopFn: (() => void) | undefined, watching: string | undefined
   let fnStatus: DictationSettings['fnStatus']
   let fnDown: 'pick' | 'start' | 'stop' | undefined
   let taken = false
@@ -41,7 +43,8 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
   const conf = () => {
     const s = loadSettings(d.settingsFile)
     return { on: available && s.dictation?.on === true, shortcut: s.dictation?.shortcut ?? DEFAULT_SHORTCUT,
-      playSounds: s.dictation?.playSounds !== false }
+      playSounds: s.dictation?.playSounds !== false, pasteAutomatically: s.dictation?.pasteAutomatically !== false,
+      restoreClipboard: s.dictation?.restoreClipboard === true }
   }
   const settings = async (): Promise<DictationSettings> => ({ ...conf(), taken, available, fnStatus,
     canPaste: process.platform !== 'darwin' || await d.canPaste(),
@@ -91,9 +94,14 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
     hasSpeech: (samples, signal) => isFake() ? Promise.resolve(true) : hasDictationSpeech(samples, signal),
     read: (samples, signal) => d.read(samples, signal, d.words()),
     words: d.words,
+    english: d.english,
     active: d.active,
+    warm: d.warm,
     level: packet => send('dictation:level', packet),
-    type: (text, signal, beforePaste) => isFake() ? Promise.resolve('pasted') : transfer.paste(text, signal, beforePaste),
+    type: (text, signal, beforePaste) => {
+      const { pasteAutomatically, restoreClipboard } = conf()
+      return isFake() ? Promise.resolve('pasted') : transfer.paste(text, signal, beforePaste, { pasteAutomatically, restoreClipboard })
+    },
     show() {
       const w = pill()
       // the screen the person is working on (the mouse is there), a little above the bottom
@@ -161,12 +169,13 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
       cancelFnPress()
     } else if (edge === 'down' && !fnDown) {
       if (picker) fnDown = 'pick'
-      else if (session.active()) fnDown = 'stop'
+      else if (session.listening()) fnDown = 'stop'
       else if (session.press()) fnDown = 'start'
     } else if (edge === 'up') {
       if (fnDown === 'pick' && picker?.isFocused()) picker.webContents.send('dictation:fn-picked', true)
       if (fnDown === 'start') session.release()
-      if (fnDown === 'stop' && session.active()) session.press()
+      // Fn is already up: the press that finishes counts once, and the next Fn down starts another
+      if (fnDown === 'stop' && session.listening()) { session.press(); session.release() }
       fnDown = undefined
     }
   }
@@ -176,13 +185,15 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
     const c = conf()
     if (registered && (picker || !c.on || registered !== c.shortcut)) { globalShortcut.unregister(registered); registered = null }
     taken = false
-    const useFn = process.platform === 'darwin' && (!!picker || (c.on && c.shortcut === 'Fn'))
-    if (stopFn && (!useFn || (retryFn && (fnStatus === 'permission' || fnStatus === 'unavailable')))) {
+    // Fn while the field picks (the page can't see it); Fn or a right-side modifier as the shortcut itself
+    const watchKey = process.platform !== 'darwin' ? undefined : picker ? 'fn' : c.on ? soloKeyOf(c.shortcut) : undefined
+    const useFn = !!watchKey
+    if (stopFn && (!useFn || watchKey !== watching || (retryFn && (fnStatus === 'permission' || fnStatus === 'unavailable')))) {
       stopFn(); stopFn = undefined; cancelFnPress()
       if (!useFn) fnStatus = undefined
     }
-    if (useFn && !stopFn && !isFake()) stopFn = watchFn(fnEvent)
-    if (c.on && c.shortcut && !picker && !registered && c.shortcut !== 'Fn') {
+    if (useFn && !stopFn && !isFake()) { stopFn = watchFn(fnEvent, watchKey); watching = watchKey }
+    if (c.on && c.shortcut && !picker && !registered && !soloKeyOf(c.shortcut)) {
       const keys = heldKeys(c.shortcut, process.platform === 'darwin')
       const pressed = () => {
         const signal = session.press()
@@ -222,7 +233,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
   })
   ipcMain.handle('dictation:settings', () => settings())
   ipcMain.handle('dictation:set', (_e, patch: unknown) => {
-    const p = (patch ?? {}) as { on?: unknown; shortcut?: unknown; playSounds?: unknown }
+    const p = (patch ?? {}) as { on?: unknown; shortcut?: unknown; playSounds?: unknown; pasteAutomatically?: unknown; restoreClipboard?: unknown }
     const now = loadSettings(d.settingsFile).dictation ?? {}
     if (typeof p.shortcut === 'string' && p.shortcut !== conf().shortcut && session.active()) session.cancel()
     updateSettings(d.settingsFile, { dictation: {
@@ -230,6 +241,8 @@ export function hookDictation(d: { settingsFile: string; profile: string; canPas
       ...(p.on === true && !now.on ? { pasteDeferred: false } : {}),
       ...(typeof p.on === 'boolean' ? { on: p.on } : {}),
       ...(typeof p.playSounds === 'boolean' ? { playSounds: p.playSounds } : {}),
+      ...(typeof p.pasteAutomatically === 'boolean' ? { pasteAutomatically: p.pasteAutomatically } : {}),
+      ...(typeof p.restoreClipboard === 'boolean' ? { restoreClipboard: p.restoreClipboard } : {}),
       ...(typeof p.shortcut === 'string' && p.shortcut.length < 60 ? { shortcut: p.shortcut } : {}),
     } })
     if (p.playSounds === false || p.on === false) cue?.abort()

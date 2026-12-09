@@ -1,4 +1,5 @@
 /** Dictation (Settings → Dictation): press a shortcut in any app, talk, press it again, and Faisselle types what was said */
+import { t } from './i18n'
 
 export type Dictation = { id: string; text: string; at: number; /** how long the person talked */ ms: number }
 
@@ -6,12 +7,14 @@ export class MissingDictationModel extends Error {}
 export type DictationProblem = 'microphone-blocked' | 'microphone-device' | 'model' | 'read' | 'clipboard'
 
 export type DictationView =
-  | { state: 'hidden' | 'listening' | 'finishing' | 'pasting' }
+  | { state: 'hidden' | 'loading' | 'listening' | 'finishing' | 'pasting' }
   | { state: 'error'; problem: DictationProblem; /** available width on the active display, in CSS pixels */ maxWidth?: number }
 
 export type DictationSettings = {
   on: boolean
   playSounds: boolean
+  pasteAutomatically: boolean
+  restoreClipboard: boolean
   /** An Electron accelerator, standalone Mac Fn, or the empty string for an explicitly cleared binding. */
   shortcut: string
   /** the shortcut could not be claimed: another app has it */
@@ -25,6 +28,11 @@ export type DictationSettings = {
 }
 
 export const DEFAULT_SHORTCUT = 'CommandOrControl+Shift+Space'
+
+export const DICTATION_SHORTCUTS: Readonly<Record<string, readonly string[]>> = {
+  darwin: ['Fn', 'RightOption', 'RightCommand', DEFAULT_SHORTCUT],
+  win32: [DEFAULT_SHORTCUT],
+}
 
 /** Dictation runs on Mac and Windows; Linux is not supported */
 export const dictationAvailable = (platform: string): boolean => platform === 'darwin' || platform === 'win32'
@@ -54,8 +62,19 @@ export function acceleratorOf(e: { key: string; code: string; metaKey: boolean; 
 }
 
 /** An accelerator as the keys a person sees: ⌘⇧Space on a Mac, Ctrl+Shift+Space elsewhere */
+/** Keys that are a shortcut alone on a Mac, watched by the helper (yogurt-mac fn-watch KEY) rather than registered */
+const SOLO_KEYS: Record<string, string> = { Fn: 'fn', RightShift: 'right-shift', RightOption: 'right-option', RightCommand: 'right-command', RightControl: 'right-control' }
+export const soloKeyOf = (shortcut: string): string | undefined => SOLO_KEYS[shortcut]
+const RIGHT: Record<string, string> = { ShiftRight: 'RightShift', AltRight: 'RightOption', MetaRight: 'RightCommand', ControlRight: 'RightControl' }
+const RIGHT_SYMBOL: Record<string, string> = { RightShift: '⇧', RightOption: '⌥', RightCommand: '⌘', RightControl: '⌃' }
+/** A right-side modifier let go with nothing else held: a shortcut alone on a Mac (Right Shift, as other dictation apps do) */
+export function soloShortcutFrom(e: { code: string; ctrlKey: boolean; altKey: boolean; shiftKey: boolean; metaKey: boolean }, mac: boolean): string | null {
+  return mac && RIGHT[e.code] && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey ? RIGHT[e.code] : null
+}
+
 export function shortcutLabel(accel: string, mac: boolean): string {
-  if (mac && accel === 'Fn') return '🌐 Fn'
+  if (mac && accel === 'Fn') return 'Fn'
+  if (mac && RIGHT_SYMBOL[accel]) return t('Right {key}', { key: RIGHT_SYMBOL[accel] })
   const parts = accel.split('+')
   if (!mac) return parts.map((p) => ({ CommandOrControl: 'Ctrl', Control: 'Ctrl', Super: 'Win' } as Record<string, string>)[p] ?? p).join('+')
   const sym: Record<string, string> = { CommandOrControl: '⌘', Command: '⌘', Control: '⌃', Alt: '⌥', Shift: '⇧' }

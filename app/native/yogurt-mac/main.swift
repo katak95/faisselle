@@ -2,7 +2,7 @@
 // Internet Accounts) through EventKit, and which apps are using the microphone (Core Audio, macOS 14+).
 // Prints JSON; errors go to stderr with exit 1.
 //   yogurt-mac display-notch         → active built-in camera housing in screen-local points, or {}
-//   yogurt-mac dictation-deliver paste|copy → reads JSON text, checks focus, then waits for commit before writing
+//   yogurt-mac dictation-deliver paste|copy|copy-only [restore] → reads JSON text, checks focus, then waits for commit before writing
 //   yogurt-mac dictation-sound start|done  → plays the system cue and exits when it ends
 //   yogurt-mac computer-name         → {"name":string}: the name in System Settings, or empty if unavailable
 //   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
@@ -24,7 +24,7 @@
 //   yogurt-mac media-resume ID...    → {"resumed":[bundle ids]}: plays those again, unless they are already playing
 //   yogurt-mac mic-devices           → {"devices":[{"uid","name","default":bool}]}: every microphone, and which one the Mac uses now
 //   yogurt-mac ax-auth               → asks for Accessibility once (the system's own prompt), then {"trusted":bool}
-//   yogurt-mac fn-watch              → standalone Fn down/up/cancel until stdin closes; requires Accessibility
+//   yogurt-mac fn-watch [KEY]        → standalone Fn (or right-shift, right-option, right-command, right-control) down/up/cancel until stdin closes; requires Accessibility
 //   yogurt-mac held cmd,shift        → returns once one of those keys is let go (dictation's push to talk)
 //   yogurt-mac call-watch MS [--pid N]... ID...
 //                                    → one JSON line every MS ms until stdin closes: the call app's meeting windows as
@@ -641,9 +641,21 @@ func watchMic() {
 }
 
 // Only modifier changes enter this tap. The aggregate key-down count disqualifies a chord without reading its keys.
+// The key is Fn, or a right-side modifier alone (Right Shift, as other dictation apps use): its key code says which
+// key changed, and its device bit (right, not left) says whether it is down.
+private struct SoloKey { let code: Int; let flag: CGEventFlags; let device: UInt64 }
+private let soloKeys: [String: SoloKey] = [
+  "fn": SoloKey(code: kVK_Function, flag: .maskSecondaryFn, device: 0),
+  "right-shift": SoloKey(code: kVK_RightShift, flag: .maskShift, device: 0x04),
+  "right-option": SoloKey(code: kVK_RightOption, flag: .maskAlternate, device: 0x40),
+  "right-command": SoloKey(code: kVK_RightCommand, flag: .maskCommand, device: 0x10),
+  "right-control": SoloKey(code: kVK_RightControl, flag: .maskControl, device: 0x2000),
+]
 private final class FnWatch {
   var tap: CFMachPort?
   var downAt: UInt32?
+  let key: SoloKey
+  init(_ key: SoloKey) { self.key = key }
   func send(_ edge: String) { FileHandle.standardOutput.write(Data((edge + "\n").utf8)) }
   func cancel() { if downAt != nil { downAt = nil; send("cancel") } }
   func update(_ type: CGEventType, _ event: CGEvent) {
@@ -654,13 +666,14 @@ private final class FnWatch {
     }
     guard type == .flagsChanged else { return }
     let flags = event.flags
-    guard event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Function),
-          flags.intersection([.maskCommand, .maskControl, .maskAlternate, .maskShift]).isEmpty else {
+    let others = CGEventFlags([.maskCommand, .maskControl, .maskAlternate, .maskShift]).subtracting(key.flag)
+    guard event.getIntegerValueField(.keyboardEventKeycode) == Int64(key.code), flags.intersection(others).isEmpty else {
       cancel()
       return
     }
     let count = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
-    if flags.contains(.maskSecondaryFn) {
+    let pressed = key.device == 0 ? flags.contains(key.flag) : flags.rawValue & key.device != 0
+    if pressed {
       if downAt == nil { downAt = count; send("down") }
     } else if let down = downAt {
       downAt = nil
@@ -668,10 +681,11 @@ private final class FnWatch {
     }
   }
 }
-func watchFn() {
+func watchFn(_ name: String) {
+  guard let key = soloKeys[name] else { exit(1) }
   // A session default tap uses the same Accessibility grant as paste. Never ask for a grant from the helper.
   guard AXIsProcessTrusted() else { exit(2) }
-  let watch = FnWatch()
+  let watch = FnWatch(key)
   let mask = CGEventMask(1) << CGEventType.flagsChanged.rawValue
   guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: .defaultTap,
     eventsOfInterest: mask, callback: { _, type, event, context in
@@ -810,10 +824,11 @@ case "dictation-sound":
     }
   }
 case "dictation-deliver":
-  guard args.count == 2, ["paste", "copy"].contains(args[1]) else { exit(1) }
-  exit(dictationClipboard(.general, automatic: args[1] == "paste").rawValue)
+  guard (args.count == 2 || (args.count == 3 && args[1] == "paste" && args[2] == "restore")),
+    ["paste", "copy", "copy-only"].contains(args[1]) else { exit(1) }
+  exit(dictationClipboard(.general, automatic: args[1] != "copy", pasteAutomatically: args[1] == "paste", restoreClipboard: args.count == 3).rawValue)
 case "fn-watch":
-  watchFn()
+  watchFn(args.count >= 2 ? args[1] : "fn")
 case "held":
   // push to talk: ends once any of the shortcut's modifier keys (cmd, ctrl, alt, shift) is let go, at most 10 minutes
   guard args.count >= 2 else { fail("held KEYS") }
@@ -830,5 +845,5 @@ case "call-watch":
 case "mic-devices":
   out(["devices": inputDevices()])
 default:
-  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | calendars | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | dictation-deliver paste|copy | dictation-sound start|done | fn-watch | held KEYS | call-watch MS [--pid N]... ID...")
+  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | calendars | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | dictation-deliver paste|copy|copy-only [restore] | dictation-sound start|done | fn-watch | held KEYS | call-watch MS [--pid N]... ID...")
 }
