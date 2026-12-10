@@ -24,8 +24,9 @@ export type WatchDeps = {
   autoStopOn?(): boolean
   /** how long the call must be gone (CALL_GONE_MS unless fake mode says) */
   graceMs?: number
-  /** the call names reader's view of the meeting's call window: null before a call window with people was seen */
-  callWindow?(meetingId: string): { goneMs: number } | null
+  /** the call names reader's view of the meeting's call window: null before a call window with people was seen; tab: a
+   * browser's call tab, which another tab in front hides as well */
+  callWindow?(meetingId: string): { goneMs: number; tab?: boolean } | null
   /** after a stop by the call window while the app still held the mic: `back` runs if that window shows the call again */
   lookForCall?(m: Meeting, back: () => void): void
 }
@@ -187,7 +188,9 @@ export class Watcher {
     // A call window with people seen, then gone: the call ended, whatever the mic says (Zoom can keep it). That is no
     // pre-join screen letting go of the mic, so it ends a recording started by hand too.
     const win = m.app ? this.d.callWindow?.(m.id) ?? null : null
-    const goneMs = win?.goneMs ?? 0
+    // a Meet tab behind another tab is out of the reader's sight while its call goes on and the browser keeps the mic: a
+    // tab is gone only as long as the browser has been off the mic too, so a tab switch never stops or asks
+    const goneMs = win?.tab ? Math.min(win.goneMs, now - r.lastMic) : win?.goneMs ?? 0
     const mic = s.micApps.filter((a) => callAppName(a.bundleId, s.runningApps) === m.app).map((a) => a.bundleId).join(',') || 'none'
     if (goneMs > 0 && (r.windowLogAt === undefined || now - r.windowLogAt >= 10_000)) {
       // what the mic did after the window went away, so the next call that does not end shows why

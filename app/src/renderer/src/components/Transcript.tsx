@@ -6,7 +6,8 @@ import { SPEAKER_COLORS } from '../../../shared/speakerColors'
 import { ScrollFade } from './ScrollFade'
 import { Loading } from './Loading'
 import { useLoadingState } from '../useLoadingState'
-import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type RefObject } from 'react'
+import { createPortal } from 'react-dom'
 import { AudioLines, ArrowDown } from './Icons'
 import type { Segment, TranscriptPartial } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
@@ -183,8 +184,9 @@ const Row = memo(function Row({ line: l, focused, name, playing, playable, focus
  * The meeting's transcript: each turn carries who said it, following new lines
  * while it records; after the meeting a line plays from that moment, and the player sits at the bottom. The header searches it.
  */
-export function Transcript({ id, notice, processing=false, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar }: {
+export function Transcript({ id, notice, processing=false, replacing=false, recording, inline = false, active = true, onClose, focus, toolbar, scroll, floating }: {
   id: string; notice?: TranscriptNotice; processing?:boolean; replacing?:boolean; recording: boolean; inline?: boolean; active?: boolean; toolbar?: HTMLElement | null; onClose?: () => void
+  scroll?: RefObject<HTMLElement | null>; floating?: HTMLElement | null
   /** a line to show and mark (an answer's source): ms into the meeting; seq: each time it is asked for */
   focus?: { ms: number; match?: string; seq: number }
 }) {
@@ -228,13 +230,13 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   useLayoutEffect(() => {
     const dock = playbackDock.current
     if (!dock) { setPlaybackInset(0); return }
-    // Reserve the actual controls height, including playback errors and larger text.
-    const measure = () => setPlaybackInset(dock.getBoundingClientRect().height + 28)
+    // Include the raised dock above floating Ask, playback errors and larger text.
+    const measure = () => setPlaybackInset(dock.getBoundingClientRect().height + parseFloat(getComputedStyle(dock).bottom) + 16)
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(dock)
     return () => observer.disconnect()
-  }, [playable, active])
+  }, [playable, active, floating])
 
   // the line being played: found by a binary search on each tick, drawn only when it changes
   const [shownKey, setShownKey] = useState<string>()
@@ -251,14 +253,14 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
 
   // follow the newest line while recording, unless they scrolled up to read
   const scrollKey = `transcript/${id}`
-  const list = useScrollMemory<HTMLOListElement>(scrollKey, active && loaded)
+  const list = useScrollMemory<HTMLElement>(scrollKey, active && loaded, scroll)
   useLayoutEffect(() => {
     const el = list.current, dock = playbackDock.current
     if (!active || !playable || !el || !dock) return
     const controls = attachPlayerVisibility(el, dock)
     visibility.current = controls
     return () => { controls.dispose(); visibility.current = null }
-  }, [id, active, playable])
+  }, [id, active, playable, floating])
   const replacementFollow=useRef(true)
   useLayoutEffect(()=>{if(replacing){replacementFollow.current=true;if(list.current)list.current.scrollTop=0}},[id,replacing])
   useLayoutEffect(()=>{
@@ -299,8 +301,9 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   /** the row's place in the list's content and the list's scroll */
   const measure = (row: HTMLElement) => {
     const el = list.current!, box = el.getBoundingClientRect(), r = row.getBoundingClientRect()
-    const top = r.top - box.top + el.scrollTop
-    return { row: { top, bottom: top + r.height }, view: { scrollTop: el.scrollTop, height: Math.max(0, el.clientHeight - playbackInset), scrollHeight: el.scrollHeight } }
+    const inset = scroll ? parseFloat(getComputedStyle(el).scrollPaddingTop) || 0 : 0
+    const top = r.top - box.top + el.scrollTop - inset
+    return { row: { top, bottom: top + r.height }, view: { scrollTop: el.scrollTop, height: Math.max(0, el.clientHeight - playbackInset - inset), scrollHeight: el.scrollHeight } }
   }
   const showPlaying = (always: boolean) => {
     const el = list.current, row = rowOf(shownKeyRef.current)
@@ -343,6 +346,16 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
     ours.current?.stop()
     ours.current = null
   }
+  useEffect(() => {
+    const el = scroll?.current
+    if (!el || !active) return
+    el.addEventListener('scroll', onScroll, { passive: true })
+    for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.addEventListener(event, theirs, { passive: true })
+    return () => {
+      el.removeEventListener('scroll', onScroll)
+      for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) el.removeEventListener(event, theirs)
+    }
+  }, [scroll, active, onScroll, theirs])
   useEffect(() => () => { ours.current?.stop(); ours.current = null }, [id, active])
 
   const playableRef = useRef(playable)
@@ -399,13 +412,23 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
   const empty = loaded && !failed && timeline.length === 0 && (!processing || !!notice)
   const noticeContent = notice && <TranscriptionNotice notice={notice} centered={empty} hasLines={timeline.length > 0} />
   const Surface = inline ? 'section' : 'aside'
+  const latest = <>
+    {active && recording && behind && !finding && <button data-testid="transcript-latest" onClick={toLatest} className="workspace-button absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2"><ArrowDown size={12} aria-hidden="true" />{t('Latest')}</button>}
+    {active && !recording && audioOn && away && shownKey && !finding && <button data-testid="transcript-follow" onClick={backToPlaying} style={floating ? { bottom: playbackInset + 8 } : undefined} className="workspace-button absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2"><ArrowDown size={12} aria-hidden="true" className="follow-arrow" data-up={away === 'up'} />{t('Back to playing')}</button>}
+  </>
+  const playback = active && playable && <div ref={playbackDock} className="transcript-player-dock"><Player ref={player} id={id} tracks={tracks} openTranscript={drawn.runs.length ? () => {
+    const row = rowOf(drawn.runs[0].k)
+    visibility.current?.programmatic()
+    row?.focus({ preventScroll: true })
+    row?.scrollIntoView({ block: 'center' })
+  } : undefined} onTime={onTime} onPlaying={setAudioOn} onBusy={on => visibility.current?.pin(on)} /></div>
 
   return (
     <Surface style={{ '--playback-inset': `${playbackInset}px` } as CSSProperties} data-testid="transcript-panel" aria-label={t('Transcript')} onKeyDown={(e) => { if (!inline && e.key === 'Escape') { e.stopPropagation(); onClose?.() } }}
       className={inline ? 'transcript-inline' : 'chat-in pointer-events-auto absolute inset-x-0 bottom-1 z-20 mx-auto flex h-[min(44vh,480px)] w-[min(720px,calc(100%-48px))] flex-col rounded-xl border border-line bg-float shadow-[var(--shadow)]'}>
-      <TranscriptFind key={id} lines={lines} list={list} active={active} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} />
+      <TranscriptFind key={id} lines={lines} list={list} active={active} pageScroll={!!scroll} playbackInset={playbackInset} beforeScroll={() => visibility.current?.programmatic()} onFinding={find} toolbar={toolbar} onClose={!inline ? onClose : undefined} />
       <div className="transcript-scroll-wrap relative flex min-h-0 flex-1 flex-col">
-        <ScrollFade enabled={active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={list} onScroll={onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} onCopy={copyAsShown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
+        <ScrollFade enabled={!scroll && active && loaded}><ol id="transcript-lines" data-loaded={loaded} data-loading-phase={loadingPhase} data-testid="transcript" data-replacing={replacing&&processing} ref={scroll ? undefined : el => { list.current = el }} onScroll={scroll ? undefined : onScroll} onWheel={theirs} onTouchStart={theirs} onPointerDown={theirs} onKeyDownCapture={theirs} onKeyDown={onKeyDown} onCopy={copyAsShown} className="loading-content transcript-loading-content flex flex-1 flex-col gap-2 overflow-y-auto px-4 pb-4 pt-2 text-sm leading-[1.55]">
           {!empty && noticeContent && <li className="transcription-notice-slot">{noticeContent}</li>}
           {processing&&!notice&&!replacing&&timeline.length===0&&<li className="transcription-placeholder" aria-hidden="true"><p className="turn-head"><span className="loading-bar" style={{width:42}}/></p><p className="bubble bubble-them"><span className="loading-bar" style={{width:180}}/></p></li>}
           {failed && (timeline.length || processing || playable || notice ? <li><InlineError testId="transcript-read-error" retry={() => retry.current()} /></li>
@@ -450,23 +473,9 @@ export function Transcript({ id, notice, processing=false, replacing=false, reco
             )
           })}</Fragment>)}
         </ol></ScrollFade>
-        {recording && behind && !finding && (
-          <button data-testid="transcript-latest" onClick={toLatest} className="workspace-button absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
-            <ArrowDown size={12} aria-hidden="true" />{t('Latest')}
-          </button>
-        )}
-        {!recording && audioOn && away && shownKey && !finding && (
-          <button data-testid="transcript-follow" onClick={backToPlaying} className="workspace-button absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
-            <ArrowDown size={12} aria-hidden="true" className="follow-arrow" data-up={away === 'up'} />{t('Back to playing')}
-          </button>
-        )}
+        {floating ? createPortal(latest, floating) : latest}
       </div>
-      {active && playable && <div ref={playbackDock} className="transcript-player-dock"><Player ref={player} id={id} tracks={tracks} openTranscript={drawn.runs.length ? () => {
-        const row = rowOf(drawn.runs[0].k)
-        visibility.current?.programmatic()
-        row?.focus({ preventScroll: true })
-        row?.scrollIntoView({ block: 'center' })
-      } : undefined} onTime={onTime} onPlaying={setAudioOn} onBusy={on => visibility.current?.pin(on)} /></div>}
+      {floating ? createPortal(playback, floating) : playback}
     </Surface>
   )
 }

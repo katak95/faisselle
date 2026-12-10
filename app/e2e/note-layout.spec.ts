@@ -90,7 +90,7 @@ test('Share beside the meeting controls offers explicit copy choices and Save Ma
   await keepClipboard(app)
   try {
     await finished(app, page)
-    await expect(page.locator('.note-header').getByTestId('share-button')).toHaveText('Share')
+    await expect(page.locator('#workspace-note-actions').getByTestId('share-button')).toHaveText('Share')
     await page.getByTestId('share-button').click()
     await expect(page.getByTestId('share-menu').getByRole('menuitem')).toHaveText(['Copy summary', 'Copy my notes', 'Copy transcript', 'Save Markdown…'])
     await page.keyboard.press('Escape')
@@ -225,6 +225,9 @@ test('linking an event updates the date chip, people chip and Summary separately
     await page.getByTestId('note-date-event').filter({ hasText: 'Team standup' }).click()
     await expect(page.getByTestId('note-title')).toHaveText('Team standup')
     await expect(page.getByTestId('note-attendees-summary')).toHaveText('Ann, Bo')
+    // The Meeting popup now sits over the property rows below it.
+    await page.keyboard.press('Escape')
+    await expect(page.getByTestId('note-date')).toBeFocused()
     await page.getByTestId('note-attendees').click()
     await expect(page.getByTestId('people-row')).toHaveCount(3)
     expect((await page.evaluate((id) => window.yogurt.meetings.get(id), id))?.eventId).toMatch(/^fake-standup:/)
@@ -243,6 +246,6 @@ test('a follow-up email can still be requested through the ordinary Ask composer
     await page.getByTestId('chat-input').press('Enter')
     await expect(page.getByTestId('chat-question')).toContainText('follow-up email')
     await expect(page.getByTestId('chat-answer')).toBeVisible({ timeout: 30_000 })
-    await expect(page.getByTestId('note-bar')).toBeVisible()
+    await expect(page.getByTestId('note-topbar')).toBeVisible()
   } finally { await app.close() }
 })

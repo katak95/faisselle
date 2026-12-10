@@ -84,7 +84,7 @@ import { cleanJargon } from '../shared/jargon'
 import { hookDictation } from './dictation'
 import { createKeepAwake } from './keepAwake'
 import { setGenericTitles } from './titles'
-import { installAppMenu } from './appMenu'
+import { hideYogurt, installAppMenu } from './appMenu'
 import { backendOrder, engineShim, SHIM, UtilityEngine } from './engine'
 import { createNotesModel } from './notes/model'
 import { FakeEngine } from './notes/fake'
@@ -187,6 +187,9 @@ function openExternally(url: string) {
 }
 
 let updateWidgetVisibility = () => {}
+/** the recording pill: whether it would show in the background, and its window (set once it exists) */
+let pillInBackground = () => false
+let isPillWindow = (_w: BrowserWindow) => false
 let detectionChanged = (_on: boolean) => {}
 let recordingIndicatorChanged = (_value: RecordingIndicator) => {}
 let displayNotch: DisplayNotch | null = null
@@ -416,7 +419,7 @@ let micPidsNow: (app: string) => number[] = () => []
 /** the meeting's call window as the call names reader sees it (set once call names start). Mac and Windows: their
  * readers also say when the call window is just minimised or on another desktop, so that is never taken for the call
  * ending (#83: on Windows a recording started from the agenda never ended by itself) */
-let callWindowOf: (meetingId: string) => { goneMs: number } | null = () => null
+let callWindowOf: (meetingId: string) => { goneMs: number; tab?: boolean } | null = () => null
 let lookForCallOf: (app: string, back: () => void) => void = () => {}
 
 /** fake mode's hooks reach the store and the notes through these */
@@ -424,7 +427,7 @@ let storeRef: Store | undefined
 let indexerRef: { schedule(): Promise<unknown> } | undefined
 
 /** Notice calls, offer to take notes, stop when the call ends (or ask, with that setting off). Starts nothing without a click. */
-function startDetection(refreshCalendarLinks: () => void) {
+function startDetection(refreshCalendarLinks: () => void, mics: ReturnType<typeof hookMics>) {
   if (isFake()) setHelper(fakeHelper, { remember: false })
   // Start the native watcher on the first authorized read, including after a quiet launch or re-enabling detection.
   let micWatch: ReturnType<typeof createMicWatch> | undefined
@@ -573,6 +576,7 @@ function startDetection(refreshCalendarLinks: () => void) {
     }
   })().catch((e) => console.warn("couldn't check what recording needs", e)))
   updateWidgetVisibility = widget.visibilityChanged
+  pillInBackground = widget.inBackground; isPillWindow = widget.isWindow
   sendWidgetTranscript = widget.transcript
   /** The one way notes start: the card's Take notes, and home's Start notes and New note. Opens the note. */
   function begin(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string }) {
@@ -650,6 +654,7 @@ function startDetection(refreshCalendarLinks: () => void) {
   ipcMain.handle('meetings:retry-stop-save', (_e, id: unknown) => isId(id) && retryStopSave(id))
   // the menu bar: open, new note or stop, quit; Faisselle stays there with its window closed
   const tray = createTray({
+    mics,
     show: !BACKGROUND, visible: visibility.showInMenuBar, showNextMeeting: preferences.showNextMeeting,
     recordingIndicatorVisible: () => recordingIndicator !== 'off',
     recordingIndicatorShown: widget.onScreen,
@@ -753,7 +758,9 @@ app.whenReady().then(() => {
   // the theme picked in Settings; the system's when none
   nativeTheme.themeSource = settings.theme ?? 'system'
   setLanguage(localeOf(settings, systemLocale()))
-  updateMainMenu = installAppMenu(() => win, showMain, process.platform)
+  updateMainMenu = installAppMenu(() => win, showMain, process.platform, () => hideYogurt({
+    pill: () => pillInBackground(), windows: () => BrowserWindow.getAllWindows(), isPill: (w) => isPillWindow(w), appHide: () => app.hide(),
+  }))
   // the interface language's generic titles, so one Faisselle gave in that language is known as generic
   const generic = () => setGenericTitles({ meeting: t('Meeting'), appCall: t('{app} call', { app: '\u0000' }) })
   generic()
@@ -781,7 +788,7 @@ app.whenReady().then(() => {
   // set once the voice model's download exists, further down
   let speakersApartChanged: (() => void) | undefined
   const preferences = hookPreferences({
-    betaChanged: (key) => { if (key === 'tellSpeakersApart') speakersApartChanged?.(); },
+    speakersApartChanged: () => speakersApartChanged?.(),
     detectionChanged: on => detectionChanged(on),
     usedGranola,
     recordingIndicatorChanged: value => recordingIndicatorChanged(value),
@@ -1238,7 +1245,7 @@ app.whenReady().then(() => {
     return (['me', 'them'] as const).filter((t) => !!trackFile(meetingDir(id), t, audioKinds))
   })
   // the mic picker under the note's bar: the mics, the chosen one, and switching while recording
-  hookMics({ helper: micListHelper(process.platform) === 'system' || isFake() ? runHelper : audioHelper.run, settingsFile, send: (channel, payload) => win?.webContents.send(channel, payload) })
+  const mics = hookMics({ helper: micListHelper(process.platform) === 'system' || isFake() ? runHelper : audioHelper.run, settingsFile, send: (channel, payload) => win?.webContents.send(channel, payload) })
   hookShare({ store, window: () => win, includeRecordingCredit: () => includesRecordingCredit(loadSettings(settingsFile)) })
   const foldersChanged = () => { win?.webContents.send('folders:changed'); folderSuggestions.refresh() }
   hookFolders({ store, changed: foldersChanged })
@@ -1657,7 +1664,7 @@ app.whenReady().then(() => {
   // opened at login: just the menu bar, until a call or a click
   // opened by an AI app's yogurt-mcp: the same, so no window jumps in front of it, and no call watching either (#147)
   if (quietStart!.window()) createWindow()
-  startDetection(() => calendarLinks?.invalidate())
+  startDetection(() => calendarLinks?.invalidate(), mics)
   void setup.start()
   // new versions from GitHub Releases, downloaded in the background and installed on quit
   const updatesAvailable = updatesOn({ packaged: app.isPackaged, fake: isFake(), profile: !!process.env.YOGURT_USER_DATA, platform: process.platform, appImage: !!process.env.APPIMAGE,

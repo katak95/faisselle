@@ -4,7 +4,7 @@ import { pcmLevel, micFloor, silentSpeech, speechSample, type MeterPacket, type 
 import type { DictationDelivery } from './clipboard'
 import { spellWords } from './words'
 import { duckPurr, findPurr, outsidePurr } from './purr'
-import { removeStartCue } from './startCue'
+import { removeStartCue, startCueMs } from './startCue'
 
 export type { DictationView }
 
@@ -12,8 +12,6 @@ export type { DictationView }
 const ESCAPE_TWICE_MS = 800
 /** the longest a take runs: 10 minutes at 16 kHz */
 const MAX_SAMPLES = 10 * 60 * 16_000
-/** how long the start sound plays, with its echo off the room: the meter ignores the mic meanwhile */
-const START_CUE_MS = 700
 /** under this, the shortcut was pressed twice by mistake: nothing to read */
 const TOO_SHORT = 16000 * 0.3
 /** held at least this long, the shortcut is push to talk: letting go types it. Shorter is a tap: press again to finish */
@@ -47,7 +45,8 @@ export function createDictation(d: {
 }) {
   type Run = {
     chunks: Float32Array[]; length: number; firstSampleAt?: number
-    startCueRequestedAt?: number
+    /** when the start sound began (cueAt), and when the read looks for it to take it out (the Mac) */
+    cueAt?: number; startCueRequestedAt?: number
     floor: number[]; speech: SpeechAnchor; abort: AbortController
     escapeAt: number; finishing: boolean
     /** when the next take started while this one was still being read */
@@ -121,17 +120,23 @@ export function createDictation(d: {
       // The target can paint the words before the native paste helper returns.
       d.send({ state: 'pasting' })
     }).catch(() => 'failed' as const)
+    const deliveredIn = Date.now() - deliverFrom
+    // The words are in: the pill and the done sound go at once, and the rest (Recent, the log, model work, the helper
+    // putting the old clipboard back) follows unseen. A replaced take leaves the pill, the microphone and the sounds
+    // to the one listening now.
+    if (run === r) {
+      if (typed === 'failed') { end(r); note('clipboard') }
+      else {
+        d.hide()
+        if (typed === 'pasted' || typed === 'copied') d.doneSound()
+        end(r)
+      }
+    }
     // kept after delivery, so words meant for a password field are never in history; kept when delivery failed, so
     // they can be copied again from there
     if (typed !== 'secure' && keepable) keep(text, ms)
     // where a slow dictation's time went (a summary being written alongside made it lag, 12-07): numbers only
-    console.info(`DICTATION took ${ms} ms of audio: read ${deliverFrom - readFrom} ms, delivered in ${Date.now() - deliverFrom} ms (${typed})`)
-    // a replaced take leaves the pill, the microphone and the sounds to the one listening now
-    if (run !== r) return
-    end(r)
-    if (typed === 'failed') { note('clipboard'); return }
-    d.hide()
-    if (typed === 'pasted' || typed === 'copied') d.doneSound()
+    console.info(`DICTATION took ${ms} ms of audio: read ${deliverFrom - readFrom} ms, delivered in ${deliveredIn} ms (${typed})`)
   }
 
   const cancel = () => {
@@ -161,11 +166,11 @@ export function createDictation(d: {
       const r: Run = { chunks: [], length: 0, floor: [], speech: silentSpeech, abort: new AbortController(), escapeAt: 0, finishing: false }
       run = r
       d.active?.(true)
+      d.show()
       // the speech model loads while the person talks (it took 14 s cold, 12-08); the pill shows it's loading meanwhile
       const warming = d.warm?.()
       d.send({ state: warming ? 'loading' : 'listening' })
       warming?.then(() => { if (run === r && !r.finishing) d.send({ state: 'listening' }) }, () => { /* the read says what went wrong */ })
-      d.show()
       d.listen(r.abort.signal)
       return r.abort.signal
     },
@@ -174,9 +179,14 @@ export function createDictation(d: {
       holding = false
       if (run && !run.finishing && Date.now() - pressedAt >= HOLD_MS) void finish(run)
     },
-    /** The helper can start before or after the mic. Only its sound in this capture gets ducked. */
-    startCueRequested(at: number, signal: AbortSignal) {
-      if (run?.abort.signal === signal && !signal.aborted) run.startCueRequestedAt = at
+    /**
+     * The helper can start before or after the mic. The meter stays flat while its sound plays (the pill shows the bars
+     * then); removable (the Mac), the read also takes that sound out of this capture.
+     */
+    startCueRequested(at: number, signal: AbortSignal, removable = true) {
+      if (run?.abort.signal !== signal || signal.aborted) return
+      run.cueAt = at
+      if (removable) run.startCueRequestedAt = at
     },
     /** Time of the first sample in this 16 kHz mono microphone packet, in epoch milliseconds. */
     audio(samples: Float32Array, startedAt = performance.timeOrigin + performance.now() - samples.length / 16) {
@@ -187,10 +197,10 @@ export function createDictation(d: {
       // a tap that's never finished ends by itself, as a hold does: the mic doesn't stay open for good
       if (run.length > MAX_SAMPLES) { void finish(run); return }
       // Faisselle's own start sound reaches the mic: the meter shouldn't jump for it as if the person spoke. The read
-      // removes it from the audio; the meter just stays flat while it plays.
-      const cue = run.startCueRequestedAt
+      // removes it from the audio; the meter just stays flat for as long as it plays.
+      const cue = run.cueAt
       const end = startedAt + samples.length / 16
-      const levels = { me: cue !== undefined && end > cue && startedAt < cue + START_CUE_MS ? 0 : pcmLevel(samples), them: 0 }
+      const levels = { me: cue !== undefined && end > cue && startedAt < cue + startCueMs() ? 0 : pcmLevel(samples), them: 0 }
       run.speech = speechSample(run.speech, levels, performance.timeOrigin + performance.now(), micFloor(run.floor, levels))
       d.level({ ...levels, speech: run.speech })
     },

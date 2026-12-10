@@ -1,5 +1,6 @@
 import { createElement, useState } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { Widget } from '../src/renderer/src/windows/Widget'
 import type { WidgetView } from '../src/shared/types'
@@ -14,6 +15,15 @@ vi.mock('../src/renderer/src/windows/widgetMorph', () => ({
   useWidgetMorph: () => ({ open: true }),
 }))
 afterEach(() => vi.unstubAllGlobals())
+
+it('clips the morph shell without making it scrollable, while the transcript still scrolls', () => {
+  const css = readFileSync(new URL('../src/renderer/src/styles.css', import.meta.url), 'utf8')
+  const shell = css.match(/\.widget-morph\s*\{([^}]+)\}/)![1]
+  const transcript = css.match(/\.widget-preview-conversation\s*\{([^}]+)\}/)![1]
+  // hidden also accepts focus/scrollIntoView scrolling while the mounted preview overflows the pill.
+  expect(shell).toMatch(/overflow:\s*clip\s*;/)
+  expect(transcript).toMatch(/overflow-y:\s*scroll\s*!important\s*;/)
+})
 
 function render(view: Partial<WidgetView>) {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) })

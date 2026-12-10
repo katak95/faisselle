@@ -29,7 +29,7 @@ it('renders the folder name and real glyph, then dismiss and confirm inside the 
   expect(html).toContain('class="note-folder-actions"')
   expect(html).toContain('class="note-chip note-folder-proposal ')
   expect(html).not.toContain('meeting-folder-pill')
-  expect(html.match(/width="15" height="15"/g)).toHaveLength(2)
+  expect(html.match(/width="14" height="14"/g)).toHaveLength(3)
 })
 
 it('shows the filed chip when another folder was chosen', () => {
@@ -136,4 +136,13 @@ it('keeps a distinct drawing for each stored folder icon', () => {
     return html.match(/<svg[^>]*>(.*?)<\/svg>/)![1]
   })
   expect(new Set(glyphs).size).toBe(stored.length)
+})
+
+it('uses secondary ink only for the empty folder action, retaining the named folder color', () => {
+  const empty = renderToStaticMarkup(createElement(FolderChip, { meetingId: 'meeting' }))
+  expect(empty).toContain('data-empty="true"')
+  expect(chip()).not.toContain('data-empty="true"')
+  state.mine = [alpha]
+  expect(chip()).not.toContain('data-empty="true"')
+  expect(chip()).toContain('data-folder-color="violet"')
 })

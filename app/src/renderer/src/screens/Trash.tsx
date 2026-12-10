@@ -29,7 +29,7 @@ export function Trash({ open }: { open: (id: string) => void }) {
   const [deleting, setDeleting] = useState<MeetingCard>()
   const [emptying, setEmptying] = useState(false)
   const [actions, setActions] = useState<HTMLElement | null>(null)
-  useLayoutEffect(() => { setActions(document.getElementById('workspace-actions')) }, [])
+  useLayoutEffect(() => { setActions(document.getElementById('workspace-note-actions')) }, [])
   const sequence = useRef(0)
   const reload = useCallback(() => {
     const mine = ++sequence.current
@@ -44,7 +44,7 @@ export function Trash({ open }: { open: (id: string) => void }) {
     return () => { off(); sequence.current++ }
   }, [reload])
   return <div data-testid="trash-page" className="native-folder">
-    {actions && !!cards?.length && createPortal(<button data-testid="trash-empty" className="workspace-button no-drag" onClick={() => setEmptying(true)}>{t('Empty Trash')}</button>, actions)}
+    {actions && !!cards?.length && createPortal(<button data-testid="trash-empty" className="workspace-button no-drag" title={t('Empty Trash')} onClick={() => setEmptying(true)}><span className="truncate">{t('Empty Trash')}</span></button>, actions)}
     <div className="native-library" ref={scroll}>
       <h1>{t('Trash')}</h1>
       <p className="trash-note">{t('Meetings in the Trash are deleted for good after {count} days, with their recordings.', { count: TRASH_DAYS })}</p>

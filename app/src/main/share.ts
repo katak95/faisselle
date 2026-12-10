@@ -1,7 +1,7 @@
 import { app, clipboard, ClipboardItem, dialog, ipcMain, ShareMenu, type BrowserWindow } from 'electron'
 import { mkdtemp, rename, rm, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
-import { fileNameFor, toClipboard, toMarkdownFile, transcriptClipboard, withHead } from '../shared/exportNotes'
+import { fileNameFor, toClipboard, toMarkdownFile, toPlainText, transcriptClipboard, withHead } from '../shared/exportNotes'
 import type { Store } from './store'
 import { isFake } from './paths'
 import { t } from '../shared/i18n'
@@ -18,9 +18,7 @@ function notesOf(store: Pick<Store, 'notes'>, id: string, side: unknown) {
  * Copy and export. The window only says which meeting and which side; the text is built here from what is saved,
  * and the file goes where the save dialog says, never to a path the window made up.
  */
-export function hookShare(d: { store: Pick<Store, 'meeting' | 'notes' | 'segments'>; window: () => BrowserWindow | undefined; includeRecordingCredit: () => boolean
-  /** Clean is on: copies and files read like the transcript on screen */
-}) {
+export function hookShare(d: { store: Pick<Store, 'meeting' | 'notes' | 'segments'>; window: () => BrowserWindow | undefined; includeRecordingCredit: () => boolean }) {
   const transcript = (id: string) => { const lines = d.store.segments(id); return readClean(lines) }
   ipcMain.handle('share:app-link', (event, x: unknown, y: unknown) => {
     const win = d.window()
@@ -40,7 +38,7 @@ export function hookShare(d: { store: Pick<Store, 'meeting' | 'notes' | 'segment
     const notes = what === 'notes' ? notesOf(d.store, id, side) : null
     const meeting = d.store.meeting(id)
     const data = notes
-      ? toClipboard(notes.summary && meeting && notes.md.trim() ? withHead(meeting, notes.md) : notes.md, notes.summary && d.includeRecordingCredit())
+      ? toClipboard(notes.summary && meeting && toPlainText(notes.md).trim() ? withHead(meeting, notes.md) : notes.md, notes.summary && d.includeRecordingCredit())
       : transcriptClipboard(transcript(id))
     if (!data.text.trim()) return 'nothing'
     try {

@@ -36,6 +36,9 @@ extraResources:
   # the speed check's clip (src/main/asr/speedCheck.ts): Windows and Linux time their speech models on it, and every
   # system tries Parakeet on it before using it
   - { from: resources/speed, to: speed }
+  # dictation's start and done sounds (scripts/dictation-sounds.py makes them): the Mac and Windows helpers play them
+  # from here, and the app reads the start one to take its echo out of the recording (src/main/dictation/startCue.ts)
+  - { from: resources/sounds, to: sounds }
   # the Mac's About window shows Resources/Credits.html under the version, with its link
   - from: resources/about/Credits.html
     to: Credits.html

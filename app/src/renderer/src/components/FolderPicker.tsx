@@ -158,7 +158,7 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
   const appearance = proposed ?? folders?.[0]
   if (row && !proposed) return children
   if (!row && !mine && !failed) return null
-  const trigger = <button ref={chip} data-testid="note-folders" aria-label={more ? `${label} ${moreItems(more)}` : undefined} aria-haspopup="menu" aria-expanded={onChoose ? undefined : !!open} onClick={(e) => { if (onChoose && proposed) onChoose(proposed.id); else setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard') }}
+  const trigger = <button ref={chip} data-testid="note-folders" data-empty={!appearance || undefined} aria-label={more ? `${label} ${moreItems(more)}` : undefined} aria-haspopup="menu" aria-expanded={onChoose ? undefined : !!open} onClick={(e) => { if (onChoose && proposed) onChoose(proposed.id); else setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard') }}
     title={proposed?.name ?? (folders?.map((s) => s.name).join(', ') || undefined)}
     className={proposed ? 'note-folder-name' : 'note-chip flex max-w-64 items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] text-muted'}>
     {row && proposed ? <span className="meeting-folder-dot" data-folder-color={proposed.color} aria-hidden="true" /> : appearance ? <FolderGlyph appearance={appearance} size={14} /> : <FolderIcon size={14} aria-hidden="true" className="shrink-0" />}<span data-testid="note-folders-summary" className="truncate">{label}{more > 0 && <> {compactCount(more)}</>}</span>
@@ -168,8 +168,8 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
       {proposed ? <div data-testid="folder-suggestion" role="group" aria-label={accepted ? t('Folders') : t('Suggested')} inert={held?.phase === 'dismissed'} data-phase={held?.phase} className={row ? 'meeting-folder-pill meeting-folder-proposal' : 'note-chip note-folder-proposal flex items-center rounded-md border border-line text-[13px] text-muted'}>
         {trigger}
         <div className="note-folder-actions" inert={accepted || held?.phase === 'dismissed'}>
-          <button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')} title={t('Dismiss suggestion')}><X size={row ? 12 : 15} aria-hidden="true" /></button>
-          <button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')} title={t('Add to folder')}><Check size={row ? 12 : 15} aria-hidden="true" /></button>
+          <button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')} title={t('Dismiss suggestion')}><X size={row ? 12 : 14} aria-hidden="true" /></button>
+          <button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')} title={t('Add to folder')}><Check size={row ? 12 : 14} aria-hidden="true" /></button>
         </div>
       </div> : trigger}
       {presence.value && <div data-testid="folder-menu" {...presence.props} data-anchor="start" role="menu" aria-label={t('Add to folder')} onKeyDown={key}

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef } from 'react'
 import { EditorContent, useEditor } from '@tiptap/react'
-import { Mark } from '@tiptap/core'
+import { Extension, Mark } from '@tiptap/core'
 import StarterKit from '@tiptap/starter-kit'
 import Placeholder from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
@@ -10,6 +10,7 @@ import { citationTargetIndex } from '../../../shared/citations'
 import { EditorToolbar } from './EditorToolbar'
 import { inkKey, StreamingInk } from '../streamingInk'
 import { tableNumbers } from '../tableNumbers'
+import { arrows } from '../arrows'
 import { useReducedMotion } from '../motion'
 
 /** The person's own words inside the enhanced notes: shown darker. Typing next to them is not theirs-marked. */
@@ -59,6 +60,7 @@ export function Editor(p: {
       TableKit.extend({ addProseMirrorPlugins: () => [tableNumbers] }).configure({ table: { resizable: false } }),
       Mine,
       StreamingInk,
+      Extension.create({ name: 'arrows', addProseMirrorPlugins: () => arrows }),
     ],
     content: mdToDoc(p.markdown, { streaming: p.streaming, tables: true }),
     editable: p.editable ?? true,

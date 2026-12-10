@@ -229,7 +229,7 @@ test('the Trash: deleted meetings wait there, out of Meetings, folders and searc
     expect((await page.evaluate(() => window.yogurt.search.query('Weekly'))).map((h) => h.title)).toEqual([])
 
     await openFromCorner(page, 'nav-trash')
-    await expect(page.getByTestId('workspace-heading')).toHaveText('Trash')
+    await expect(page.getByTestId('trash-page').getByRole('heading', { level: 1 })).toHaveText('Trash')
     await expect(page.getByTestId('trash-page')).toContainText('deleted for good after 30 days')
     // the last deleted first
     await expect(page.getByTestId('trash-row')).toHaveText([/Design crit/, /Weekly sync/])

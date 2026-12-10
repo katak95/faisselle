@@ -81,14 +81,21 @@ fn main() {
         Some("dictation-sound") => {
             #[cfg(windows)]
             {
-                use windows::{core::w, Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_NODEFAULT, SND_SYNC, SND_SYSTEM}};
-                let name = match args.get(1).map(String::as_str) {
-                    Some("start") => w!("SystemDefault"),
-                    Some("done") => w!("SystemAsterisk"),
+                use std::os::windows::ffi::OsStrExt;
+                use windows::{core::{w, PCWSTR}, Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_FILENAME, SND_NODEFAULT, SND_SYNC, SND_SYSTEM}};
+                let (file, alias) = match args.get(1).map(String::as_str) {
+                    Some("start") => ("dictation-start.wav", w!("SystemDefault")),
+                    Some("done") => ("dictation-done.wav", w!("SystemAsterisk")),
                     _ => fail("dictation-sound start|done"),
                 };
                 if win::dictation_target().allows_sound() {
-                    unsafe { let _ = PlaySoundW(name, None, SND_ALIAS | SND_SYNC | SND_NODEFAULT | SND_SYSTEM); }
+                    // resources\sounds next to resources\bin, the same files the Mac plays; the system's sound without it
+                    let path = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.parent()?.join("sounds").join(file)));
+                    let path: Option<Vec<u16>> = path.map(|p| p.as_os_str().encode_wide().chain([0]).collect());
+                    unsafe {
+                        let played = path.is_some_and(|p| PlaySoundW(PCWSTR(p.as_ptr()), None, SND_FILENAME | SND_SYNC | SND_NODEFAULT | SND_SYSTEM).as_bool());
+                        if !played { let _ = PlaySoundW(alias, None, SND_ALIAS | SND_SYNC | SND_NODEFAULT | SND_SYSTEM); }
+                    }
                 }
             }
             #[cfg(not(windows))]

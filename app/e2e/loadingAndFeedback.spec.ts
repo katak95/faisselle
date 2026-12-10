@@ -17,7 +17,8 @@ async function launch() {
 test('first reads have skeletons; a loaded transcript stays mounted across tabs', async ({}, testInfo) => {
   const { app, page } = await launch()
   try {
-    const startX = (await page.getByTestId('workspace-heading').boundingBox())!.x
+    const heading = page.getByTestId('home').getByRole('heading', { name: 'Your meetings', exact: true })
+    const startX = (await heading.boundingBox())!.x
     const id = await app.evaluate(() => (globalThis as any).__fake__.bigMeeting(40))
     await app.evaluate(({ ipcMain }) => {
       for (const channel of ['meetings:cards', 'meetings:trashed', 'meetings:get', 'notes:get', 'transcript:get', 'settings:get', 'permissions:status', 'conversations:list', 'conversations:get']) {
@@ -35,7 +36,7 @@ test('first reads have skeletons; a loaded transcript stays mounted across tabs'
     await page.getByTestId('settings-back').click()
     await expect(page.getByTestId('meetings-loading')).toBeVisible()
     await expect(page.getByTestId('new-note')).toBeVisible()
-    expect((await page.getByTestId('workspace-heading').boundingBox())!.x).toBe(startX)
+    expect((await heading.boundingBox())!.x).toBe(startX)
     await expect(page.getByTestId('meetings-loading')).toHaveCount(0)
     await openFromCorner(page, 'nav-trash')
     await expect(page.getByTestId('meetings-loading')).toBeVisible()
@@ -116,7 +117,7 @@ test('the same Undo toast clears docked controls across pages and stays reachabl
     await expectPosition()
     await page.evaluate(id => window.yogurt.nav.go(`/note/${id}`), ids[0])
     await expect(page.getByTestId('chat-open')).toBeVisible()
-    await expectPosition('.note-footer')
+    await expectPosition('.note-floating-ask')
     await toast.hover()
     await page.screenshot({ path: testInfo.outputPath('toast-closed.png') })
     await page.getByTestId('chat-open').click()
@@ -133,7 +134,7 @@ test('the same Undo toast clears docked controls across pages and stays reachabl
     await page.getByTestId('chat-close').click()
     await app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().find(w => !w.isDestroyed())!.setSize(820, 740))
     await expect(page.getByTestId('chat-open')).toHaveAttribute('aria-expanded', 'false')
-    await expectPosition('.note-footer')
+    await expectPosition('.note-floating-ask')
     await page.getByTestId('chat-open').click()
     await expect(page.getByTestId('chat-panel')).toHaveAttribute('aria-modal', 'true')
     await expectPosition('.chat-composer')

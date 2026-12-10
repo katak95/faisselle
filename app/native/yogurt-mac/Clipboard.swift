@@ -114,13 +114,17 @@ func dictationClipboard(_ board: NSPasteboard, automatic: Bool, pasteAutomatical
         print(willPaste ? "paste" : "copy")
         fflush(stdout)
         return readLine() == "commit"
-    }, paste: sendPasteShortcut)
+    }, paste: sendPasteShortcut, pasted: {
+        // the words are in: the app hides the pill now, not after the clipboard is put back
+        print("pasted")
+        fflush(stdout)
+    })
 }
 
 func withDictationClipboard(_ board: some DictationPasteboard, text: String, automatic: Bool,
                             pasteAutomatically: Bool = true, restoreClipboard: Bool = false,
                             target: () -> DictationTarget, approve: (Bool) -> Bool, paste: () -> Bool,
-                            settle: () -> Void = { usleep(500_000) }) -> DictationClipboardStatus {
+                            pasted: () -> Void = {}, settle: () -> Void = { usleep(500_000) }) -> DictationClipboardStatus {
     let previous = board.changeCount
     let initial = automatic ? target() : .copyOnly
     guard initial != .protected else { return .protected }
@@ -166,6 +170,7 @@ func withDictationClipboard(_ board: some DictationPasteboard, text: String, aut
         if focused == .protected { rollBack(); return .protected }
         guard stillOwns() else { return .failed }
         if focused == .editable && paste() {
+            pasted()
             if restoreClipboard, saved != nil {
                 // shortcut: shortcut paste has no read receipt; allow 500 ms, revisit if a target reads later.
                 settle()

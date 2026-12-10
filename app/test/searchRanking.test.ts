@@ -62,8 +62,10 @@ describe('search ordering', () => {
     expect(labels(query)).toEqual(expected)
   })
 
-  it('keeps the empty-query order, including whitespace-only queries', () => {
-    for (const query of ['', '   ']) expect(searchPalette(commands, ['1', '2', '3', '4'].map(meetingId => ({ meetingId })), query).rows.map(r => r.kind === 'meeting' && r.meeting.meetingId)).toEqual(['1', '2', '3'])
+  it('keeps only the two most recent meetings before typing, including whitespace-only queries', () => {
+    const meetings = Array.from({ length: 24 }, (_, i) => ({ meetingId: String(i + 1) }))
+    for (const query of ['', '   ']) expect(searchPalette(commands, meetings, query).rows.map(r => r.kind === 'meeting' && r.meeting.meetingId)).toEqual(['1', '2'])
+    expect(searchPalette(commands, meetings, 'launch').rows.map(r => r.kind === 'meeting' && r.meeting.meetingId)).toEqual(['1', '2', '3', '4', '5'])
   })
 
   it('caps matching folders in stable order without reordering the source', () => {
@@ -181,7 +183,7 @@ describe('default selection settling', () => {
       'meeting', 'meeting', 'meeting', 'meeting', 'meeting',
     ])
     expect(searchPalette(actions, meetings, '', '', [], false, actions).rows.map(r => r.kind))
-      .toEqual(['command', 'command', 'command', 'meeting', 'meeting', 'meeting'])
+      .toEqual(['command', 'command', 'command', 'meeting', 'meeting'])
   })
 })
 

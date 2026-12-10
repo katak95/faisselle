@@ -5,7 +5,7 @@ import { vadModelPath } from '../src/main/asr/server'
 import { readWav } from '../src/main/asr/speedCheck'
 import { duckPurr, findPurr, outsidePurr } from '../src/main/dictation/purr'
 import { hasDictationSpeech } from '../src/main/dictation/speech'
-import { removeStartCue } from '../src/main/dictation/startCue'
+import { removeStartCue, startCueMs } from '../src/main/dictation/startCue'
 
 it('removes the full start cue without cutting the word spoken over it', () => {
   let seed = 713
@@ -23,6 +23,29 @@ it('removes the full start cue without cutting the word spoken over it', () => {
     const mic = speech.map((x, i) => x - 0.3 * (cue[i - onset] ?? 0))
     expect(removeStartCue(mic, onset - 400, cue)).toBe(true)
     expect(mic).toHaveLength(speech.length)
+    expect(mic.reduce((max, x, i) => Math.max(max, Math.abs(x - speech[i])), 0)).toBeLessThan(0.003)
+  }
+})
+
+it('holds the meter for as long as the start cue file plays, or for Purr when there is none', () => {
+  expect(startCueMs(new Float32Array(16000 * 0.25))).toBe(250)
+  expect(startCueMs(new Float32Array(14983))).toBe(937)
+  expect(startCueMs(null)).toBe(760)
+})
+
+// the start sound ships with the app and both helpers play that file: the echo taken out is the same file
+it('takes the bundled start sound out of the recording, and holds the meter for its length', () => {
+  const file = readFileSync(join(__dirname, '../resources/sounds/dictation-start.wav'))
+  const rate = file.readUInt32LE(24), played = readWav(file)
+  expect(startCueMs()).toBe(Math.ceil(played.length * 1000 / rate))
+  const cue = Float32Array.from({ length: Math.floor(played.length * 16000 / rate) }, (_, i) => played[Math.floor(i * rate / 16000)])
+  const words = readWav(readFileSync(join(__dirname, '../resources/speed/clip.wav')))
+  // a word that starts over the last 15 % of the cue
+  const speech = new Float32Array(24000)
+  speech.set(words.subarray(4800, 8000), 517 + Math.round(cue.length * 0.85))
+  for (const onset of [517, -1200]) {
+    const mic = speech.map((x, i) => x + 4 * (cue[i - onset] ?? 0))
+    expect(removeStartCue(mic, onset - 400)).toBe(true)
     expect(mic.reduce((max, x, i) => Math.max(max, Math.abs(x - speech[i])), 0)).toBeLessThan(0.003)
   }
 })

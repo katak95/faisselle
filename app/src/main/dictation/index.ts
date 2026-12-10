@@ -15,6 +15,8 @@ import { playDictationSound } from './sound'
 // A 41 × 30 capsule with four transparent pixels on each side.
 const W = 49, H = 38
 const RECOVERY_W = 520, RECOVERY_H = 132
+/** the longest the start sound waits for the pill's first frame: a page still loading sends none */
+const FIRST_FRAME_CAP_MS = 150
 
 /**
  * Dictation (Settings → Dictation, off until turned on): a shortcut starts capture and a level meter, and the next press types the final words. Mac and Windows; never Linux.
@@ -36,9 +38,17 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
   let taken = false
   let latest: DictationView | undefined
   let listening = false
+  /** the start sound is still playing: the pill says it's listening once it's over, so nobody talks over it */
+  let cueing = false
+  /** Meanwhile a pill that would listen shows its bars at rest (starting); one whose speech model is loading shows the
+   * spinner from its first frame, never bars, then the spinner, then bars (12-09). */
+  const onCue = (view: DictationView): DictationView => cueing && view.state === 'listening' ? { state: 'starting' } : view
   let micRequest: AbortSignal | undefined
   let cue: AbortController | undefined
   let quiet = Promise.resolve()
+  /** settles once the pill shown last is on screen (its page painted it, or FIRST_FRAME_CAP_MS): the start sound waits for it */
+  let onScreen = Promise.resolve()
+  let painted = () => {}
 
   const conf = () => {
     const s = loadSettings(d.settingsFile)
@@ -82,12 +92,13 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       y: workArea.y + Math.max(0, workArea.height - height - 34), width, height })
   }
 
-  const play = (which: 'start' | 'done', started?: (at: number) => void) => {
+  /** settles once the sound is over (at once without one); it starts once `after` settles */
+  const play = (which: 'start' | 'done', started?: (at: number) => void, after?: Promise<void>) => {
     cue?.abort()
-    if (!conf().playSounds || isFake()) return
+    if (!conf().playSounds || isFake()) return Promise.resolve()
     const controller = cue = new AbortController()
     // Serialize only the sounds. Capture starts independently, including on a quick restart.
-    quiet = quiet.then(() => playDictationSound(which, controller.signal, started)).catch(() => {})
+    return quiet = quiet.then(() => after).then(() => playDictationSound(which, controller.signal, started)).catch(() => {})
   }
   const transfer = createDictationClipboard()
   const session = createDictation({
@@ -104,6 +115,14 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
     },
     show() {
       const w = pill()
+      // What it shows until the start sound is over comes next, from send (onCue), whatever the pill said last. The sound
+      // waits for its first frame: played at once, it was over before the pill was seen (12-09).
+      cueing = true
+      painted() // the last press's wait, if its frame never came: that sound was called off
+      onScreen = new Promise(resolve => {
+        const cap = setTimeout(resolve, FIRST_FRAME_CAP_MS)
+        painted = () => { clearTimeout(cap); resolve() }
+      })
       // the screen the person is working on (the mouse is there), a little above the bottom
       workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
       fit(W, H)
@@ -118,7 +137,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       }
       globalShortcut.unregister('Escape')
     },
-    doneSound() { play('done') },
+    doneSound() { void play('done') },
     listen(signal) {
       micRequest = signal
       const startMic = (granted: boolean) => {
@@ -126,7 +145,11 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
         if (!granted) { session.fail('microphone-blocked'); return }
         listening = true
         send('dictation:listen')
-        play('start', process.platform === 'darwin' ? at => session.startCueRequested(at, signal) : undefined)
+        void play('start', at => session.startCueRequested(at, signal, process.platform === 'darwin'), onScreen).then(() => {
+          if (micRequest !== signal || !cueing) return
+          cueing = false
+          if (latest) send('dictation:view', latest)
+        })
       }
       if (!globalShortcut.isRegistered('Escape')) globalShortcut.register('Escape', () => session.escape())
       const status = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'
@@ -151,7 +174,8 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
         win.setIgnoreMouseEvents(!hasAction)
       }
       latest = view
-      send('dictation:view', view)
+      if (view.state !== 'listening' && view.state !== 'loading') cueing = false
+      send('dictation:view', onCue(view))
     },
     save(text, ms) { history.add(text, ms); toSettingsWindows('dictation:history-changed') },
   })
@@ -270,9 +294,10 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
   })
   ipcMain.on('dictation:ready', (event) => {
     if (event.sender !== win?.webContents) return
-    if (latest) send('dictation:view', latest)
+    if (latest) send('dictation:view', onCue(latest))
     if (listening) send('dictation:listen')
   })
+  ipcMain.on('dictation:painted', (event) => { if (event.sender === win?.webContents) painted() })
   ipcMain.on('dictation:size', (event, problem, width, height) => {
     if (event.sender !== win?.webContents || latest?.state !== 'error' || latest.problem !== problem) return
     if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) fit(width, height)

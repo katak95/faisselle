@@ -1,13 +1,14 @@
 import { asrFor, type Installed } from '../src/main/setup'
 import { existsSync } from 'node:fs'
-import { activeMeeting, initMeetings, onMeetingStart, onMeetingStop, onMeetingStopSaved, startMeeting, stopMeeting } from '../src/main/meeting'
+import { activeMeeting, getMeeting, initMeetings, onMeetingStart, onMeetingStop, onMeetingStopSaved, startMeeting, stopMeeting } from '../src/main/meeting'
 import { createSavedTranscriptions } from '../src/main/savedTranscription'
 import { AUDIO_SPEAKER } from '../src/shared/audioUpload'
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Capture, encodeFrame, hookCapture, setMicMuted, setRecordingPaused, recordingFinished, type CaptureProc } from '../src/main/capture'
-import { liveSilentMs, hookTranscription, transcribeRecorded, settleTranscription, transcriptPartials, speechLocaleFor, spokenChanged, stopTranscriptionServer, transcribing, releaseIdleSpeech } from '../src/main/asr'
+import { liveSilentMs, hookTranscription, transcribeRecorded, settleTranscription, transcriptPartials, speechLocaleFor, spokenChanged, stopTranscriptionServer, transcribing, releaseIdleSpeech, transcriptFinished } from '../src/main/asr'
+import { noteTranscriptNotice } from '../src/renderer/src/components/Transcription'
 import type { Spoken } from '../src/shared/spoken'
 import type { TranscriptPartial } from '../src/shared/types'
 import { openStore, type Meeting, type Store } from '../src/main/store'
@@ -856,5 +857,41 @@ describe('live silence for call detection', () => {
     r.procs[0].say('me', 0)
     expect(liveSilentMs(m.id, Date.now() + 60_000)).toBe(0)
     await r.stop(m)
+  })
+})
+
+describe('the Transcript tab from Stop to the summary', () => {
+  // Opening Transcript after Stop, before the summary, used to offer "Continue transcription" for words Faisselle was
+  // still finishing on its own
+  it.each([true, false])('never offers to transcribe while Faisselle finishes the live transcript (lines before Stop: %s)', async heard => {
+    initMeetings(store, () => ({ transcriptionTiming: 'live' }))
+    const proc = fakeProc()
+    let release!: () => void
+    const held = new Promise<void>(resolve => { release = resolve })
+    hookCapture({ dirOf: () => '/synthetic', onStart: fn => disposers.push(onMeetingStart(fn)), onStop: fn => disposers.push(onMeetingStop(fn)),
+      stopMeeting, start: () => new Capture(proc.proc), join: async () => {} })
+    // the words said last are still being read when the meeting stops
+    disposers.push(hookTranscription({ store, modelPath: () => '/model.bin', send: () => {}, warn: () => {}, holdMs: 0,
+      transcriber: async (c, _heard, o) => { if (o?.partial) return []; if (!heard || c.startMs > 0) await held; return says(c) } }))
+    const m = startMeeting({ title: 'Standup', app: null, event: null })
+    /** what the Transcript tab offers, opened now, as Note.tsx asks for it (with the audio there: the worst case) */
+    const frames: Array<[string, ReturnType<typeof noteTranscriptNotice>]> = []
+    const open = (when: string) => {
+      const v = getMeeting(m.id)!
+      frames.push([when, noteTranscriptNotice(v, { recording: v.state === 'recording', hasAudio: true, hasTranscript: store.segments(m.id).length > 0, run: () => {}, upload: () => {} })])
+    }
+    proc.say('them', 0)
+    if (heard) await vi.waitFor(() => expect(store.segments(m.id)).toHaveLength(1))
+    proc.say('them', 2000)
+    await tick(); open('recording')
+    stopMeeting(m.id); open('stopped')
+    await tick(); open('finishing')
+    expect(store.meeting(m.id)).toMatchObject({ state: 'stopped', transcriptionPending: true })
+    release()
+    await recordingFinished(m.id); await transcriptFinished(m.id); open('transcribed')
+    expect(store.meeting(m.id)?.transcriptionPending).toBeFalsy()
+    // the summary is written: the notes mark the meeting done
+    store.updateMeeting(m.id, { state: 'done' }); open('summarized')
+    expect(frames.filter(([, notice]) => notice)).toEqual([])
   })
 })

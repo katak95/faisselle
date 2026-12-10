@@ -406,16 +406,27 @@ describe('a dictation', () => {
     expect(active.mock.calls).toEqual([[true], [false], [true], [false]])
   })
 
-  it('the meter stays flat for Faisselle\'s own start sound, and moves again right after it', () => {
-    const { d, s } = make()
-    const signal = s.press()!
-    s.startCueRequested(5000, signal)
-    const loud = () => new Float32Array(1600).fill(0.4)
-    s.audio(loud(), 5100)
-    expect(d.level.mock.lastCall![0].me).toBe(0)
-    s.audio(loud(), 5900)
-    expect(d.level.mock.lastCall![0].me).toBeGreaterThan(0)
-    s.cancel()
+  // the pill shows its bars while the sound plays, also on Windows, where the read doesn't take the sound out (12-09)
+  it.each([true, false])('the meter stays flat for as long as Faisselle\'s own start sound plays, and moves again right after it (the read takes it out: %s)', async removable => {
+    const length = vi.spyOn(startCue, 'startCueMs').mockReturnValue(250)
+    const remove = vi.spyOn(startCue, 'removeStartCue')
+    try {
+      const { d, s } = make()
+      const signal = s.press()!
+      s.release()
+      s.startCueRequested(5000, signal, removable)
+      const loud = () => new Float32Array(1600).fill(0.4)
+      s.audio(loud(), 5100)
+      expect(d.level.mock.lastCall![0].me).toBe(0)
+      // 100 ms of audio from 5200: it overlaps the end of the cue
+      s.audio(loud(), 5200)
+      expect(d.level.mock.lastCall![0].me).toBe(0)
+      s.audio(loud(), 5260)
+      expect(d.level.mock.lastCall![0].me).toBeGreaterThan(0)
+      s.audio(second(), 5360); s.press(); await vi.runAllTimersAsync()
+      expect(d.read).toHaveBeenCalledOnce()
+      expect(remove).toHaveBeenCalledTimes(removable ? 1 : 0)
+    } finally { length.mockRestore(); remove.mockRestore() }
   })
 
   it('aligns the fallback Purr to the microphone and gives Silero and transcription their own audio', async () => {
@@ -508,6 +519,18 @@ describe('a dictation', () => {
     }
     expect(s.press()).toBeInstanceOf(AbortSignal)
     s.cancel()
+  })
+
+  // the words were in the field while the pill still spun and the sound had yet to play (Eric, 12-09)
+  it('goes, with its done sound, the moment the words land; keeping them and model work come after', async () => {
+    const { d } = make()
+    let shownAtEnd: boolean | undefined
+    const s = createDictation({ ...d, active: on => { if (!on) shownAtEnd = !d.hide.mock.calls.length } })
+    s.press(); s.release(); s.audio(second()); s.press()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(d.hide).toHaveBeenCalledBefore(d.save)
+    expect(d.doneSound).toHaveBeenCalledBefore(d.save)
+    expect(shownAtEnd).toBe(false)
   })
 
   it('retains history and reports a real clipboard failure without claiming Copied', async () => {

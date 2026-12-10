@@ -1,13 +1,17 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
 import { formatTrayTime, hasTrayHost, nextTrayEvent, trayItems, trayLook, trayTitle } from '../src/main/trayMenu'
 import { setLanguage, t } from '../src/shared/i18n'
+import type { MicsView } from '../src/shared/types'
 const now = new Date(2026, 10, 9, 13).getTime()
 const event = { id: 'event', title: 'Launch planning', start: now + 3600000, end: now + 7200000, attendees: [], url: 'https://example.com/call' }
+const mics: MicsView = { choice: null, using: 'Built-in microphone', defaultName: 'Built-in microphone', devices: [
+  { id: 'built-in', name: 'Built-in microphone', isDefault: true }, { id: 'usb', name: 'USB microphone', isDefault: false },
+] }
 beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(now); setLanguage('en') })
 afterEach(() => vi.useRealTimers())
 it('idle has recording, Ask, disabled empty Recent and navigation in the approved order', () => {
   const items = trayItems(null)
-  expect(items.map(i => i.id)).toEqual(['new', 'ask', 'recent', 'sep', 'open', 'settings', 'sep', 'quit'])
+  expect(items.map(i => i.id)).toEqual(['new', 'sep', 'microphone', 'sep', 'ask', 'recent', 'sep', 'open', 'settings', 'sep', 'quit'])
   expect(items[0]).toMatchObject({ label: 'New recording', enabled: true })
   expect(items.find(i => i.id === 'recent')).toMatchObject({ enabled: false, submenu: [] })
   expect(items.find(i => i.id === 'settings')?.accelerator).toBe('Command+,')
@@ -36,11 +40,33 @@ it('offers a named recording without a call link, before and during the meeting'
 it('recording has pause and Stop; paused has Resume; neither shows next meeting or Start', () => {
   for (const paused of [false, true]) {
     const items = trayItems({ title: 'Standup', paused }, event)
-    expect(items.map(i => i.id)).toEqual(['status', 'pause', 'stop', 'sep', 'ask', 'open', 'recent', 'settings', 'sep', 'quit'])
+    expect(items.map(i => i.id)).toEqual(['status', 'pause', 'stop', 'sep', 'microphone', 'sep', 'ask', 'open', 'recent', 'settings', 'sep', 'quit'])
     expect(items[0]).toMatchObject({ enabled: false, label: `${paused ? 'Paused' : 'Recording'} · Standup` })
     expect(items[1].label).toBe(paused ? 'Resume recording' : 'Pause recording')
     expect(items[2].label).toBe('Stop recording')
   }
+})
+it.each([null, { title: 'Notes', paused: false }, { title: 'Notes', paused: true }])('puts microphone choices after the recording group for %j', active => {
+  const items = trayItems(active, event, [], now, 'darwin', undefined, mics)
+  const at = items.findIndex(i => i.id === 'microphone')
+  expect(items.slice(at - 2, at + 3).map(i => i.id)).toEqual([active ? 'stop' : 'new', 'sep', 'microphone', 'sep', 'ask'])
+  expect(items[at]).toMatchObject({ label: 'Microphone', enabled: true, submenu: [
+    { id: 'mic:', label: 'Auto', sublabel: 'Built-in microphone', checked: true, enabled: true },
+    { id: 'mic:built-in', label: 'Built-in microphone', checked: false, enabled: true },
+    { id: 'mic:usb', label: 'USB microphone', checked: false, enabled: true },
+  ] })
+})
+it('checks only the chosen microphone and keeps Auto available without devices', () => {
+  const choices = (view?: MicsView) => trayItems(null, undefined, [], now, 'darwin', undefined, view).find(i => i.id === 'microphone')!.submenu!
+  expect(choices({ ...mics, choice: 'usb', using: 'USB microphone' }).filter(i => i.checked).map(i => i.id)).toEqual(['mic:usb'])
+  expect(choices({ devices: [], choice: null, using: null, defaultName: null })).toEqual([
+    { id: 'mic:', label: 'Auto', sublabel: undefined, checked: true, enabled: true },
+  ])
+  expect(choices()[0].enabled).toBe(false)
+})
+it.each(['win32', 'linux'])('%s keeps Auto’s resolved device in its label without native subtitles', os => {
+  const auto = trayItems(null, undefined, [], now, os, undefined, mics).find(i => i.id === 'microphone')!.submenu![0]
+  expect(auto).toMatchObject({ label: 'Auto · Built-in microphone', checked: true })
 })
 it('Recent keeps the last five by start, with reusable dates and note targets', () => {
   const recent = Array.from({ length: 7 }, (_, i) => ({ id: String(i), title: `Note ${i}`, startedAt: now - i * 86400000 })).reverse()

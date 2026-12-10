@@ -1,8 +1,8 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 
-const state = vi.hoisted(() => ({ meeting: null as null | { id: string; title: string }, paused: false, change: () => {}, recording: (_e: { t: string; code?: string }) => {}, language: () => {}, trays: [] as any[] }))
+const state = vi.hoisted(() => ({ meeting: null as null | { id: string; title: string }, paused: false, change: () => {}, recording: (_e: { t: string; code?: string }) => {}, language: () => {}, quit: () => {}, trays: [] as any[] }))
 vi.mock('electron', () => ({
-  app: { quit: vi.fn(), on: vi.fn(), getSystemLocale: vi.fn(() => 'en-US') },
+  app: { quit: vi.fn(), on: vi.fn((event: string, fn: () => void) => { if (event === 'will-quit') state.quit = fn }), getSystemLocale: vi.fn(() => 'en-US') },
   systemPreferences: { getUserDefault: vi.fn(() => false) },
   powerMonitor: { on: vi.fn(), off: vi.fn() },
   Menu: { buildFromTemplate: (items: unknown) => items },
@@ -27,10 +27,72 @@ vi.mock('../src/shared/i18n', async original => ({ ...await original<typeof impo
 import { app, nativeTheme, powerMonitor, systemPreferences } from 'electron'
 const basename = (p: string) => p.split(/[\\/]/).at(-1)
 import { createTray } from '../src/main/tray'
+import type { MicsView } from '../src/shared/types'
 
 afterEach(() => { vi.clearAllTimers(); vi.useRealTimers() })
 beforeEach(() => { vi.useFakeTimers(); state.trays = []; state.meeting = null; state.paused = false })
-const actions = () => ({ open: vi.fn(), newNote: vi.fn(), stop: vi.fn(), pause: vi.fn(), ask: vi.fn(), settings: vi.fn(), openNote: vi.fn(), events: vi.fn(async () => [] as import('../src/main/calendar').CalEvent[]), event: vi.fn(async () => {}), recent: () => [], elapsed: () => 723000 })
+const actions = () => ({ open: vi.fn(), newNote: vi.fn(), stop: vi.fn(), pause: vi.fn(), ask: vi.fn(), settings: vi.fn(), openNote: vi.fn(), events: vi.fn(async () => [] as import('../src/main/calendar').CalEvent[]), event: vi.fn(async () => {}), recent: () => [], elapsed: () => 723000,
+  mics: { read: vi.fn(async (): Promise<MicsView> => ({ devices: [], choice: null, using: null, defaultName: null })), setMic: vi.fn((_id: unknown) => true), onChange: vi.fn((_fn: () => void) => vi.fn()) },
+})
+
+it('builds native radio items and uses the shared setting for Auto and a device', async () => {
+  const d = actions(), devices = [{ id: 'usb', name: 'USB microphone', isDefault: true }]
+  let choice: string | null = null
+  d.mics.read.mockImplementation(async () => ({ devices, choice, using: 'USB microphone', defaultName: 'USB microphone' }))
+  d.mics.setMic.mockImplementation((id: unknown) => { choice = id as string | null; d.mics.onChange.mock.calls[0][0](); return true })
+  const tray = createTray({ show: true, ...d })
+  await tray.refreshMics()
+  const menu = () => state.trays[0].setContextMenu.mock.lastCall[0].find((item: { label: string }) => item.label === 'Microphone').submenu
+  expect(menu()[0]).toMatchObject({ label: 'Auto', sublabel: 'USB microphone', type: 'radio', checked: true, enabled: true })
+  menu()[1].click()
+  await vi.waitFor(() => expect(menu()[1].checked).toBe(true))
+  expect(d.mics.setMic).toHaveBeenLastCalledWith('usb')
+  expect(menu()[0].checked).toBe(false)
+  menu()[0].click()
+  await vi.waitFor(() => expect(menu()[0].checked).toBe(true))
+  expect(d.mics.setMic).toHaveBeenLastCalledWith(null)
+  expect(d.newNote).not.toHaveBeenCalled()
+  expect(d.stop).not.toHaveBeenCalled()
+  const off = d.mics.onChange.mock.results[0].value
+  state.quit()
+  expect(off).toHaveBeenCalledOnce()
+})
+
+it.each(['darwin', 'win32', 'linux'])('%s refreshes devices when its menu opens and ignores stale microphone reads', async os => {
+  const d = actions(), tray = createTray({ show: true, os, ...d })
+  await tray.refreshMics()
+  let finish!: (view: MicsView) => void
+  d.mics.read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+  const old = tray.refreshMics()
+  d.mics.read.mockResolvedValue({ devices: [{ id: 'usb', name: 'USB microphone', isDefault: true }], choice: 'usb', using: 'USB microphone', defaultName: 'USB microphone' })
+  const icon = state.trays[0]
+  icon.on.mock.calls.find(([event]: [string]) => event === (os === 'darwin' ? 'mouse-down' : 'right-click'))[1]()
+  const menu = () => icon.setContextMenu.mock.lastCall[0].find((item: { label: string }) => item.label === 'Microphone').submenu
+  await vi.waitFor(() => expect(menu()).toHaveLength(2))
+  finish({ devices: [], choice: null, using: null, defaultName: null }); await old
+  expect(menu()[1]).toMatchObject({ label: 'USB microphone', checked: true })
+  d.mics.read.mockResolvedValue({ devices: [], choice: null, using: null, defaultName: null })
+  d.mics.onChange.mock.calls[0][0]()
+  await vi.waitFor(() => expect(menu()).toHaveLength(1))
+  expect(menu()[0]).toMatchObject({ label: 'Auto', checked: true })
+})
+
+it('keeps microphone failures from interrupting other tray actions', async () => {
+  const d = actions(), warning = vi.spyOn(console, 'warn').mockImplementation(() => {}), error = vi.spyOn(console, 'error').mockImplementation(() => {})
+  try {
+    const tray = createTray({ show: true, ...d })
+    await tray.refreshMics()
+    d.mics.read.mockRejectedValue(new Error('Unavailable'))
+    await tray.refreshMics()
+    expect(warning).toHaveBeenCalled()
+    d.mics.setMic.mockImplementation(() => { throw new Error('Read-only settings') })
+    tray.click('mic:usb')
+    expect(error).toHaveBeenCalled()
+    tray.click('open')
+    expect(d.open).toHaveBeenCalledOnce()
+    await Promise.resolve()
+  } finally { warning.mockRestore(); error.mockRestore() }
+})
 
 it('creates by default, destroys immediately, and recreates with the current recording state', () => {
   const tray = createTray({ show: true, ...actions() })

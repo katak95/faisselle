@@ -15,12 +15,13 @@ export function setToastDialog(dialog: HTMLDialogElement | null, beside = false,
   if (!host) return
   const parent = dialog ?? document.body
   const changedSide = host.hasAttribute('data-beside-ask') !== beside
-  if (!changedSide && host.parentElement === parent) return
+  // CSS anchors must precede the stack, including a newly portaled corner Ask.
+  if (!changedSide && host.parentElement === parent && (dialog || host === parent.lastElementChild)) return
   const viewport = host.querySelector<HTMLElement>('.app-toast-viewport')
   const from = changedSide && animate && viewport?.querySelector('.app-toast') &&
     !window.matchMedia('(prefers-reduced-motion: reduce)').matches ? viewport.getBoundingClientRect() : null
   if (changedSide) viewport?.getAnimations().forEach(animation => animation.cancel())
-  if (host.parentElement !== parent) parent.append(host)
+  if (host.parentElement !== parent || !dialog) parent.append(host)
   host.toggleAttribute('data-beside-ask', beside)
   if (from && viewport) {
     const to = viewport.getBoundingClientRect()

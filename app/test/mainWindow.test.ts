@@ -7,12 +7,27 @@ function fixture(background = false, more: { closeTo?(): 'hide' | 'minimize'; gl
   let quitting = false
   const window = Object.assign(new EventEmitter(), {
     isDestroyed: vi.fn(() => false), isMinimized: vi.fn(() => false),
+    isFullScreen: vi.fn(() => false), webContents: Object.assign(new EventEmitter(), { send: vi.fn() }),
     hide: vi.fn(), minimize: vi.fn(), maximize: vi.fn(), show: vi.fn(), focus: vi.fn(), restore: vi.fn(), moveTop: vi.fn(), setBackgroundColor: vi.fn(), setAlwaysOnTop: vi.fn(),
   })
   const activate = vi.fn()
   const show = keepMainWindow(window as unknown as BrowserWindow, { background, canClose: () => quitting, activate, ...more })
   return { window, show, activate, quit: () => { quitting = true } }
 }
+
+it('keeps title bar alignment in sync through native fullscreen changes and renderer reloads', () => {
+  const { window } = fixture()
+  window.webContents.emit('did-finish-load')
+  window.isFullScreen.mockReturnValue(true)
+  window.emit('enter-full-screen')
+  window.webContents.emit('did-finish-load')
+  window.isFullScreen.mockReturnValue(false)
+  window.emit('leave-full-screen')
+  expect(window.webContents.send.mock.calls).toEqual([
+    ['window:fullscreen', false], ['window:fullscreen', true],
+    ['window:fullscreen', true], ['window:fullscreen', false],
+  ])
+})
 
 it('waits for first paint, then reuses the same window immediately on every show', () => {
   const { window, show, activate } = fixture()

@@ -9,13 +9,15 @@ import { DEFAULT_SHORTCUT } from '../src/shared/dictation'
 
 const ipc = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => any>(), keys: new Map<string, () => void>(),
-  send: vi.fn(), paste: vi.fn(), copy: vi.fn(), watchFn: vi.fn<(event: (edge: FnEvent) => void) => () => void>(),
+  send: vi.fn(), float: vi.fn(), paste: vi.fn(), copy: vi.fn(), watchFn: vi.fn<(event: (edge: FnEvent) => void) => () => void>(),
   power: (() => {
     const fns = new Map<string, Set<() => void>>()
     const of = (e: string) => fns.get(e) ?? fns.set(e, new Set()).get(e)!
     return { on: (e: string, f: () => void) => { of(e).add(f) }, off: (e: string, f: () => void) => { of(e).delete(f) },
       emit: (e: string) => { for (const f of of(e)) f() }, listenerCount: (e: string) => of(e).size }
-  })(), owner: vi.fn(), hide: vi.fn(), bounds: vi.fn(), ignoreMouse: vi.fn(), sound: vi.fn<(cue: 'start' | 'done', signal: AbortSignal, started?: (at: number) => void) => Promise<void>>(),
+  })(), owner: vi.fn(), hide: vi.fn(),
+  // the pill's page draws its first frame once the window is shown, and says so
+  show: vi.fn(() => queueMicrotask(() => ipc.handlers.get('dictation:painted')?.({ sender: contents }))), bounds: vi.fn(), ignoreMouse: vi.fn(), sound: vi.fn<(cue: 'start' | 'done', signal: AbortSignal, started?: (at: number) => void) => Promise<void>>(),
 }))
 vi.mock('electron', () => ({
   ipcMain: { handle: (k: string, f: () => void) => ipc.handlers.set(k, f), on: (k: string, f: () => void) => ipc.handlers.set(k, f) },
@@ -24,7 +26,7 @@ vi.mock('electron', () => ({
     static getAllWindows() { return [] }
     static fromWebContents(sender: object) { return ipc.owner(sender) }
     webContents = contents
-    setIgnoreMouseEvents = ipc.ignoreMouse; loadFile() {} setBounds = ipc.bounds; showInactive() {} hide = ipc.hide; destroy() {} isDestroyed() { return false }
+    setIgnoreMouseEvents = ipc.ignoreMouse; loadFile() {} setBounds = ipc.bounds; showInactive = ipc.show; hide = ipc.hide; destroy() {} isDestroyed() { return false }
   },
   systemPreferences: { getMediaAccessStatus: () => 'granted' },
   powerMonitor: { on: (e: string, f: () => void) => ipc.power.on(e, f), off: (e: string, f: () => void) => ipc.power.off(e, f) },
@@ -33,7 +35,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/main/dictation/speech', async original => ({ ...await original<object>(), hasDictationSpeech: async () => true }))
 vi.mock('../src/main/dictation/sound', () => ({ playDictationSound: ipc.sound }))
 vi.mock('../src/main/dictation/fn', () => ({ watchFn: ipc.watchFn, fnSystemAction: async () => true }))
-vi.mock('../src/main/float', () => ({ floatingType: vi.fn(), floatOverFullScreen: vi.fn() }))
+vi.mock('../src/main/float', () => ({ floatingType: vi.fn(), floatOverFullScreen: ipc.float }))
 vi.mock('../src/main/dictation/clipboard', () => ({ createDictationClipboard: () => ({ paste: ipc.paste, copy: ipc.copy }) }))
 vi.mock('../src/main/dictation/paste', () => ({ untilReleased: async () => {} }))
 vi.mock('../src/main/paths', async (original) => ({ ...await original<object>(), isFake: () => false }))
@@ -127,12 +129,12 @@ it('learns one physical Fn tap, toggles on two taps, supports holds, and persist
   reopened.stop()
 })
 
-function soundFixture() {
+function soundFixture(warm?: () => Promise<void> | undefined) {
   const dir = mkdtempSync(join(tmpdir(), 'dictation-sounds-'))
   const settingsFile = join(dir, 'settings.json')
   writeFileSync(settingsFile, JSON.stringify({ dictation: { on: true, shortcut: 'F8' } }))
   const read = vi.fn(async (_samples: Float32Array) => 'fixture')
-  const deps = { profile: dir, settingsFile, words: () => [], read, canPaste: async () => true, allowPaste: async () => {} }
+  const deps = { profile: dir, settingsFile, words: () => [], read, canPaste: async () => true, allowPaste: async () => {}, warm }
   const service = hookDictation(deps)
   const call = (key: string, sender: object, ...args: unknown[]) => ipc.handlers.get('dictation:' + key)!({ sender }, ...args)
   const press = () => ipc.keys.get('F8')!()
@@ -142,6 +144,8 @@ function soundFixture() {
 
 it('lets clicks pass through the overlay except when it offers a recovery action', async () => {
   const { service, press, call } = soundFixture()
+  // floats like the recording pill: over full-screen apps, out of Mission Control
+  expect(ipc.float).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ setIgnoreMouseEvents: ipc.ignoreMouse }))
   expect(ipc.ignoreMouse).toHaveBeenLastCalledWith(true)
   press(); await vi.advanceTimersByTimeAsync(0)
   expect(ipc.ignoreMouse).toHaveBeenLastCalledWith(true)
@@ -204,6 +208,96 @@ it('opens the mic at the shortcut and retains the first samples while the start 
   expect(ipc.hide).toHaveBeenCalledOnce() // Done is still playing.
   finishDone()
   service.stop()
+})
+
+// the pill was up, ready to record, while the start sound still played: nobody knew when to talk (12-09)
+it('says it is listening only once the start sound is over, with the microphone open from the press', async () => {
+  const { service, call, press, audio, read } = soundFixture()
+  let over!: () => void
+  ipc.sound.mockImplementationOnce(() => new Promise(resolve => { over = resolve }))
+  ipc.paste.mockResolvedValue('pasted')
+  press(); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.send).toHaveBeenCalledWith('dictation:listen', undefined)
+  expect(ipc.send).not.toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  call('ready', contents) // the pill's page loading meanwhile doesn't show it early either
+  expect(ipc.send).not.toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  audio(0.5) // talking over the cue is kept
+  over(); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  press(); await vi.advanceTimersByTimeAsync(0)
+  expect(read.mock.calls[0][0].every((sample: number) => sample === 0.5)).toBe(true)
+  service.stop()
+
+  // no start sound: it says so at once
+  const quiet = soundFixture()
+  await quiet.call('set', {}, { playSounds: false })
+  ipc.send.mockClear()
+  quiet.press(); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  quiet.service.stop()
+})
+
+// the start sound played while the pill showed nothing: the beep came before the pill (12-09)
+it('puts the pill on screen first and plays the start sound once it is painted, with the microphone open from the press', async () => {
+  const { service, call, press, audio, read } = soundFixture()
+  ipc.show.mockImplementationOnce(() => {}) // its first frame hasn't come yet
+  ipc.paste.mockResolvedValue('pasted')
+  press(); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'starting' })
+  expect(ipc.send).not.toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  expect(ipc.show).toHaveBeenCalledOnce()
+  expect(ipc.send).toHaveBeenCalledWith('dictation:listen', undefined)
+  expect(ipc.sound).not.toHaveBeenCalled()
+  audio(0.5) // talking before the sound is kept
+  call('painted', {}) // another window's frame doesn't count
+  await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.sound).not.toHaveBeenCalled()
+  call('painted', contents); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.sound.mock.calls.map(([cue]) => cue)).toEqual(['start'])
+  expect(ipc.show.mock.invocationCallOrder[0]).toBeLessThan(ipc.sound.mock.invocationCallOrder[0])
+  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
+  press(); await vi.advanceTimersByTimeAsync(0)
+  expect(read.mock.calls[0][0].every((sample: number) => sample === 0.5)).toBe(true)
+
+  // a page that never paints (still loading) holds the sound back only briefly
+  ipc.show.mockImplementationOnce(() => {})
+  press(); await vi.advanceTimersByTimeAsync(149)
+  expect(ipc.sound.mock.calls.map(([cue]) => cue)).toEqual(['start', 'done'])
+  await vi.advanceTimersByTimeAsync(1)
+  expect(ipc.sound.mock.calls.map(([cue]) => cue)).toEqual(['start', 'done', 'start'])
+  service.stop()
+})
+
+// a cold speech model: resting bars for the start sound, then the spinner, then the bars again (12-09)
+it('shows the spinner from the first frame while the speech model loads, and plays the start sound once that is painted', async () => {
+  const views = () => ipc.send.mock.calls.filter(([channel]) => channel === 'dictation:view').map(([, view]) => view.state)
+  let loaded!: () => void
+  const { service, call, press } = soundFixture(() => new Promise<void>(resolve => { loaded = resolve }))
+  let over!: () => void
+  ipc.sound.mockImplementationOnce(() => new Promise(resolve => { over = resolve }))
+  ipc.show.mockImplementationOnce(() => {}) // its first frame hasn't come yet
+  press(); await vi.advanceTimersByTimeAsync(0)
+  expect(views()).toEqual(['loading'])
+  expect(ipc.sound).not.toHaveBeenCalled()
+  call('painted', contents); await vi.advanceTimersByTimeAsync(0)
+  expect(ipc.sound).toHaveBeenCalledOnce()
+  call('ready', contents) // a page loading meanwhile shows the spinner too
+  over(); await vi.advanceTimersByTimeAsync(0)
+  expect(views()).toEqual(['loading', 'loading', 'loading'])
+  loaded(); await vi.advanceTimersByTimeAsync(0)
+  expect(views()).toEqual(['loading', 'loading', 'loading', 'listening'])
+  service.stop()
+
+  // loaded while the start sound still plays: resting bars until it is over, then listening
+  ipc.send.mockClear()
+  const quick = soundFixture(() => new Promise<void>(resolve => { loaded = resolve }))
+  ipc.sound.mockImplementationOnce(() => new Promise(resolve => { over = resolve }))
+  quick.press(); await vi.advanceTimersByTimeAsync(0)
+  loaded(); await vi.advanceTimersByTimeAsync(0)
+  expect(views()).toEqual(['loading', 'starting'])
+  over(); await vi.advanceTimersByTimeAsync(0)
+  expect(views()).toEqual(['loading', 'starting', 'listening'])
+  quick.service.stop()
 })
 
 it('a sleep or a screen lock ends a dictation that is listening', async () => {
@@ -285,8 +379,9 @@ it('the shortcut opens the next dictation at once while the last one is still be
   expect(read).toHaveBeenCalledOnce()
   ipc.send.mockClear()
   press()
-  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
   expect(ipc.send).toHaveBeenCalledWith('dictation:listen', undefined)
+  await vi.advanceTimersByTimeAsync(0) // the start sound plays first
+  expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
   // the old words come quickly: typed, ahead of the new take's
   late('old words'); await vi.advanceTimersByTimeAsync(0)
   expect(ipc.paste).toHaveBeenCalledExactlyOnceWith('old words', expect.any(AbortSignal), expect.any(Function), { pasteAutomatically: true, restoreClipboard: false })
@@ -311,6 +406,8 @@ it('Fn opens the next dictation at once while the last one is still being read',
   expect(read).toHaveBeenCalledOnce()
   ipc.send.mockClear()
   fn('down')
+  expect(ipc.send).toHaveBeenCalledWith('dictation:listen', undefined)
+  await vi.advanceTimersByTimeAsync(0) // the start sound plays first
   expect(ipc.send).toHaveBeenCalledWith('dictation:view', { state: 'listening' })
   fn('up'); await vi.advanceTimersByTimeAsync(0); speak()
   // the old words come late, and its start cue was never heard (it may have started in a password field): dropped
@@ -320,6 +417,35 @@ it('Fn opens the next dictation at once while the last one is still being read',
   expect(await ipc.handlers.get('dictation:history')!({})).toEqual([])
   fn('down'); fn('up'); await vi.advanceTimersByTimeAsync(0)
   expect(read).toHaveBeenCalledTimes(2)
+  service.stop()
+})
+
+// Fn+Delete, Fn+arrows, Globe+E: the Mac helper says 'cancel' when the second key goes down (fn-watch), and that ends the
+// start sound there, or before it begins (12-09)
+it('an Fn combo stops the start sound at its second key, and plays none if that comes before the pill is up', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dictation-fn-combo-'))
+  const settingsFile = join(dir, 'settings.json')
+  writeFileSync(settingsFile, JSON.stringify({ dictation: { on: true, shortcut: 'Fn' } }))
+  ipc.watchFn.mockReturnValue(() => {})
+  const service = hookDictation({ profile: dir, settingsFile, words: () => [], read: async () => 'fixture', canPaste: async () => true, allowPaste: async () => {} })
+  const fn = ipc.watchFn.mock.calls[0][0]
+  fn('ready')
+  // the sound plays until the helper is stopped
+  let playing!: AbortSignal
+  ipc.sound.mockImplementationOnce((_cue, signal) => { playing = signal; return new Promise(stop => signal.addEventListener('abort', () => stop())) })
+  fn('down'); await vi.advanceTimersByTimeAsync(0)
+  expect(playing.aborted).toBe(false)
+  fn('cancel')
+  expect(playing.aborted).toBe(true)
+  expect(ipc.hide).toHaveBeenCalledOnce()
+  expect(ipc.send).toHaveBeenCalledWith('dictation:stop-listening', undefined)
+
+  // the second key before the pill's first frame: the helper is never asked to play
+  const asked: boolean[] = []
+  ipc.sound.mockImplementation(async (_cue, signal) => { asked.push(!signal.aborted) })
+  ipc.show.mockImplementationOnce(() => {})
+  fn('down'); fn('cancel'); await vi.advanceTimersByTimeAsync(1000)
+  expect(asked).not.toContain(true)
   service.stop()
 })
 

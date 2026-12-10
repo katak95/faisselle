@@ -495,7 +495,7 @@ it('Close does not change automatic-stop rules when the setting is enabled later
 // when the call ended nothing stopped: a hand start never stopped by itself, and the stop card needs a quiet minute. The
 // meeting window and its Leave button going away is a second sign the call ended, even while Zoom keeps the mic.
 describe('the call window going away ends the call', () => {
-  let win: { goneMs: number } | null
+  let win: { goneMs: number; tab?: boolean } | null
   const windowWatcher = () => new Watcher({
     read: async () => reading, now: () => clock, active: () => active,
     bindApp: (_id, app) => (active = { ...active!, app }),
@@ -618,6 +618,44 @@ describe('the call window going away ends the call', () => {
     reading = { micApps: [zoom], events: [] }; await w.tick()
     reading = { micApps: [], events: [] }; silent = 60_000; clock += 5_000; await w.tick()
     expect(log).toEqual(['auto:m1'])
+  })
+  // 12-09: a Meet call in Chrome ended and the recording ran on. Its tab is followed now, but another tab brought to the
+  // front hides it from the reader as well, while the call goes on and the browser keeps the mic.
+  describe('a Meet tab', () => {
+    const chrome = { bundleId: 'com.google.Chrome.helper', name: 'Google Chrome Helper' }
+    const onMeet = async () => {
+      active = meeting({ app: 'Chrome' }); reading = { micApps: [chrome], events: [], runningApps: ['com.google.Chrome'] }; win = { goneMs: 0, tab: true }; await w.tick()
+    }
+    const offMic = () => { reading = { ...reading, micApps: [] } }
+    /** ticks 1.5 s apart, the tab gone all along */
+    const away = async (ms: number) => { for (let t = 0; t < ms; t += 1_500) { clock += 1_500; win = { goneMs: win!.goneMs + 1_500, tab: true }; await w.tick() } }
+    it('the call ends (the tab goes and the browser leaves the mic): stops eight seconds later like Zoom, even with sound in the room', async () => {
+      const info = vi.spyOn(console, 'info')
+      await onMeet(); offMic()
+      await away(7_500)
+      expect(log).toEqual([])
+      await away(1_500)
+      expect(log).toEqual(['auto:m1'])
+      expect(info).toHaveBeenCalledWith('CALL gone meeting=m1 app=Chrome idle_ms=9000 silent_ms=0 via=window window_ms=9000 mic=none')
+      info.mockRestore()
+    })
+    it.each([true, false])('another tab in front while the browser keeps the mic is the call going on: no stop and no question, however long or quiet (stopping on: %s)', async on => {
+      auto = on
+      await onMeet(); silent = 60_000
+      await away(10 * MIN)
+      expect(log).toEqual([])
+    })
+    it('the browser off the mic for a moment while the tab is behind another is a blip; for good, the call ends eight seconds later, not at once', async () => {
+      await onMeet()
+      await away(MIN)
+      offMic(); await away(3_000)
+      reading = { ...reading, micApps: [chrome] }; await away(1_500)
+      expect(log).toEqual([])
+      offMic(); await away(7_500)
+      expect(log).toEqual([])
+      await away(1_500)
+      expect(log).toEqual(['auto:m1'])
+    })
   })
 })
 

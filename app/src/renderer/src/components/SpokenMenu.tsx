@@ -1,8 +1,9 @@
 import { usePopoverPresence } from '../motion'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
-import { Check, ChevronDown, ChevronLeft, ChevronRight, Languages } from './Icons'
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Check, ChevronDown, ChevronLeft, ChevronRight } from './Icons'
 import { WHISPER_LANGUAGES, pickableLanguages, spokenLanguageName, type Spoken } from '../../../shared/spoken'
 import { language, t } from '../../../shared/i18n'
+import { PopupLayer } from './PopupLayer'
 
 /** the spoken language picked (none until it is read), and how to pick another: saved, and heard from the next words on */
 export function useSpoken(): readonly [Spoken | undefined, (v: Spoken) => void] {
@@ -17,7 +18,7 @@ export function useSpoken(): readonly [Spoken | undefined, (v: Spoken) => void] 
   return [spoken, (v) => { setSpoken(v); void window.yogurt.settings.setSpoken(v).catch(() => {}) }]
 }
 
-/** the spoken language under the note's bar, beside the mic */
+/** The spoken language beside the transcript tools. */
 export const SpokenMenu = () => <SpokenPicker state={useSpoken()} />
 
 /**
@@ -26,7 +27,7 @@ export const SpokenMenu = () => <SpokenPicker state={useSpoken()} />
  * language it is) and every language to pin instead, so none is guessed. Choosing counts for the recording going on
  * from its next words, and is remembered for the next ones. settings: the control in Settings, which opens downward.
  */
-export function SpokenPicker({ state: [spoken, pick], settings = false }: { state: ReturnType<typeof useSpoken>; settings?: boolean }) {
+export function SpokenPicker({ state: [spoken, pick], settings = false, disabled = false }: { state: ReturnType<typeof useSpoken>; settings?: boolean; disabled?: boolean }) {
   const [open, setOpen] = useState<false | 'pointer' | 'keyboard'>(false)
   /** the list of languages is showing in place of the two choices */
   const [listing, setListing] = useState(false)
@@ -36,6 +37,7 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
   const [still, setStill] = useState(false)
   const presence = usePopoverPresence(open)
   const root = useRef<HTMLDivElement>(null)
+  const menu = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
   const ui = language()
   const languages = useMemo(() => pickableLanguages(ui), [ui])
@@ -43,24 +45,20 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
 
   useEffect(() => {
     if (!open) return
-    const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) setOpen(false) }
+    const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node) && !menu.current?.contains(e.target as Node)) setOpen(false) }
     document.addEventListener('mousedown', away)
     return () => document.removeEventListener('mousedown', away)
   }, [open])
-  useEffect(() => {
-    if (!open) return
-    const q = (sel: string) => root.current?.querySelector<HTMLElement>(sel)
-    // in Settings the page scrolls until the whole menu shows
-    q('[data-testid="spoken-menu"]')?.scrollIntoView({ block: 'nearest' })
+  const mountMenu = useCallback((el: HTMLDivElement | null) => {
+    menu.current = el
+    if (!open || !el) return
+    const q = (sel: string) => el.querySelector<HTMLElement>(sel)
     // the list, or the checked one of the two choices (one selector list would give whichever comes first on the page)
-    ;(q('[role="listbox"]') ?? q('[role="menuitemradio"][aria-checked="true"]'))?.focus()
-  }, [open, listing])
-  useEffect(() => { root.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' }) }, [active, listing])
-  // the list opens with the one picked in its middle
-  useEffect(() => {
-    const on = root.current?.querySelector<HTMLElement>('[data-active]'), box = on?.parentElement
+    ;(q('[role="listbox"]') ?? q('[role="menuitemradio"][aria-checked="true"]'))?.focus({ preventScroll: true })
+    const on = q('[data-active]'), box = on?.parentElement
     if (on && box) box.scrollTop = on.offsetTop - box.offsetTop - (box.clientHeight - on.offsetHeight) / 2
-  }, [listing])
+  }, [open, listing])
+  useEffect(() => { menu.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' }) }, [active, listing])
 
   const choose = (v: Spoken) => { setOpen(false); button.current?.focus(); pick(v) }
   const list = (e: React.MouseEvent) => {
@@ -69,7 +67,7 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
     setActive(languages.findIndex((l) => l.code === spoken) + 1); setListing(true)
   }
   const onKey = (e: KeyboardEvent) => {
-    if (e.key === 'Tab') return setOpen(false)
+    if (e.key === 'Tab') { setOpen(false); button.current?.focus({ preventScroll: true }); return }
     if (!['Escape', 'ArrowDown', 'ArrowUp', 'Home', 'End', 'Enter'].includes(e.key) || e.nativeEvent.isComposing) return
     if (listing) {
       e.preventDefault(); e.stopPropagation()
@@ -81,7 +79,7 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
     }
     if (e.key === 'Enter') return
     e.preventDefault()
-    const choices = Array.from(root.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
+    const choices = Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]') ?? [])
     const at = choices.indexOf(document.activeElement as HTMLButtonElement)
     if (e.key === 'Escape') { e.stopPropagation(); setOpen(false); button.current?.focus() }
     else if (e.key === 'ArrowDown') choices[(at + 1) % choices.length]?.focus()
@@ -93,29 +91,28 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
   if (!spoken) return null
   const picked = spoken === 'multi' ? t('Auto') : spokenLanguageName(spoken, ui)
   const name = spoken === 'en' ? (settings ? t('English only') : t('English')) : picked
-  const row = 'flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-start text-sm hover:bg-[var(--line)] focus-visible:bg-[var(--line)] focus-visible:outline-none'
+  const row = 'workspace-menu-row'
   const tick = (on: boolean) => <Check size={15} aria-hidden="true" className={`ms-auto shrink-0 ${on ? '' : 'invisible'}`} />
   const about = t('Faisselle listens for the language being spoken. Pick it for meetings that are not in English.')
   const toggle = (e: React.MouseEvent) => { setListing(false); setOpen((o) => o ? false : e.detail > 0 ? 'pointer' : 'keyboard') }
-  const place = settings ? 'top-full end-0 mt-1' : 'bottom-full start-0 mb-2'
-  const anchor = settings ? 'end' : 'bottom-start'
+  const anchor = 'end'
   return (
     <div ref={root} className={settings ? 'settings-select-wrap' : 'relative flex min-w-0 items-center'}>
       {settings
         ? <>
           <button ref={button} id="settings-spoken" data-testid="settings-spoken" aria-haspopup="menu" aria-expanded={!!open} aria-describedby="settings-spoken-description"
-            onClick={toggle} className="settings-select truncate text-start">{name}</button>
+            onClick={toggle} disabled={disabled} className="settings-select truncate text-start">{name}</button>
           <ChevronDown size={14} aria-hidden="true" />
         </>
         : <button ref={button} data-testid="spoken-chip" aria-haspopup="menu" aria-expanded={!!open} title={t('Spoken language')}
-          onClick={toggle} className="bar-btn flex items-center gap-1.5 rounded-md px-1.5 py-0.5 hover:text-ink aria-expanded:text-ink">
-          <Languages size={11} aria-hidden="true" className="shrink-0" />
+          onClick={toggle} className="bar-btn flex items-center gap-1.5 rounded-md px-1.5 py-1 text-xs leading-5 text-muted hover:text-ink aria-expanded:text-ink">
           <span data-testid="spoken-name" className="truncate">{name}</span>
           <ChevronDown size={11} aria-hidden="true" className="shrink-0" />
         </button>}
       {presence.value && !listing && (
-        <div data-testid="spoken-menu" {...presence.props} data-anchor={anchor} role="menu" aria-label={t('Spoken language')} onKeyDown={onKey}
-          className={`menu-entry absolute z-30 w-64 rounded-xl border border-line bg-float p-1.5 text-ink shadow-[var(--shadow)] ${place}`}>
+        <PopupLayer anchor={button} offset={4}>
+        <div ref={mountMenu} data-testid="spoken-menu" {...presence.props} data-anchor={anchor} role="menu" aria-label={t('Spoken language')} onKeyDown={onKey}
+          className="menu-entry workspace-menu">
           <button role="menuitemradio" aria-checked={spoken === 'en'} data-testid="spoken-en" onClick={() => choose('en')} className={row}>
             <span className="flex min-w-0 flex-col">
               <span>{t('English only')}</span>
@@ -137,16 +134,18 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
             </span>
           </button>
         </div>
+        </PopupLayer>
       )}
       {presence.value && listing && (
-        <div data-testid="spoken-menu" {...presence.props} data-anchor={anchor} onKeyDown={onKey} className={`menu-entry absolute z-30 ${place}`}>
-          <div className="ask-picker ask-selector" style={{ width: 256, maxHeight: 'none' }}>
-            <button type="button" tabIndex={-1} data-testid="spoken-back" aria-label={t('Back')} onClick={() => setListing(false)}>
+        <PopupLayer anchor={button} offset={4}>
+        <div ref={mountMenu} data-testid="spoken-menu" {...presence.props} data-anchor={anchor} onKeyDown={onKey} className="menu-entry workspace-menu">
+          <div>
+            <button type="button" tabIndex={-1} data-testid="spoken-back" className="workspace-menu-row workspace-menu-back" aria-label={t('Back')} onClick={() => setListing(false)}>
               <ChevronLeft size={14} aria-hidden="true" className="rtl:-scale-x-100" /><span>{t('Other language')}</span>
             </button>
-            <div id="spoken-languages" data-testid="spoken-languages" role="listbox" tabIndex={-1} aria-label={t('Spoken language')} aria-activedescendant={`spoken-${rows[active].code}`} className={`ask-picker-results h-52 focus-visible:outline-none ${still ? 'pointer-events-none' : ''}`}>
+            <div id="spoken-languages" data-testid="spoken-languages" role="listbox" tabIndex={-1} aria-label={t('Spoken language')} aria-activedescendant={`spoken-${rows[active].code}`} className={`workspace-menu-options h-52 focus-visible:outline-none ${still ? 'pointer-events-none' : ''}`}>
               {rows.map((l, i) => (
-                <button type="button" key={l.code} id={`spoken-${l.code}`} role="option" tabIndex={-1} aria-selected={spoken === l.code} data-active={active === i || undefined}
+                <button type="button" key={l.code} id={`spoken-${l.code}`} role="option" className="workspace-menu-row" tabIndex={-1} aria-selected={spoken === l.code} data-active={active === i || undefined}
                   data-testid={l.code === 'multi' ? 'spoken-auto' : 'spoken-language'} data-code={l.code} onClick={() => choose(l.code)}>
                   <span>{l.name}{l.code === 'multi' && <small data-testid="spoken-auto-about" className="block truncate">{t('Detects the language as it changes')}</small>}</span>{spoken === l.code && <Check size={14} aria-hidden="true" />}
                 </button>
@@ -154,6 +153,7 @@ export function SpokenPicker({ state: [spoken, pick], settings = false }: { stat
             </div>
           </div>
         </div>
+        </PopupLayer>
       )}
     </div>
   )

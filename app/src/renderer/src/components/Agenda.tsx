@@ -17,7 +17,7 @@ import { motion, scrollBehavior, usePopoverPresence } from '../motion'
 import { peopleSummary, personName, useMyName } from './People'
 
 type Actions = {
-  recording?: MeetingCard
+  recording?: Pick<MeetingCard, 'id' | 'eventId' | 'paused' | 'state'>
   onStart: (id: string) => Promise<void>
   onOpen: (id: string) => void
 }

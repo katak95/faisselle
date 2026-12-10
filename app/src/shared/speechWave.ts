@@ -54,13 +54,13 @@ export function recordingSpeech(previous: SpeechAnchor, levels: { me: number; th
 
 export function speechBars({ drive, phase }: ReturnType<typeof speechAt>, reduced: boolean, restOpacity = REST_OPACITY) {
   const energy = drive * drive * (3 - 2 * drive)
-  // The captured crest is 48 px tall and the trough 14 px. Our 3 px resting stub supplies part of that trough.
+  // The captured crest is 48 px tall and the trough 14 px. Keep the 3 px baseline used to calibrate that speaking shape.
   const heights = Array.from({ length: 5 }, (_, i) => {
     const angle = reduced ? (i - 2) / 5 : (phase % WAVE_PERIOD) / WAVE_PERIOD + (i - 4) / 5
     const hump = (1 + Math.cos(2 * Math.PI * angle)) / 2
     return .70 * energy * (.11 + .89 * hump)
   })
-  return { heights, alpha: heights.map(() => restOpacity + (1 - restOpacity) * energy) }
+  return { heights, energy, alpha: heights.map(() => restOpacity + (1 - restOpacity) * energy) }
 }
 
 /** Latest possible rest time, for static, reduced-motion renderers if the input stream stops. */

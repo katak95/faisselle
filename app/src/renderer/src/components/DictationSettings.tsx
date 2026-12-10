@@ -4,6 +4,7 @@ import { t } from '../../../shared/i18n'
 import { usePopoverPresence } from '../motion'
 import { Check, ChevronDown, Copy, Trash2, X } from './Icons'
 import { Jargon } from './Jargon'
+import { SpokenSetting } from './SpokenSetting'
 import { SettingsToggle } from './SettingsToggle'
 
 const mac = () => window.yogurt.platform === 'darwin'
@@ -217,7 +218,9 @@ export function DictationSettings() {
           <span className="settings-toggle-knob" />
         </SettingsToggle>
       </div>
-      <Jargon icon={false} description={t('The same list is used for meeting transcripts.')} />
+      {/* shared with meetings, so they stay shown, but greyed out like the rest while dictation is off */}
+      <SpokenSetting icon={false} disabled={!s.on} description={t('The same language is used for meeting transcripts.')} />
+      <Jargon icon={false} disabled={!s.on} description={t('The same list is used for meeting transcripts.')} />
     </div>
 
     <div className="dictation-history-head">

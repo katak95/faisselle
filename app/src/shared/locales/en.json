@@ -1,4 +1,5 @@
 {
+  "Recent conversations": "Recent conversations",
   "Record": "Record",
   "Search meetings": "Search meetings",
   "Hide sidebar": "Hide sidebar",
@@ -42,10 +43,6 @@
   "Next day": "Next day",
   "Resume notes · {title}": "Resume notes · {title}",
   "Take notes · {title}": "Take notes · {title}",
-  "Take notes · {count} now": {
-    "one": "Take notes · {count} now",
-    "other": "Take notes · {count} now"
-  },
   "Now": "Now",
   "in {count} min": {
     "one": "in {count} min",
@@ -221,7 +218,7 @@
   "Faisselle uses these words to spell names and terms in your transcripts and notes.": "Faisselle uses these words to spell names and terms in your transcripts and notes.",
   "Faisselle uses your name to identify you in calls.": "Faisselle uses your name to identify you in calls.",
   "Your summary appears after you stop recording.": "Your summary appears after you stop recording.",
-  "You can add notes here to guide the summary.": "You can add notes here to guide the summary.",
+  "Add notes to guide the summary": "Add notes to guide the summary",
   "You can back up meetings, notes, transcripts and saved audio in one file.": "You can back up meetings, notes, transcripts and saved audio in one file.",
   "You can get a reminder when Faisselle detects a call.": "You can get a reminder when Faisselle detects a call.",
   "Add meetings": "Add meetings",
@@ -261,7 +258,7 @@
   "Add a note, like shorter or in Spanish": "Add a note, like shorter or in Spanish",
   "Waiting for Faisselle AI to download": "Waiting for Faisselle AI to download",
   "Stop summarizing": "Stop summarizing",
-  "Summary stopped.": "Summary stopped.",
+  "No summary yet.": "No summary yet.",
   "This window couldn't be displayed.": "This window couldn't be displayed.",
   "Close": "Close",
   "{current} of {count}": {
@@ -433,23 +430,16 @@
   "There are too many meetings in this period. Try a shorter period.": "There are too many meetings in this period. Try a shorter period.",
   "Thinking…": "Thinking…",
   "Remind, join and record": "Remind, join and record",
-  "Cancel automatic recording": "Cancel automatic recording",
   "Connect a calendar to get advance reminders.": "Connect a calendar to get advance reminders.",
   "Join {meeting} now and recording will start automatically when the call begins.": "Join {meeting} now and recording will start automatically when the call begins.",
   "Meeting reminders": "Meeting reminders",
-  "Meeting starts in {time}": "Meeting starts in {time}",
-  "Recording could not start automatically.": "Recording could not start automatically.",
   "Recording won’t start automatically.": "Recording won’t start automatically.",
   "Reminds you 3 minutes before, joins with one click and records automatically when the call starts.": "Reminds you 3 minutes before, joins with one click and records automatically when the call starts.",
   "Start and finish recordings yourself.": "Start and finish recordings yourself.",
   "Start now": "Start now",
-  "The calendar event changed, so recording is waiting.": "The calendar event changed, so recording is waiting.",
   "Turn on Meeting reminders in Notifications to use this.": "Turn on Meeting reminders in Notifications to use this.",
-  "Waiting for your call.": "Waiting for your call.",
   "When a call starts": "When a call starts",
   "Join your meeting and record": "Join your meeting and record",
-  "Recording can start early when another participant is detected.": "Recording can start early when another participant is detected.",
-  "Recording waits for a detected call.": "Recording waits for a detected call.",
   "Join and record": "Join and record",
   "in {count}m": {
     "one": "in {count}m",
@@ -493,9 +483,16 @@
   "Define your own…": "Define your own…",
   "Hold to talk, or tap to start and stop.": "Hold to talk, or tap to start and stop.",
   "The same list is used for meeting transcripts.": "The same list is used for meeting transcripts.",
+  "The same language is used for meeting transcripts.": "The same language is used for meeting transcripts.",
   "Paste automatically": "Paste automatically",
   "Put your words in the field you're typing in.": "Put your words in the field you're typing in.",
   "Allow Accessibility to paste into other apps.": "Allow Accessibility to paste into other apps.",
   "Restore clipboard": "Restore clipboard",
-  "After pasting, put back what was on the clipboard.": "After pasting, put back what was on the clipboard."
+  "After pasting, put back what was on the clipboard.": "After pasting, put back what was on the clipboard.",
+  "Summary starts after the transcript": "Summary starts after the transcript",
+  "Starts in {time}": "Starts in {time}",
+  "Starts with call": "Starts with call",
+  "Don't start automatically": "Don't start automatically",
+  "Calendar changed. Start manually.": "Calendar changed. Start manually.",
+  "Couldn't start automatically.": "Couldn't start automatically."
 }

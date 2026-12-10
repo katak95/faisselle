@@ -109,6 +109,7 @@ describe('more shapes', () => {
   it('gives nothing for empty notes', () => {
     expect(toClipboard('').text).toBe('')
     expect(toClipboard('  \n ').text.trim()).toBe('')
+    expect(toClipboard('## ', true)).toEqual({ text: '', html: '' })
   })
   it('puts the title in the file as typed, with Markdown characters made literal', () => {
     expect(toMarkdownFile({ ...meeting, title: 'Q3 *plan* [x]' }, 'n', []).startsWith('# Q3 \\*plan\\* \\[x\\]\n')).toBe(true)

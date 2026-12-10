@@ -2,8 +2,9 @@
 // Internet Accounts) through EventKit, and which apps are using the microphone (Core Audio, macOS 14+).
 // Prints JSON; errors go to stderr with exit 1.
 //   yogurt-mac display-notch         → active built-in camera housing in screen-local points, or {}
-//   yogurt-mac dictation-deliver paste|copy|copy-only [restore] → reads JSON text, checks focus, then waits for commit before writing
-//   yogurt-mac dictation-sound start|done  → plays the system cue and exits when it ends
+//   yogurt-mac dictation-deliver paste|copy|copy-only [restore] → reads JSON text, checks focus, then waits for commit before writing;
+//                                    prints pasted the moment its paste is sent, before putting the old clipboard back
+//   yogurt-mac dictation-sound start|done  → plays Faisselle's cue (../sounds; Purr or Glass without it) and exits when it ends
 //   yogurt-mac computer-name         → {"name":string}: the name in System Settings, or empty if unavailable
 //   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
 //   yogurt-mac calendar-auth         → asks once (the system's own prompt), then the status
@@ -654,6 +655,7 @@ private let soloKeys: [String: SoloKey] = [
 private final class FnWatch {
   var tap: CFMachPort?
   var downAt: UInt32?
+  var held: Timer?
   let key: SoloKey
   init(_ key: SoloKey) { self.key = key }
   func send(_ edge: String) { FileHandle.standardOutput.write(Data((edge + "\n").utf8)) }
@@ -674,7 +676,17 @@ private final class FnWatch {
     let count = CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown)
     let pressed = key.device == 0 ? flags.contains(key.flag) : flags.rawValue & key.device != 0
     if pressed {
-      if downAt == nil { downAt = count; send("down") }
+      if downAt == nil {
+        downAt = count; send("down")
+        // A key down while it's held makes a combo (Fn+Delete, Fn+arrows, Globe+E, Right Shift+A). The count is read every
+        // 10 ms while it's held, so the combo is told at that key, not when this one comes up: the start sound is stopped
+        // there instead of playing whole (12-09). A press held alone is told exactly as before.
+        held?.invalidate()
+        held = Timer.scheduledTimer(withTimeInterval: 0.01, repeats: true) { [weak self] timer in
+          guard let self, let down = self.downAt else { timer.invalidate(); return }
+          if CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown) != down { self.cancel() }
+        }
+      }
     } else if let down = downAt {
       downAt = nil
       send(down == count ? "up" : "cancel")
@@ -806,11 +818,13 @@ case "media-resume":
 case "ax-auth":
   out(["trusted": AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)])
 case "dictation-sound":
-  guard args.count == 2, let (file, fallback) = ["start": ("jbl_begin", "Purr"), "done": ("jbl_confirm", "Glass")][args[1]] else { fail("dictation-sound start|done") }
-  let url = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/siri/\(file).caf")
-  let preferred = NSSound(contentsOf: url, byReference: true)
+  guard args.count == 2, let (file, fallback) = ["start": ("dictation-start", "Purr"), "done": ("dictation-done", "Glass")][args[1]] else { fail("dictation-sound start|done") }
+  // resources/sounds next to resources/bin, the same files Windows plays, at the level they were made at
+  let url = Bundle.main.executableURL?.deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("sounds/\(file).wav")
+  let preferred = url.flatMap { NSSound(contentsOf: $0, byReference: true) }
   if let sound = preferred ?? NSSound(named: NSSound.Name(fallback)), DictationTarget.current().allowsSound {
-    sound.volume = preferred == nil ? 0.4 : 0.3
+    sound.volume = preferred == nil ? 0.4 : 1
     final class Completion: NSObject, NSSoundDelegate {
       var finished = false
       func sound(_ sound: NSSound, didFinishPlaying flag: Bool) { finished = true }

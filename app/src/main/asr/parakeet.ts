@@ -138,22 +138,27 @@ const RATE = 16000
 /** Parakeet drops sentences on long audio in one pass: never more than this at once */
 export const PARAKEET_MAX_PASS_S = 15
 const WIN = RATE / 10
-/** where a cut may fall: the quietest 100 ms of the last 2 s of a pass */
+/** where a cut may fall: the quietest 100 ms of 2 s around where it would make the passes even */
 const SEARCH_S = 2
 
 /**
- * The audio in passes of 15 s at most, cut at the quietest 100 ms of each pass's last 2 s (as the chunker cuts a long
- * chunk). The chunker never gives more than 15 s, so this is one pass nearly always; it is here so nothing longer can
- * ever reach Parakeet (the speed check's clip, a caller that forgot).
+ * The audio in as few passes as fit in 15 s each, about even, each cut at the quietest 100 ms of the 2 s around an
+ * even share. The chunker never gives more than 15 s, so a meeting's chunk is one pass; a dictation comes here whole.
+ * Cut at 15 s each time, a take a little longer left its last words a pass of their own, under a second, which
+ * Parakeet, with nothing before it, read as nothing or as made-up words ("Yeah."): the end of the dictation was lost.
+ * Even passes keep the last one about as long as the others (6.5 s at least).
  */
 export function parakeetPasses(samples: Float32Array): Array<{ offset: number; samples: Float32Array }> {
   const max = PARAKEET_MAX_PASS_S * RATE
   const out: Array<{ offset: number; samples: Float32Array }> = []
   let at = 0
   while (samples.length - at > max) {
-    const from = at + max - SEARCH_S * RATE
-    let cut = at + max, quietest = Infinity
-    for (let w = from; w + WIN <= at + max; w += WIN) {
+    // the cut within a second of an even share; never past 15 s, nor so early that what is left needs another pass
+    const rest = samples.length - at, n = Math.ceil(rest / max)
+    const end = Math.min(at + max, at + Math.ceil(rest / n) + SEARCH_S * RATE / 2)
+    const from = Math.max(end - SEARCH_S * RATE, samples.length - (n - 1) * max)
+    let cut = end, quietest = Infinity
+    for (let w = from; w + WIN <= end; w += WIN) {
       let e = 0
       for (let i = w; i < w + WIN; i++) e += samples[i] * samples[i]
       if (e < quietest) { quietest = e; cut = w + WIN / 2 }

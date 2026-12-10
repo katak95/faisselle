@@ -44,7 +44,7 @@ export function searchPalette<C extends Command, M extends Meeting, P extends Se
     ...first.slice(0, 3).map(command => ({ kind: 'command' as const, command })),
     ...people.slice(0, 3).map(person => ({ kind: 'person' as const, ...person })),
     ...folders.map(({ command }) => ({ kind: 'command' as const, command })),
-    ...meetings.slice(0, query.trim() ? PALETTE_MEETINGS : 3).map(meeting => ({ kind: 'meeting' as const, meeting })),
+    ...meetings.slice(0, query.trim() ? PALETTE_MEETINGS : 2).map(meeting => ({ kind: 'meeting' as const, meeting })),
   ]
   return { rows, active: 0 }
 }

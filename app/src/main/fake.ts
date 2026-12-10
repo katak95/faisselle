@@ -227,7 +227,7 @@ export function manyMeetings(store: Store, n: number, clean = false) {
   if (first) store.addSegments([{ meetingId: first, track: 'them', startMs: 0, endMs: 2000, text: '我们下周讨论预算的问题', speaker: null }])
 }
 
-/** Fake mode: a finished meeting said the way people talk, for Clean and Verbatim */
+/** Fake mode: a finished meeting said the way people talk, for the clean read */
 export function messyMeeting(store: Store): string {
   const startedAt = Date.now() - 3_600_000
   const m = store.createMeeting({ title: 'Launch check-in', startedAt, endedAt: startedAt + 10 * 60_000, eventId: null, app: null, attendees: [{ name: 'Ann Lee', email: null }], state: 'done' })

@@ -26,6 +26,7 @@ export function Ask({ id, recording, anchor, onSource }: { id: string; recording
   const animateOpen = useRef(false)
   const closing = useRef(false)
   useEffect(() => { setOpen(false); setConversationId(undefined); setError(false); closing.current = false }, [id])
+  useLayoutEffect(() => { if (!open) setToastDialog(null) }, [open, id])
   useEffect(() => {
     const media = window.matchMedia('(max-width: 999px)')
     const change = () => setNarrow(media.matches)
@@ -91,9 +92,10 @@ export function Ask({ id, recording, anchor, onSource }: { id: string; recording
     const dialog = panel.current
     const position = () => {
       const bounds = anchor.getBoundingClientRect()
-      dialog.style.setProperty('--chat-bottom', `${Math.max(16, innerHeight - bounds.bottom + 12)}px`)
+      const bottom = Math.max(16, innerHeight - bounds.bottom + 12)
+      dialog.style.setProperty('--chat-bottom', `${bottom}px`)
       // Reminders and download notices must not push Ask over the recording controls.
-      dialog.style.setProperty('--chat-height', `${narrow ? 440 : Math.max(0, bounds.height - 24)}px`)
+      dialog.style.setProperty('--chat-height', `${narrow ? 440 : Math.max(0, innerHeight - bottom - bounds.top - 12)}px`)
     }
     position()
     // Native modal behavior makes the covered note inert at narrow widths; desktop stays editable.

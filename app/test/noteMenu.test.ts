@@ -5,6 +5,7 @@ import { NoteMenu, summaryAction } from '../src/renderer/src/components/NoteMenu
 import { LOCALES, setLanguage } from '../src/shared/i18n'
 
 vi.mock('../src/renderer/src/motion', () => ({ usePopoverPresence: () => ({ value: 'keyboard', props: {} }) }))
+vi.mock('../src/renderer/src/components/PopupLayer', () => ({ PopupLayer: ({ children }: { children: unknown }) => children }))
 afterEach(() => setLanguage('en'))
 const available = { hasSummary: true, hasContent: false, recording: false, busy: false, downloading: false, trashed: false }
 

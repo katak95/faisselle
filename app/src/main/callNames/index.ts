@@ -1,6 +1,5 @@
 import type { RecordingStart } from '../meeting'
 import type { Meeting, Store } from '../store'
-import { matchingEmailAttendee, personEmail } from '../../shared/people'
 import { markedOther, nameFor, norm, othersIn, type CallSample } from './attribute'
 import { readCall, summarize, type AxWindow, type CallKind } from './parse'
 
@@ -68,10 +67,10 @@ const LOGGED_CHANGES = 30
 const LOOK_BACK_MS = 2 * 60_000
 
 type Sample = Omit<CallSample, 'ms'> & { t: number }
-type Session = { app: string | null; ids: string[]; pids?: number[]; heardAt: number; quietMs: number; restarts: number; samples: Sample[]; priorLines: Set<number>; watch?: { stop(): void }; everyApp: boolean; offset?: number; startedAt: number; pictured: boolean; missPictured?: boolean; picturedPeople?: boolean; picturedTalking?: boolean; picturedUnmarked?: boolean; errors: Set<string>; last: string; logged: number; /** a call window with people was read (Zoom, Teams) */ windowSeen?: CallKind; /** since when the readings say that window is gone, and the last one that said so */ goneSince?: number; goneAt?: number }
+type Session = { app: string | null; ids: string[]; pids?: number[]; heardAt: number; quietMs: number; restarts: number; samples: Sample[]; priorLines: Set<number>; watch?: { stop(): void }; everyApp: boolean; offset?: number; startedAt: number; pictured: boolean; missPictured?: boolean; picturedPeople?: boolean; picturedTalking?: boolean; picturedUnmarked?: boolean; errors: Set<string>; last: string; logged: number; /** a call window with people was read (Zoom, Teams, a Meet tab) */ windowSeen?: CallKind; /** since when the readings say that window is gone, and the last one that said so */ goneSince?: number; goneAt?: number }
 
 export function hookCallNames(p: {
-  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers' | 'hasPersonDisplayName'>
+  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers'>
   watch: Watch
   /** the person's own names (Settings, the Mac's full name): never given to the other side */
   myNames: () => string[]
@@ -163,9 +162,10 @@ export function hookCallNames(p: {
     const most = Math.max(r.participants.length, ...s.samples.filter((x) => x.ok !== false && l.t - x.t <= RECENT_MS).map((x) => x.participants.length))
     if (byMute && most > r.participants.length) r.speaking = []
     s.samples.push({ t: l.t, ...r, most })
-    // Zoom's meeting window and Teams' Leave button are there only during a call. A Meet tab is not followed: switching
-    // tabs hides it from the reader, and the browser lets go of the mic as soon as its call ends.
-    if (kind === 'zoom' || kind === 'teams') {
+    // Zoom's meeting window, Teams' Leave button and a Meet tab are there only during a call. Another tab in front hides
+    // a Meet tab too while its call goes on, so callWindow says it is a tab, and watch.ts counts it gone only while the
+    // browser is off the mic as well (12-09: with the browser's mic alone, an ended Meet call waited for a quiet minute).
+    if (kind === 'zoom' || kind === 'teams' || kind === 'meet') {
       if (r.participants.length) s.windowSeen ??= kind
       windowBack(s)
     }
@@ -243,21 +243,11 @@ export function hookCallNames(p: {
       // everyone seen in the call is one of the people at the meeting
       // the same name the calendar already gave: "Okafor, Riley" from Exchange is the "Riley Okafor" the call shows
       const known = new Set(cur?.attendees.map((a) => norm(a.name)) ?? [])
-      const attendees = [...cur?.attendees ?? []]
-      const candidates = attendees.filter(a => a.email && personEmail(a.email) !== personEmail(cur?.ownEmail ?? '') && !p.store.hasPersonDisplayName(a.email))
-      const claimed = new Set<string>()
-      let added = 0, merged = 0
-      for (const name of othersIn(tl, o)) {
-        if (known.has(norm(name))) continue
-        // Match against the original candidates: claiming one must not make an ambiguous name unique.
-        const match = matchingEmailAttendee(name, candidates)
-        if (match && !claimed.has(personEmail(match.email!))) {
-          attendees[attendees.indexOf(match)] = { ...match, name }
-          claimed.add(personEmail(match.email!)); merged++
-        } else { attendees.push({ name, email: null }); added++ }
-        known.add(norm(name))
-      }
-      if (cur && (added || merged)) p.store.updateMeeting(m.id, { attendees })
+      const heard: string[] = []
+      for (const name of othersIn(tl, o)) if (!known.has(norm(name))) { known.add(norm(name)); heard.push(name) }
+      // the store folds a name into the invite's bare address it matches: "Marina Costa de Souza" is mcostadesouza@
+      if (cur && heard.length) p.store.updateMeeting(m.id, { attendees: [...cur.attendees, ...heard.map((name) => ({ name, email: null }))] })
+      const added = cur && heard.length ? (p.store.meeting(m.id)?.attendees.length ?? 0) - cur.attendees.length : 0, merged = heard.length - added
       // A call that stayed Them throughout says nothing about why, and the readings are gone once the session ends.
       // Counts only, no names: main.log is pasted into public issues. Enough to tell "the app was never read" from
       // "it was read, and it marked nobody on the other side". Left off when nothing was read at all, where the
@@ -312,13 +302,14 @@ export function hookCallNames(p: {
     },
     /**
      * The meeting's call window (watch.ts ends the call when it has been gone a while): null until one with people was
-     * read; goneMs 0 while it is there, hidden, or the reader has said nothing lately (no evidence is not gone).
+     * read; goneMs 0 while it is there, hidden, or the reader has said nothing lately (no evidence is not gone). tab: a Meet
+     * tab, which another tab in front hides as well.
      */
-    callWindow(meetingId: string): { goneMs: number } | null {
+    callWindow(meetingId: string): { goneMs: number; tab?: boolean } | null {
       const s = sessions.get(meetingId)
       if (!s?.windowSeen) return null
       const fresh = s.goneSince !== undefined && s.goneAt !== undefined && now() - s.goneAt <= s.quietMs
-      return { goneMs: fresh ? now() - s.goneSince! : 0 }
+      return { goneMs: fresh ? now() - s.goneSince! : 0, ...(s.windowSeen === 'meet' ? { tab: true } : {}) }
     },
     /**
      * After a recording stopped because its call window looked gone while the app still held the mic: the window read

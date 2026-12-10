@@ -182,7 +182,10 @@ test('stopping writes the enhanced notes, streamed in, with their own line marke
     await expect(editor.locator('.mine')).toHaveText('ship site on tuesday')
     await expect(editor.locator('li strong').filter({ hasText: 'You:' })).toBeVisible()
     expect((await notesOf(page, id)).enhanced).toContain('<mine>ship site on tuesday</mine>')
-    await expect(page.getByTestId('note-duration')).toHaveText('1 min')
+    const finished = (await page.evaluate(id => window.yogurt.meetings.get(id), id))!
+    expect(finished.endedAt).toBeGreaterThan(finished.startedAt)
+    expect(finished.durationMs ?? finished.endedAt! - finished.startedAt).toBeGreaterThan(0)
+    await expect(page.locator('.note-footer-bar')).toHaveCount(0)
 
     await selectNoteVersion(page, 'mine')
     await expect(page.getByTestId('note-mine')).toHaveText('ship site on tuesday')

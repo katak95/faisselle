@@ -148,14 +148,19 @@ pub fn transfer(automatic: bool, paste_automatically: bool, restore: bool) -> Op
         if automatic && !owns(previous) { return None; }
         EmptyClipboard().ok()?;
         let written = items.iter_mut().all(|item| item.publish());
-        let sequence = GetClipboardSequenceNumber();
+        // read once the clipboard is closed: closing adds Windows' own converted formats and moves the number on again
+        // (0 → 2 while writing, 5 after closing), so a number read before was never ours and every dictation failed (#304)
         drop(lock);
+        let sequence = GetClipboardSequenceNumber();
         if !written { roll_back(owner.0, sequence, saved, None); return None; }
 
         if will_paste && destination == DictationTarget::Editable {
             match dictation_target() {
                 DictationTarget::Protected => { roll_back(owner.0, sequence, saved, None); return Some(Transfer::Protected); }
                 DictationTarget::Editable if owns(sequence) && crate::win::paste() => {
+                    // the words are in: the app hides the pill now, not after the clipboard is put back
+                    let mut out = io::stdout();
+                    let _ = writeln!(out, "pasted").and_then(|_| out.flush());
                     if restore && saved.is_some() {
                         // shortcut: shortcut paste has no read receipt; allow 500 ms, revisit if a target reads later.
                         sleep(Duration::from_millis(500));

@@ -40,6 +40,9 @@ vi.mock('electron', () => ({
     setBounds(bounds: any) { this.bounds = bounds }
     setAlwaysOnTop = vi.fn()
     setVisibleOnAllWorkspaces = vi.fn()
+    // Electron keeps this flag through level and Space changes; only this call changes it
+    hiddenInMissionControl = false
+    setHiddenInMissionControl = vi.fn((hidden: boolean) => { this.hiddenInMissionControl = hidden })
     setIgnoreMouseEvents = vi.fn()
     isDestroyed() { return this.dead }
     isVisible() { return false }
@@ -597,6 +600,19 @@ describe('the MacBook notch during a background recording', () => {
     foreground = false; widget.visibilityChanged()
     expect(widget.snapshot()).toMatchObject({ visible: true, workArea: builtIn.workArea })
     expect(win.getBounds()).toEqual(frame)
+  })
+
+  it('stays out of Mission Control as the notch and as the pill, in the same window', () => {
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'status', 1)
+    expect(win.hiddenInMissionControl).toBe(true)
+    indicator = 'pill'; widget.visibilityChanged()
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'floating', 0)
+    expect(win.hiddenInMissionControl).toBe(true)
+    indicator = 'notch'; widget.visibilityChanged()
+    expect(win.setAlwaysOnTop).toHaveBeenLastCalledWith(true, 'status', 1)
+    expect(win.hiddenInMissionControl).toBe(true)
+    expect(win.setHiddenInMissionControl).not.toHaveBeenCalledWith(false)
+    expect(state.windows.at(-1)).toBe(win)
   })
 
   it('keeps the notch at the screen edge when a full-screen app hides and restores the menu bar', () => {

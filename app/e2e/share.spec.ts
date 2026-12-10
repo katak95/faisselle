@@ -61,10 +61,10 @@ test('the menu copies the notes as text and HTML, the transcript, and Mac shortc
   await keepClipboard(app)
   try {
     await finished(app, page)
-    const trigger = page.locator('.note-header').getByRole('button', { name: 'Share', exact: true })
+    const trigger = page.locator('#workspace-note-actions').getByRole('button', { name: 'Share', exact: true })
     await expect(trigger).toHaveCSS('height', '30px')
     await expect(trigger.locator('svg')).toHaveCount(1)
-    await expect(trigger.locator('svg')).toHaveAttribute('data-icon', 'ShareTray')
+    await expect(trigger.locator('svg')).toHaveAttribute('data-icon', 'Lock')
     await trigger.locator('svg').click()
     const menu = page.getByRole('menu', { name: 'Share', exact: true })
     await expect(menu.getByRole('separator')).toHaveCount(1)
@@ -190,7 +190,7 @@ test('empty and failed copy feedback never signals success', async () => {
   } finally { await app.close() }
 })
 
-for (const theme of ['light', 'dark'] as const) test(`a failed export can be retried and its toast never moves the note footer in ${theme} mode`, async ({}, info) => {
+for (const theme of ['light', 'dark'] as const) test(`a failed export can be retried and its toast never moves floating Ask or playback in ${theme} mode`, async ({}, info) => {
   const { app, page } = await launch()
   try {
     await page.emulateMedia({ colorScheme: theme, reducedMotion: 'reduce' })
@@ -200,9 +200,9 @@ for (const theme of ['light', 'dark'] as const) test(`a failed export can be ret
     await page.getByTestId('note-transcript-toggle').click()
     await expect(page.getByTestId('transcript-line').first()).toBeVisible()
     await expect(page.locator('.app-toast')).toHaveCount(0, { timeout: 10_000 })
-    const footer = page.locator('.note-footer')
-    await expect(footer).toBeVisible()
-    const before = (await footer.boundingBox())!
+    const ask = page.locator('.note-floating-ask'), reading = page.locator('.note-reading-area')
+    await expect(ask).toBeVisible()
+    const before = (await ask.boundingBox())!, readingBefore = (await reading.boundingBox())!
     const player = page.getByTestId('player')
     await expect(player).toHaveCSS('opacity', '1')
     const playerBefore = (await player.boundingBox())!
@@ -217,14 +217,16 @@ for (const theme of ['light', 'dark'] as const) test(`a failed export can be ret
     const toast = page.getByTestId('share-export-error')
     await expect(toast).toHaveClass(/app-toast/)
     await expect(toast).toHaveCSS('opacity', '1')
-    expect(await footer.boundingBox()).toEqual(before)
+    expect(await ask.boundingBox()).toEqual(before)
+    expect(await reading.boundingBox()).toEqual(readingBefore)
     expect(await player.boundingBox()).toEqual(playerBefore)
     const notice = (await toast.boundingBox())!
     expect(Math.round(playerBefore.y - notice.y - notice.height)).toBe(12)
     await page.screenshot({ path: info.outputPath(`toast-footer-${theme}-during.png`) })
     await toast.getByRole('button', { name: 'Close' }).click()
     await expect(page.locator('.app-toast[data-kind="share-export-error"]')).toHaveCount(0)
-    expect(await footer.boundingBox()).toEqual(before)
+    expect(await ask.boundingBox()).toEqual(before)
+    expect(await reading.boundingBox()).toEqual(readingBefore)
     expect(await player.boundingBox()).toEqual(playerBefore)
     await page.screenshot({ path: info.outputPath(`toast-footer-${theme}-after.png`) })
     const panel = page.getByTestId('chat-panel')
@@ -247,7 +249,7 @@ for (const theme of ['light', 'dark'] as const) test(`a failed export can be ret
     await page.getByTestId('note-summary-tab').click()
     await expect(player).toHaveCount(0)
     await expect.poll(() => toast.evaluate(el => {
-      const box = el.getBoundingClientRect(), footer = document.querySelector('.note-footer')!.getBoundingClientRect()
+      const box = el.getBoundingClientRect(), footer = document.querySelector('.note-floating-ask')!.getBoundingClientRect()
       return [Math.round(innerWidth - box.right), Math.round(footer.top - box.bottom)]
     })).toEqual([20, 12])
     const normal = (await toast.boundingBox())!

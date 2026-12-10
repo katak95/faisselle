@@ -8,7 +8,7 @@ export type PMNode = { type: string; attrs?: Record<string, unknown>; content?: 
 
 type Opts = { streaming?: boolean; inlineCode?: boolean; codeBlocks?: boolean; tables?: boolean }
 
-const HEADING = /^(#{1,3})\s+(.*)$/
+const HEADING = /^(#{1,3})(?:\s+|$)(.*)$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
 
 // ---------- inline ----------

@@ -2,8 +2,9 @@ import { language, t } from '../shared/i18n'
 import { dayLabel, daysAgo } from '../shared/dates'
 import { formatElapsed } from '../shared/wave'
 import type { CalEvent } from './calendar'
+import type { MicsView } from '../shared/types'
 
-export type TrayItem = { id: 'status' | 'warning' | 'open' | 'new' | 'stop' | 'pause' | 'ask' | 'next' | 'record' | 'join' | 'recent' | 'settings' | 'quit' | 'sep' | `note:${string}`; label: string; enabled: boolean; eventId?: string; accelerator?: string; submenu?: TrayItem[] }
+export type TrayItem = { id: 'status' | 'warning' | 'open' | 'new' | 'stop' | 'pause' | 'ask' | 'next' | 'record' | 'join' | 'recent' | 'settings' | 'quit' | 'sep' | 'microphone' | `mic:${string}` | `note:${string}`; label: string; enabled: boolean; eventId?: string; accelerator?: string; submenu?: TrayItem[]; sublabel?: string; checked?: boolean }
 type Recent = { id: string; title: string; startedAt: number }
 
 /** Include the full seventh local date so next week's meeting can be seen all day. */
@@ -60,12 +61,17 @@ export function trayTitle(active: { elapsedMs: number; paused: boolean } | null,
 }
 
 /** Keep native and hidden-test menus identical; only the native icon is optional. */
-export function trayItems(active: { id?: string; title: string; paused?: boolean; fallingBehind?: boolean } | null, next?: CalEvent, recent: Recent[] = [], now = Date.now(), os = 'darwin', clock = formatTrayTime): TrayItem[] {
+export function trayItems(active: { id?: string; title: string; paused?: boolean; fallingBehind?: boolean } | null, next?: CalEvent, recent: Recent[] = [], now = Date.now(), os = 'darwin', clock = formatTrayTime, mics?: MicsView): TrayItem[] {
   const sep: TrayItem = { id: 'sep', label: '', enabled: true }
   const open: TrayItem = { id: 'open', label: t('Open Faisselle'), enabled: true }
   const ask: TrayItem = { id: 'ask', label: t('Ask Faisselle'), enabled: true }
   const settings: TrayItem = { id: 'settings', label: t('Settings…'), accelerator: os === 'darwin' ? 'Command+,' : 'Ctrl+,', enabled: true }
   const quit: TrayItem = { id: 'quit', label: t('Quit Faisselle'), enabled: true }
+  const microphone: TrayItem = { id: 'microphone', label: t('Microphone'), enabled: true, submenu: [
+    { id: 'mic:', label: os !== 'darwin' && mics?.defaultName ? `${t('Auto')} · ${mics.defaultName}` : t('Auto'),
+      sublabel: os === 'darwin' ? mics?.defaultName ?? undefined : undefined, checked: !mics?.choice, enabled: !!mics },
+    ...(mics?.devices.map(device => ({ id: `mic:${device.id}` as const, label: device.name, checked: mics.choice === device.id, enabled: true })) ?? []),
+  ] }
   const history: TrayItem = { id: 'recent', label: t('Recent'), enabled: recent.length > 0, submenu: [...recent].sort((a, b) => b.startedAt - a.startedAt).slice(0, 5)
     .map(m => ({ id: `note:${m.id}`, label: `${m.title || t('Untitled meeting')} · ${dayLabel(m.startedAt)}`, enabled: true })) }
   if (!active) {
@@ -79,14 +85,14 @@ export function trayItems(active: { id?: string; title: string; paused?: boolean
         ? { id: 'join', label: t('Join and record'), enabled: true, eventId: next.id }
         : { id: 'record', label: t('Record {title}', { title }), enabled: true, eventId: next.id })
     }
-    return [...meeting, { id: 'new', label: t('New recording'), enabled: true }, ask, history, sep, open, settings, sep, quit]
+    return [...meeting, { id: 'new', label: t('New recording'), enabled: true }, sep, microphone, sep, ask, history, sep, open, settings, sep, quit]
   }
   return [
     { id: 'status', label: active.paused ? t('Paused · {title}', { title: active.title }) : t('Recording · {title}', { title: active.title }), enabled: false },
     ...(active.fallingBehind ? [{ id: 'warning' as const, label: t('Faisselle is falling behind. Some lines may be missing.'), enabled: false }] : []),
     { id: 'pause', label: active.paused ? t('Resume recording') : t('Pause recording'), enabled: true },
     { id: 'stop', label: t('Stop recording'), enabled: true }, sep,
-    ask, open, history, settings, sep, quit,
+    microphone, sep, ask, open, history, settings, sep, quit,
   ]
 }
 

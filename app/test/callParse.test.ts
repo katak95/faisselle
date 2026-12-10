@@ -155,6 +155,15 @@ describe('Google Meet', () => {
     expect(r.participants).toEqual(['Dana Smith'])
   })
 
+  // 12-09: "IN THE MEETING" was added to a Meet call's people. The People panel's section headings sit in boxes of their
+  // own like a name, and Meet writes them in capitals, so every word starts with one
+  it("the People panel's own labels are never people: its section headings, in capitals or not, and the words on its rows", () => {
+    const labels = ['IN THE MEETING', 'In the meeting', 'Contributors', 'CONTRIBUTORS', 'WAITING TO JOIN', 'Admit', 'Deny', 'RAISED HANDS',
+      'Hands raised', 'Viewers', 'Meeting host', 'MEETING HOST', 'Host', 'Co-host', '2']
+    const panel = node('AXGroup', { d: 'People' }, ...[...labels, 'Dana Smith', 'Theo Lane (You)'].map((t) => meetTile(t)))
+    expect(readCall('meet', [meetWindow([meetTile('Dana Smith', ['v5h6Xc']), panel])])).toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith', 'Theo Lane'], me: 'Theo Lane' })
+  })
+
   it('a name in a toast or status area is not a tile (#71)', () => {
     const toast = node('AXGroup', { s: 'AXApplicationStatus' }, meetTile('Ann Lee'))
     const alert = node('alert', {}, meetTile('Bo Park'))

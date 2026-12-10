@@ -9,6 +9,8 @@ import { onLanguage } from '../shared/i18n'
 import { onRecordingEvent, recordingPaused } from './capture'
 import { matchesEvent, type CalEvent } from './calendar'
 import { quitByUser } from './quitByUser'
+import type { hookMics } from './mics'
+import type { MicsView } from '../shared/types'
 
 function systemTrayTime(start: number, dated: boolean): string {
   let hour12: boolean | undefined
@@ -43,6 +45,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   pause(id: string, paused: boolean): void; ask(): void; settings(): void; openNote(id: string): void
   events(): Promise<CalEvent[]>; event(event: CalEvent, join: boolean): void | Promise<void>
   recent(): { id: string; title: string; startedAt: number }[]; elapsed(): number; now?: () => number
+  mics: ReturnType<typeof hookMics>
   /** the computer: a Mac's template icon and timer title, a colour icon elsewhere */
   os?: string
   /** Linux: whether a tray host is there to show the icon */
@@ -57,6 +60,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   let tray: Tray | undefined
   let items: TrayItem[] = []
   let events: CalEvent[] = []
+  let mics: MicsView | undefined, micRevision = 0
   let fallingBehindId: string | undefined
   const now = d.now ?? Date.now
   const recordEvent = async (eventId: string, join: boolean) => {
@@ -72,6 +76,10 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     else if (id === 'ask') d.ask()
     else if (id === 'settings') d.settings()
     else if (id.startsWith('note:')) d.openNote(id.slice(5))
+    else if (id.startsWith('mic:')) {
+      try { if (!d.mics.setMic(id.slice(4) || null)) void refreshMics() }
+      catch (error) { console.error('Menu bar microphone change failed', error); void refreshMics() }
+    }
     else if ((id === 'record' || id === 'join') && eventId && !m && showNextMeeting) {
       void recordEvent(eventId, id === 'join').catch(error => console.error('Menu bar event action failed', error))
     }
@@ -107,7 +115,8 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     if (l.tooltip !== lastTooltip) { tray.setToolTip(l.tooltip); lastTooltip = l.tooltip }
   }
   const template = (list: TrayItem[]): MenuItemConstructorOptions[] => list.map(i => i.id === 'sep' ? { type: 'separator' }
-    : { label: i.label, enabled: i.enabled, accelerator: i.accelerator, ...(i.submenu ? { submenu: template(i.submenu) } : { click: () => act(i.id, i.eventId) }) })
+    : { label: i.label, sublabel: i.sublabel, enabled: i.enabled, accelerator: i.accelerator, ...(i.checked === undefined ? {} : { type: 'radio', checked: i.checked }),
+      ...(i.submenu ? { submenu: template(i.submenu) } : { click: () => act(i.id, i.eventId) }) })
   const refresh = () => {
     const m = activeMeeting()
     const paused = !!m && recordingPaused(m.id)
@@ -116,11 +125,19 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     const at = now()
     if (m?.id !== fallingBehindId) fallingBehindId = undefined
     const fallingBehind = !!m && fallingBehindId === m.id && d.recordingIndicatorVisible?.() === false
-    items = trayItems(m ? { id: m.id, title: m.title, paused, fallingBehind } : null, showNextMeeting ? nextTrayEvent(events, at) : undefined, d.recent(), at, os, systemTrayTime)
+    items = trayItems(m ? { id: m.id, title: m.title, paused, fallingBehind } : null, showNextMeeting ? nextTrayEvent(events, at) : undefined, d.recent(), at, os, systemTrayTime, mics)
     if (!tray) return
     tray.setContextMenu(Menu.buildFromTemplate(template(items)))
     updateLook()
   }
+  const refreshMics = async () => {
+    const revision = ++micRevision
+    try {
+      const result = await d.mics.read()
+      if (revision === micRevision) { mics = result; refresh() }
+    } catch (error) { console.warn('Menu bar microphones unavailable', error) }
+  }
+  const refreshMenu = () => { refresh(); if (tray) void refreshMics() }
   const setVisible = (on: boolean) => {
     visible = on
     if (!on || !d.show) {
@@ -131,11 +148,12 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     } else if (!tray) {
       iconName = themedIcon(look(activeMeeting()).icon)
       tray = new Tray(image(iconName))
-      tray.on('mouse-down', refresh)
+      tray.on('mouse-down', refreshMenu)
+      if (os !== 'darwin') tray.on('right-click', refreshMenu)
       // Windows: a left click opens Faisselle and a right click shows the menu (Linux trays mostly show the menu)
       if (os !== 'darwin') tray.on('click', () => d.open())
     }
-    refresh()
+    refreshMenu()
   }
   let calendarRevision = 0
   const refreshCalendar = async () => {
@@ -148,7 +166,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
       console.warn('Menu bar calendar unavailable', error)
     }
   }
-  setVisible(visible)
+  const offMics = d.mics.onChange(() => { if (tray) void refreshMics() })
   void d.host?.().then((yes) => {
     hosted = yes
     if (!yes) console.warn('TRAY no tray host here (GNOME needs the AppIndicator extension): closing the window minimises it')
@@ -158,13 +176,16 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     clearTimeout(calendar)
     calendar = setTimeout(tick, 60_000 - now() % 60_000).unref()
     updateLook()
+    if (tray) void refreshMics()
     void refreshCalendar()
   }
   tick()
+  setVisible(visible)
   powerMonitor.on('resume', tick)
   if (os !== 'darwin') nativeTheme.on('updated', updateLook)
   app.on('will-quit', () => {
     clearInterval(clock); clearTimeout(calendar); clearTimeout(boundary); powerMonitor.off('resume', tick)
+    offMics(); micRevision++
     if (os !== 'darwin') nativeTheme.off('updated', updateLook)
   })
   onMeetingChange(refresh)
@@ -178,7 +199,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   })
   return {
     setVisible, setShowNextMeeting: (on: boolean) => { showNextMeeting = on; refresh() },
-    refresh, refreshCalendar, items: () => { refresh(); return items.map((i) => i.label) },
+    refresh, refreshCalendar, refreshMics, items: () => { refresh(); return items.map((i) => i.label) },
     /** the pill or notch came on or went off screen: the title and icon only, so an open menu isn't rebuilt */
     indicatorChanged: updateLook,
     click: (id: TrayItem['id']) => act(id, items.find(i => i.id === id)?.eventId),

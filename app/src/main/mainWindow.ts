@@ -13,6 +13,10 @@ export function keepMainWindow(window: BrowserWindow, d: { background: boolean; 
   lift?: boolean
   /** left maximized: maximize() shows a hidden window at once, an empty pane before its first paint, so it waits for the first show */
   maximize?: boolean }) {
+  const chrome = () => window.webContents.send('window:fullscreen', window.isFullScreen())
+  window.on('enter-full-screen', chrome)
+  window.on('leave-full-screen', chrome)
+  window.webContents.on('did-finish-load', chrome)
   let ready = false, requested = false, foreground = false, maximize = d.maximize === true
   const show = (bringForward = false) => {
     if (d.background || window.isDestroyed()) return

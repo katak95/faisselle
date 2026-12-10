@@ -131,7 +131,7 @@ Meeting data stays local; Faisselle goes online for model downloads and update c
 
 <br>
 
-> At least 8 GB. Faisselle checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Faisselle can usually run a larger notes model that writes better notes.
+> At least 8 GB. Faisselle checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Faisselle can usually run a larger notes model that writes better notes. You don’t need a graphics card: without one, Faisselle runs on the processor.
 
 </details>
 
@@ -206,6 +206,14 @@ Meeting data stays local; Faisselle goes online for model downloads and update c
 <br>
 
 > You can record calls in any app because Faisselle captures your microphone and system audio. Call detection covers Zoom, Teams and Meet. On Mac, Faisselle can also read their speaker names with Accessibility permission, when the call app shows who is speaking.
+
+</details>
+
+<details><summary><strong>Does Faisselle do speaker diarization and speaker recognition?</strong></summary>
+
+<br>
+
+> Yes. After a meeting, Faisselle tells people apart by their voices (speaker diarization) and labels them Speaker 1, Speaker 2 and so on. It works on calls and in in-person meetings where everyone shares one laptop microphone. On calls, names from Zoom, Teams and Meet come first, and voices fill in the rest. It all runs on your computer with a small model, about 100 MB, and voices aren’t kept after the meeting. Turn **Tell speakers apart** on or off in **Settings**.
 
 </details>
 

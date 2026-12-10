@@ -1,3 +1,4 @@
+import { PopupLayer } from './PopupLayer'
 import { attendeeSuggestions, searchPersonKey } from '../../../shared/searchPeople'
 import { usePopoverPresence } from '../motion'
 import { attendeePrivacy, emailName, groupPeople, initials, personEmail } from '../../../shared/people'
@@ -64,7 +65,7 @@ export function People({ m }: { m: Meeting }) {
 
   return (
     <div className="relative">
-      <button ref={chip} data-testid="note-attendees" aria-label={label} aria-haspopup="dialog" aria-expanded={!!open} onClick={e => setOpen(open ? false : e.timeStamp)}
+      <button ref={chip} data-testid="note-attendees" data-empty={!m.attendees.some(p => !same(p.name, me)) || undefined} aria-label={label} aria-haspopup="dialog" aria-expanded={!!open} onClick={e => setOpen(open ? false : e.timeStamp)}
         title={m.attendees.map(a => a.email ? `${a.name} <${a.email}>` : a.name).join(', ') || undefined}
         className="note-chip flex items-center gap-1.5 rounded-md border border-line px-2.5 text-[13px] text-muted">
         <span data-testid="note-attendees-summary" className="flex items-center gap-1.5"><Users size={14} aria-hidden="true" /><span>{names}{more > 0 && <> {compactCount(more)}</>}</span></span>
@@ -112,7 +113,7 @@ function Card({ m, me, motionProps, chip, onClose }: { m: Meeting; me: string; m
     // A save can return before the meeting refresh moves or merges the row.
     if (m.attendees !== target.before) focusAfterEdit.current = null
   }, [editing, m.attendees, motionProps.inert])
-  useNotePopover(card, chip, onClose, !motionProps.inert)
+  const mountCard = useNotePopover(card, chip, onClose, !motionProps.inert)
   useEffect(() => { card.current?.querySelector('[role="option"][aria-selected="true"]')?.scrollIntoView({ block: 'nearest' }) }, [active])
   useEffect(() => { if (adding) input.current?.focus({ preventScroll: true }) }, [adding])
   const change = async (action: 'add' | 'remove', p: Person, index?: number) => {
@@ -150,8 +151,8 @@ function Card({ m, me, motionProps, chip, onClose }: { m: Meeting; me: string; m
   const groups = groupPeople<{ p: Person; i: number; mine?: boolean }>([{ p: { name: me || t('Me'), email: m.ownEmail ?? null }, i: -1, mine: true }, ...others])
 
   return (
-    <div ref={card} data-testid="people-card" {...motionProps} data-anchor="start" role="dialog" aria-label={t('People')} onKeyDown={key}
-      className="people-card menu-entry absolute start-0 top-full z-30 mt-2 w-[min(340px,calc(100vw-48px))] rounded-lg border border-line bg-float text-ink shadow-[var(--shadow)]">
+    <PopupLayer anchor={chip} align="start"><div ref={mountCard} data-testid="people-card" {...motionProps} data-anchor="start" role="dialog" aria-label={t('People')} onKeyDown={key}
+      className="people-card menu-entry w-[min(340px,calc(100vw-48px))] rounded-lg border border-line bg-float text-ink shadow-[var(--shadow)]">
       {editing ? <AttendeeEditor person={editing.p} onSave={save} onCancel={() => showList(editing.p)} /> : <>
         <div data-testid="people-list" className="people-list grouped-people overflow-y-auto p-1.5">
           {groups.map(group => <section key={group.domain} aria-label={group.label || t('Other people')}>
@@ -193,7 +194,7 @@ function Card({ m, me, motionProps, chip, onClose }: { m: Meeting; me: string; m
         </p>}
         </div>
       </>}
-    </div>
+    </div></PopupLayer>
   )
 }
 

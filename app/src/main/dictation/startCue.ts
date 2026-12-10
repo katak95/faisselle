@@ -1,41 +1,47 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { readWav } from '../asr/speedCheck'
 
 const RATE = 16000
-const SYSTEM_START = '/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/siri/jbl_begin.caf'
+const FILE = 'dictation-start.wav'
 let reference: Float32Array | null | undefined
 
-// Apple's start cue is interleaved Float32 PCM. Read the data chunk so the reference includes the actual decay.
-function systemStartCue(): Float32Array | null {
+/** Faisselle's start sound (resources/sounds, made by scripts/dictation-sounds.py): the file both helpers play */
+function startCuePath(): string | undefined {
+  return [
+    process.resourcesPath && join(process.resourcesPath, 'sounds', FILE),
+    join(__dirname, '../../resources/sounds', FILE),
+    join(__dirname, '../../../resources/sounds', FILE),
+  ].find((c): c is string => !!c && existsSync(c))
+}
+
+// The reference is the whole file at 16 kHz, so it includes the actual decay. A 16-bit WAV, its fmt chunk first.
+function bundledStartCue(): Float32Array | null {
   if (reference !== undefined) return reference
   reference = null
+  const path = startCuePath()
+  if (!path) return null
   try {
-    const file = readFileSync(SYSTEM_START)
-    if (file.length < 52 || file.toString('ascii', 0, 4) !== 'caff' || file.toString('ascii', 8, 12) !== 'desc' ||
-        file.toString('ascii', 28, 32) !== 'lpcm' || file.readUInt32BE(32) !== 3 || file.readUInt32BE(48) !== 32) return null
-    const rate = file.readDoubleBE(20), channels = file.readUInt32BE(44)
-    if (!(rate >= RATE && rate <= 192000 && channels >= 1 && channels <= 8) || file.readUInt32BE(36) !== 4 * channels) return null
-    for (let pos = 8; pos + 12 <= file.length;) {
-      const size = Number(file.readBigInt64BE(pos + 4))
-      if (size < 0 || size > file.length - pos - 12) break
-      if (size >= 4 && file.toString('ascii', pos, pos + 4) === 'data') {
-        const frames = Math.floor((size - 4) / (4 * channels))
-        const mono = new Float32Array(Math.ceil(frames * RATE / rate))
-        for (let i = 0; i < mono.length; i++) {
-          const at = pos + 16 + Math.floor(i * rate / RATE) * channels * 4
-          for (let c = 0; c < channels; c++) mono[i] += file.readFloatLE(at + c * 4) / channels
-        }
-        reference = mono
-        break
-      }
-      pos += 12 + size
-    }
+    const file = readFileSync(path)
+    const rate = file.toString('ascii', 12, 16) === 'fmt ' ? file.readUInt32LE(24) : 0
+    if (rate < RATE || rate > 192000) return null
+    const played = readWav(file)
+    reference = Float32Array.from({ length: Math.ceil(played.length * RATE / rate) }, (_, i) => played[Math.floor(i * rate / RATE)])
   } catch { /* A missing or unreadable reference leaves the fallback matcher and speech gate available. */ }
   return reference
 }
 
+/** Purr's length: the Mac plays it when the start cue file is missing */
+const PURR_MS = 760
+
+/** How long the start cue plays: the file that plays, read whole (the helper waits for its end). */
+export function startCueMs(cue = bundledStartCue()): number {
+  return cue?.length ? Math.ceil(cue.length * 1000 / RATE) : PURR_MS
+}
+
 function findEcho(samples: Float32Array, expected: number, cue: Float32Array, span: number) {
   const min = Math.max(expected - RATE / 10, -cue.length), max = Math.min(expected + RATE, samples.length)
-  let best = 0.85 ** 2, match: { onset: number; gain: number } | undefined
+  let best = 0.85 ** 2, match: { onset: number; gain: number; score: number } | undefined
   for (let offset = min; offset <= max; offset++) {
     for (let part = 0; part < cue.length; part += span) {
       const from = Math.max(part, -offset), to = Math.min(part + span, cue.length, samples.length - offset)
@@ -50,20 +56,21 @@ function findEcho(samples: Float32Array, expected: number, cue: Float32Array, sp
       // A steady microphone level can resemble the cue's quiet fade-in.
       const varying = sum * sum < 0.9 * count * xx
       const score = varying && yy ? xy * xy / (xx * yy) : 0
-      if (score > best) { best = score; match = { onset: offset, gain: xy / yy } }
+      if (score > best) { best = score; match = { onset: offset, gain: xy / yy, score } }
     }
   }
   return match
 }
 
 /** Subtract the speaker echo across its actual duration, keeping simultaneous speech and its timing. */
-export function removeStartCue(samples: Float32Array, expected: number, cue = systemStartCue()): boolean {
+export function removeStartCue(samples: Float32Array, expected: number, cue = bundledStartCue()): boolean {
   if (!cue?.length) return false
-  // Prefer the whole cue. Smaller sections can identify it when a word overlaps the loudest note.
+  // The whole cue, or a section of it when a word overlaps the rest: the best fit wins. A tone still fits a couple of
+  // samples off, and a word over its tail can tip the whole cue's fit there, where a clean section fits exactly.
   let match
   for (const parts of [1, 2, 3]) {
-    match = findEcho(samples, expected, cue, Math.ceil(cue.length / parts))
-    if (match) break
+    const fit = findEcho(samples, expected, cue, Math.ceil(cue.length / parts))
+    if (fit && (!match || fit.score > match.score)) match = fit
   }
   if (!match) return false
   const { onset, gain } = match

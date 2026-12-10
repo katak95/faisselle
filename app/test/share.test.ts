@@ -139,8 +139,8 @@ describe('share:copy', () => {
     expect(await call('share:copy', 'm', 'transcript', 'mine')).toBe('nothing')
     expect(written).toHaveLength(0)
   })
-  it('does not substitute My notes for an explicitly emptied Enhanced result', async () => {
-    store.notes = () => ({ mine: 'unrelated My notes', enhanced: '', edited: true })
+  it.each(['', '  \n ', '# ', '## ', '### ', '## \n\n### '])('does not copy a header or substitute My notes for an emptied Enhanced result (%j)', async enhanced => {
+    store.notes = () => ({ mine: 'unrelated My notes', enhanced, edited: true })
     expect(await call('share:copy', 'm', 'notes', 'enhanced')).toBe('nothing')
     expect(written).toHaveLength(0)
     expect(await call('share:save', 'm', 'enhanced')).toBe('saved')

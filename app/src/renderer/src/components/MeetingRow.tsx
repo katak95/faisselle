@@ -12,6 +12,7 @@ import type { FolderMemberships } from '../folderSelection'
 import { toasts } from './TrashToast'
 import { useRecordingControls } from '../useRecordingControls'
 import { RecordingMenuItems } from './RecordingMenuItems'
+import { MicrophoneSubmenu } from './MicMenu'
 
 /** Metadata and actions share the trailing column without moving the row content. */
 export function MeetingRow({ id, recording, paused = false, children, selected, targets, memberships, busy, onSelect, onClick, onTrash }: {
@@ -40,7 +41,7 @@ export function MeetingRow({ id, recording, paused = false, children, selected, 
     const popup = menu.current
     const anchor = open === 'button' ? button.current : { getBoundingClientRect: () => new DOMRect(open.x, open.y, 0, 0), contextElement: row.current! }
     let live = true, focus = true
-    const update = () => { void computePosition(anchor, popup, { strategy: 'fixed', placement: open === 'button' ? 'bottom-end' : 'bottom-start', middleware: [offset(open === 'button' ? 6 : 0), flip(), shift({ padding: 8 })] }).then(({ x, y }) => {
+    const update = () => { void computePosition(anchor, popup, { strategy: 'fixed', placement: open === 'button' ? 'bottom-end' : 'bottom-start', middleware: [offset(open === 'button' ? 6 : 0), flip({ padding: 8 }), shift({ padding: 8, crossAxis: true })] }).then(({ x, y }) => {
       if (!live) return
       Object.assign(popup.style, { left: `${x}px`, top: `${y}px`, visibility: 'visible' })
       if (focus) { focus = false; popup.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)')?.focus({ preventScroll: true }) }
@@ -79,6 +80,7 @@ export function MeetingRow({ id, recording, paused = false, children, selected, 
         {!selected && <><button role="menuitem" data-testid="meeting-select" onClick={() => { onSelect(); close() }}><ListChecks size={15} aria-hidden="true" />{t('Select')}</button><div role="separator" className="meeting-menu-divider" /></>}
         <button role="menuitem" aria-haspopup="menu" onClick={() => setInFolders(true)}><FolderIcon size={15} aria-hidden="true" /><span className="flex-1">{selected ? t('Add {count} meetings to folder', { count: targets.length }) : t('Add to folder')}</span><ChevronRight size={14} aria-hidden="true" className="rtl:-scale-x-100" /></button>
         <button role="menuitem" data-testid="past-note-trash" disabled={busy || (recording && !selected)} title={recording ? t('Stop the recording first') : undefined} className="text-danger" onClick={() => { close(); onTrash(targets) }}><Trash2 size={15} aria-hidden="true" />{selected ? t('Move {count} meetings to Trash', { count: targets.length }) : t('Move to Trash')}</button>
+        {recording && <><div role="separator" className="workspace-menu-divider" /><MicrophoneSubmenu onClose={close} /></>}
       </>}
     </div>, document.body)}
     {namingFolder && <FolderName onDone={(made) => {

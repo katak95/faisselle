@@ -1,10 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import { toasts } from '../src/renderer/src/components/TrashToast'
+import { PopupLayer } from '../src/renderer/src/components/PopupLayer'
 import { People } from '../src/renderer/src/components/People'
 import type { Meeting } from '../src/shared/types'
 
 // Exercise grouped row callbacks with original indices without a browser.
 const hooks = vi.hoisted(() => ({ values: [] as any[], index: 0 }))
+vi.mock('../src/renderer/src/components/PopupLayer', () => ({ PopupLayer: ({ children }: { children: React.ReactNode }) => children }))
 vi.mock('react', async original => ({ ...await original<typeof import('react')>(),
   useState: (initial: any) => {
     const index = hooks.index++
@@ -77,7 +79,7 @@ it('retains keyboard entry for adding attendees and Escape dismissal', async () 
   await Promise.resolve(); await Promise.resolve()
   expect(changeAttendee).toHaveBeenCalledWith('note', 'add', { name: 'Additional attendee', email: 'attendee@beta.example' }, undefined)
   expect(byId('people-add').props.value).toBe('')
-  render().props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() })
+  nodes(render()).find(n => n.props?.['data-testid'] === 'people-card').props.onKeyDown({ key: 'Escape', nativeEvent: {}, preventDefault: vi.fn(), stopPropagation: vi.fn() })
   expect(close).toHaveBeenCalledOnce()
 })
 it('groups the self row by the saved event address, even with no attendee of the same name', () => {
@@ -128,4 +130,22 @@ it.each([null, 'one@zeta.example'])('opens a dedicated form from the name or pen
   }
   expect(renameAttendee).not.toHaveBeenCalled()
   expect(changeAttendee).not.toHaveBeenCalled()
+})
+
+it('ports the editable people card above the scrolling page and Agenda', () => {
+  const tree = setup().render()
+  expect(tree.type).toBe(PopupLayer)
+  expect(tree.props.align).toBe('start')
+  expect(nodes(tree).find(n => n.props?.['data-testid'] === 'people-card').props.className).not.toMatch(/\babsolute\b/)
+})
+
+it.each([
+  { people: [], empty: true },
+  { people: [attendees[2]], empty: true },
+  { people: [attendees[0]], empty: undefined },
+  { people: attendees, empty: undefined },
+])('marks the attendees chip as empty only when no other people are shown (%j)', ({ people, empty }) => {
+  hooks.values = [false, 'Self']; hooks.index = 0
+  const chip = nodes(People({ m: { ...meeting, attendees: people } })).find(n => n.props?.['data-testid'] === 'note-attendees')
+  expect(chip.props['data-empty']).toBe(empty)
 })

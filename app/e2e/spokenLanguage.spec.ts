@@ -23,6 +23,7 @@ test('the spoken language picker: English only by default, another language or A
   try {
     await page.locator('#workspace-actions').getByRole('button', { name: 'Record', exact: true }).click()
     await expect(page.getByTestId('note-state')).toHaveAttribute('data-state', 'recording')
+    await page.getByTestId('note-transcript-toggle').click()
     await expect(page.getByTestId('spoken-name')).toHaveText('English')
     // whisper is told English, nothing is detected
     await expect.poll(async () => (await languages(app)).length, { timeout: 30_000 }).toBeGreaterThan(0)
@@ -135,6 +136,7 @@ test('the spoken language picker: English only by default, another language or A
   const b = await launch(a.userData)
   try {
     await b.page.locator('#workspace-actions').getByRole('button', { name: 'Record', exact: true }).click()
+    await b.page.getByTestId('note-transcript-toggle').click()
     await expect(b.page.getByTestId('spoken-name')).toHaveText('Auto')
     await expect.poll(async () => (await languages(b.app)).length, { timeout: 30_000 }).toBeGreaterThan(0)
     expect(new Set(await languages(b.app))).toEqual(new Set(['auto']))
@@ -146,6 +148,7 @@ test('a language pinned: the interface\'s own comes first after Auto, and whispe
   try {
     await page.locator('#workspace-actions').getByRole('button', { name: 'Grabar', exact: true }).click()
     await expect(page.getByTestId('note-state')).toHaveAttribute('data-state', 'recording')
+    await page.getByTestId('note-transcript-toggle').click()
     await page.getByTestId('spoken-chip').click()
     // the list lands beneath the pointer: a second click without moving it picks nothing
     await page.getByTestId('spoken-multi').dblclick()

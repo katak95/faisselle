@@ -491,25 +491,23 @@ describe('hookCallNames', () => {
     expect(s.store.db.prepare('SELECT seen_names FROM people WHERE email = ?').get(email)!.seen_names).not.toContain('Jamie Quill')
   })
 
-  it('allows only one call name to claim an address', async () => {
+  it('leaves an address alone when two call names could be it', async () => {
     const email = 'jquill@example.test'
     const s = setup({ attendees: [{ name: email, email }] })
     s.start()
     s.emit(zoomLine(1_000_000, ['Jamie Quill', 'Jordan Quill']))
     s.stop(); s.transcribed()
     await s.hook.finished(s.m.id)
-    expect(s.store.meeting(s.m.id)!.attendees).toEqual([{ name: 'Jamie Quill', email }, { name: 'Jordan Quill', email: null }])
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([{ name: 'Jquill', email }, { name: 'Jamie Quill', email: null }, { name: 'Jordan Quill', email: null }])
   })
 
-  it('does not resolve an ambiguous name just because an earlier name claimed one candidate', async () => {
+  it('does not merge a sure name into an address an ambiguous name could also be', async () => {
     const s = setup({ attendees: ['jamie', 'jquill'].map(local => ({ name: `${local}@example.test`, email: `${local}@example.test` })) })
     s.start()
     s.emit(zoomLine(1_000_000, ['Jamie North', 'Jamie Quill']))
     s.stop(); s.transcribed()
     await s.hook.finished(s.m.id)
-    expect(s.store.meeting(s.m.id)!.attendees).toEqual([
-      { name: 'Jamie North', email: 'jamie@example.test' }, s.m.attendees[1], { name: 'Jamie Quill', email: null },
-    ])
+    expect(s.store.meeting(s.m.id)!.attendees).toEqual([...s.m.attendees, { name: 'Jamie North', email: null }, { name: 'Jamie Quill', email: null }])
   })
 
   it('never merges or adds the owner by their Mac name, configured name, or own email', async () => {
@@ -832,10 +830,27 @@ describe('callWindow: the call window seen, then gone', () => {
     s.at(1_040_000); s.emit({ t: 1_040_000, error: 'not-trusted' })
     expect(s.hook.callWindow(s.m.id)).toEqual({ goneMs: 0 })
   })
-  it('a Meet tab is not followed: switching tabs hides the call from the reader, and the browser lets go of the mic as soon as the call ends', () => {
+  // 12-09: a Meet call in Chrome ended (its tab went away, "no-call-window") and the recording ran on until stopped by
+  // hand: the Meet tab was not followed, and the browser leaving the mic alone waits for a quiet minute
+  const meetTile = (name: string): AxNode => { let n: AxNode = { r: 'AXStaticText', v: name }; for (let i = 0; i < 7; i++) n = { r: 'AXGroup', k: [n] }; return n }
+  const meetCall = (t: number, names: string[]): WatchLine => ({ t, app: 'com.google.Chrome', windows: [{ title: 'Meet - abc-defg-hij', tree: { r: 'AXWindow', k: [{ r: 'AXWebArea', k: names.map(meetTile) }] } }] })
+  it('a Meet tab with people that goes away is followed like a Zoom window, and said to be a tab (another tab in front hides it too)', () => {
     const s = setup({ app: 'Chrome' })
     s.start()
-    s.at(1_000_000); s.emit({ t: 1_000_000, app: 'com.google.Chrome', windows: [{ title: 'Meet - abc-defg-hij', tree: { r: 'AXWindow', k: [] } }] })
+    for (let t = 1_000_000; t <= 1_005_000; t += 500) { s.at(t); s.emit(meetCall(t, ['Dana Smith', 'Ann Lee'])) }
+    expect(s.hook.callWindow(s.m.id)).toEqual({ goneMs: 0, tab: true })
+    s.at(1_005_500); s.emit(meetCall(1_005_500, []))
+    for (let t = 1_006_000; t <= 1_016_000; t += 500) { s.at(t); s.emit({ t, app: 'com.google.Chrome', error: 'no-call-window' }) }
+    expect(s.hook.callWindow(s.m.id)).toEqual({ goneMs: 10_000, tab: true })
+    expect(s.logs).toContain('call names: the meet call window went away')
+    // back in front: not gone
+    s.at(1_016_500); s.emit(meetCall(1_016_500, ['Dana Smith', 'Ann Lee']))
+    expect(s.hook.callWindow(s.m.id)).toEqual({ goneMs: 0, tab: true })
+  })
+  it('a Meet tab never seen with people (the pre-join screen) is no evidence either way', () => {
+    const s = setup({ app: 'Chrome' })
+    s.start()
+    s.at(1_000_000); s.emit(meetCall(1_000_000, []))
     for (let t = 1_000_500; t <= 1_060_000; t += 500) { s.at(t); s.emit({ t, app: 'com.google.Chrome', error: 'no-call-window' }) }
     expect(s.hook.callWindow(s.m.id)).toBeNull()
   })

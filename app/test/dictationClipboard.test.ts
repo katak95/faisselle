@@ -16,7 +16,7 @@ function helper() {
   stdin.on('data', bytes => { input += bytes.toString() })
   vi.mocked(spawn).mockReturnValueOnce(child as unknown as ReturnType<typeof spawn>)
   return {
-    input: () => input, ready: (mode: string) => stdout.write(mode + '\n'),
+    input: () => input, ready: (mode: string) => stdout.write(mode + '\n'), say: (line: string) => stdout.write(line + '\n'),
     close(code: number) { stdout.end(); child.emit('close', code) },
   }
 }
@@ -99,6 +99,24 @@ it('leaves a successful copy in place and starts the next request as soon as the
   expect(first.input()).toBe('"first"\ncommit\n')
   expect(next.input()).toBe('"second"\ncommit\n')
   expect(spawn).toHaveBeenCalledTimes(2)
+})
+
+// Restoring the clipboard keeps the helper open half a second after its paste: the words are in, so the pill must not
+// wait for that. The next transfer still does, so it never takes the dictated text for the person's own clipboard.
+it('reports the paste the moment the helper sends it, and the next transfer waits for the helper to exit', async () => {
+  const first = helper(), next = helper(), writer = createDictationClipboard()
+  const a = writer.paste('first', new AbortController().signal, vi.fn(), { restoreClipboard: true })
+  const b = writer.copy('second')
+  await setImmediate()
+  first.ready('paste'); first.say('pasted')
+  expect(await a).toBe('pasted')
+  await setImmediate()
+  expect(spawn).toHaveBeenCalledTimes(1)
+  first.close(0)
+  await setImmediate()
+  expect(spawn).toHaveBeenCalledTimes(2)
+  next.ready('copy'); next.close(2)
+  expect(await b).toBe(true)
 })
 
 it.each(['copy', 'paste', 'showing-paste'])('cancels before the native clipboard write (%s)', async when => {

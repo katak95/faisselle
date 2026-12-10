@@ -184,14 +184,18 @@ private final class FixtureBoard: DictationPasteboard {
         let formats: [NSPasteboard.PasteboardType] = [.rtf, .png, .fileURL, binary]
         for (i, type) in formats.enumerated() { precondition(first.setData(Data([UInt8(i), 0, 255]), forType: type)) }
         board.pasteboardItems = [first, second]
-        var pasted = false, settled = false
+        var pasted = false, told = false, settled = false
         let restored = withDictationClipboard(board, text: "dictated", automatic: true, restoreClipboard: true,
             target: { .editable }, approve: { $0 }, paste: {
                 precondition(board.pasteboardItems?.first?.string(forType: .string) == "dictated")
                 pasted = true
                 return true
+            }, pasted: {
+                // the app hears of the paste before the clipboard is put back
+                precondition(pasted && !settled)
+                told = true
             }, settle: {
-                precondition(pasted && board.pasteboardItems?.first?.string(forType: .string) == "dictated")
+                precondition(told && board.pasteboardItems?.first?.string(forType: .string) == "dictated")
                 settled = true
             })
         precondition(restored == .pasted && settled)
@@ -205,7 +209,8 @@ private final class FixtureBoard: DictationPasteboard {
         ] {
             let copied = withDictationClipboard(board, text: "keep for manual paste", automatic: automatic,
                 pasteAutomatically: enabled, restoreClipboard: true, target: { focus }, approve: { _ in true },
-                paste: { accepts }, settle: { preconditionFailure("Copy-only results must never restore") })
+                paste: { accepts }, pasted: { preconditionFailure("Copy-only results never say pasted") },
+                settle: { preconditionFailure("Copy-only results must never restore") })
             precondition(copied == .copied && board.pasteboardItems?.first?.string(forType: .string) == "keep for manual paste")
         }
         let protectedCopy = withDictationClipboard(board, text: "sensitive", automatic: true, pasteAutomatically: false,
