@@ -20,7 +20,7 @@ Yogurt nimmt dein Mikrofon und den Ton des Anrufs auf, transkribiert das Gesprä
 
 ## Warum Yogurt?
 
-Unsere Gespräche sollten unsere Sache bleiben. Für gute Notizen sollte man weder fremde Server noch ein Konto brauchen. Deshalb haben wir Yogurt so gebaut, dass Aufnahme, Transkription und Zusammenfassung auf deinem Rechner laufen. Yogurt geht nur online, um Modelle herunterzuladen und nach Updates zu suchen.
+Unsere Gespräche sollten unsere Sache bleiben. Für gute Notizen sollte man weder fremde Server noch ein Konto brauchen. Deshalb haben wir Yogurt so gebaut, dass Aufnahme, Transkription und Zusammenfassung auf deinem Rechner laufen. Yogurt geht online, um Modelle herunterzuladen und nach Updates zu suchen, und wenn du eine Notiz teilen möchtest.
 
 ## Yogurt kennenlernen
 
@@ -61,7 +61,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 2. **Transkribieren.** Yogurt nutzt whisper.cpp und auf unterstützten Macs auch Apple SpeechAnalyzer.
 3. **Zusammenfassen und Fragen stellen.** Über llama.cpp läuft auf deinem Rechner ein Modell mit öffentlich verfügbaren Gewichten.
 
-Deine Meetingdaten bleiben auf deinem Rechner, und Yogurt geht nur online, um Modelle herunterzuladen und nach Updates zu suchen.
+Deine Meetingdaten bleiben auf deinem Rechner, sofern du keine Notiz teilst, und Yogurt geht online, um Modelle herunterzuladen und nach Updates zu suchen.
 
 <details><summary>Wo Yogurt deine Meetings, Aufnahmen, Einstellungen und Modelle speichert</summary>
 
@@ -117,7 +117,7 @@ Deine Meetingdaten bleiben auf deinem Rechner, und Yogurt geht nur online, um Mo
 
 <br>
 
-> Nein. Deine Aufnahmen, Transkripte und Notizen bleiben auf deinem Rechner, und da Yogurt keinen Server hat, der diese Daten empfängt, hat niemand bei Yogurt Einblick. Die KI-Modelle laufen auf deinem Rechner und lernen nicht aus deinen Meetings. Yogurt geht nur online, um Modelle herunterzuladen, nach Updates zu suchen und deinen Kalender abzurufen, falls du einen Kalenderlink hinterlegt hast.
+> Nein. Deine Aufnahmen, Transkripte und Notizen bleiben auf deinem Rechner, und die KI-Modelle laufen ebenfalls dort, sodass sie nicht aus deinen Meetings lernen. Niemand bei Yogurt kann sie lesen. Das Einzige, was uns erreichen kann, ist ein Freigabelink, den du selbst erstellst. Diese Kopie wird zuerst auf deinem Rechner verschlüsselt, und der Schlüssel erreicht unseren Server nie. Yogurt geht außerdem online, um Modelle herunterzuladen, nach Updates zu suchen, deinen Kalender abzurufen, falls du einen Kalenderlink hinterlegt hast, und deine Granola-Notizen abzurufen, wenn du Granola verbindest.
 
 </details>
 
@@ -125,7 +125,7 @@ Deine Meetingdaten bleiben auf deinem Rechner, und Yogurt geht nur online, um Mo
 
 <br>
 
-> Bei Yogurt bleibt alles auf deinem Rechner, denn Audioaufnahmen, Transkripte und Notizen werden nie hochgeladen, und Transkription und Zusammenfassung funktionieren offline. Damit eignet sich Yogurt für Kundengespräche, Therapiesitzungen, juristische Arbeit und Vorstandssitzungen, bei denen keine Audioaufnahmen in die Cloud gelangen dürfen. In den **Einstellungen** kannst du auch das Speichern von Audioaufnahmen ausschalten, und da Yogurt quelloffen ist, kann jeder die Funktionsweise überprüfen. Halte dich an die für dich geltenden Regeln zur Einwilligung in die Aufnahme.
+> Yogurt speichert deine Meetings auf deinem Rechner. Audioaufnahmen werden nie hochgeladen, und Transkription und Zusammenfassung funktionieren offline. Nichts aus einem Meeting erreicht uns, es sei denn, du erstellst einen Freigabelink dafür. Damit eignet sich Yogurt für Kundengespräche, Therapiesitzungen, juristische Arbeit und Vorstandssitzungen, bei denen keine Audioaufnahmen in die Cloud gelangen dürfen. In den **Einstellungen** kannst du auch das Speichern von Audioaufnahmen ausschalten, und da Yogurt quelloffen ist, kann jeder die Funktionsweise überprüfen. Informiere die Teilnehmer, bevor du sie aufnimmst, und hole ihre Einwilligung ein, wo das Gesetz es verlangt. Freigabelinks sind nicht für Patientenakten oder andere gesetzlich regulierte Informationen gedacht.
 
 </details>
 
@@ -215,7 +215,7 @@ Deine Meetingdaten bleiben auf deinem Rechner, und Yogurt geht nur online, um Mo
 
 <br>
 
-> Ja. Nach einem Meeting unterscheidet Yogurt Personen an ihrer Stimme (Speaker Diarization) und benennt sie als Sprecher 1, Sprecher 2 und so weiter. Das klappt bei Anrufen und bei Meetings vor Ort, in denen alle ein Laptop-Mikrofon teilen. Bei Anrufen gelten zuerst die Namen aus Zoom, Teams und Meet, die Stimmen ergänzen den Rest. Alles läuft auf deinem Computer mit einem kleinen Modell von etwa 100 MB, und Stimmen werden nach dem Meeting nicht aufbewahrt. **Sprechende unterscheiden** schaltest du in den **Einstellungen** ein oder aus.
+> Ja, bei Meetings vor Ort. Wenn du einen Raum mit einem Mikrofon aufnimmst, unterscheidet Yogurt die Personen nach dem Meeting an ihrer Stimme (Speaker Diarization) und benennt sie als Speaker 1, Speaker 2 und so weiter. Bei Anrufen werden deine Seite und die Gegenseite ohnehin getrennt aufgenommen, und die Namen kommen aus Zoom, Teams und Meet; zeigt die Anruf-App nicht, wer spricht, steht in der Zeile „Andere“. Alles läuft auf deinem Computer mit einem kleinen Modell von etwa 100 MB, und Stimmen werden nach dem Meeting nicht aufbewahrt. **Sprechende unterscheiden** schaltest du in den **Einstellungen** ein oder aus.
 
 </details>
 

@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { activeMeeting, onMeetingChange } from './meeting'
 import { execFile } from 'node:child_process'
 import { formatTrayTime, hasTrayHost, nextTrayEvent, trayItems, trayLook, type TrayItem } from './trayMenu'
-import { daysAgo, localeTag } from '../shared/dates'
+import { localeTag } from '../shared/dates'
 import { onLanguage } from '../shared/i18n'
 import { onRecordingEvent, recordingPaused } from './capture'
 import { matchesEvent, type CalEvent } from './calendar'
@@ -40,23 +40,24 @@ export const linuxTrayHost = (): Promise<boolean> => new Promise((done) => {
  * The menu says what is recording. Tests run without it on screen (show: false) and read the menu through items().
  */
 export function createTray(d: { show: boolean; visible?: boolean; showNextMeeting?: boolean; recordingIndicatorVisible?(): boolean
-  /** Faisselle's pill or notch is on screen now (widget.onScreen): a Mac's menu bar then leaves the timer to it */
-  recordingIndicatorShown?(): boolean; open(): void; newNote(): void; stop(id: string): void
+  open(): void; newNote(): void; stop(id: string): void
   pause(id: string, paused: boolean): void; ask(): void; settings(): void; openNote(id: string): void
   events(): Promise<CalEvent[]>; event(event: CalEvent, join: boolean): void | Promise<void>
   recent(): { id: string; title: string; startedAt: number }[]; elapsed(): number; now?: () => number
   mics: ReturnType<typeof hookMics>
-  /** the computer: a Mac's template icon and timer title, a colour icon elsewhere */
+  /** the computer: a Mac's template icon and calendar title, a colour icon elsewhere */
   os?: string
   /** Linux: whether a tray host is there to show the icon */
   host?: () => Promise<boolean>
+  namesHidden?(): boolean
 }) {
   const os = d.os ?? 'darwin'
   let visible = d.visible !== false, hosted = true, iconName = ''
+  /** hide when sharing, during a call: the icon is out of the menu bar until it ends */
+  let away = false
   let showNextMeeting = d.showNextMeeting !== false
   let lastTitle: string | undefined, lastTooltip: string | undefined
   let clock: NodeJS.Timeout | undefined
-  let boundary: NodeJS.Timeout | undefined
   let tray: Tray | undefined
   let items: TrayItem[] = []
   let events: CalEvent[] = []
@@ -67,7 +68,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     const candidates = (await d.events()).filter(e => matchesEvent(e, eventId))
     const at = now(), event = nextTrayEvent(candidates, at)
     if (!event || !showNextMeeting || activeMeeting() || (join && !event.url?.trim())) return
-    if (event.start <= at || daysAgo(event.start, at) === 0) return d.event(event, join)
+    return d.event(event, join)
   }
   const act = (id: TrayItem['id'], eventId?: string) => {
     const m = activeMeeting()
@@ -88,7 +89,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     else if (id === 'quit') quitByUser()
   }
   const look = (m: ReturnType<typeof activeMeeting>, next?: CalEvent, at = now()) =>
-    trayLook(os, m ? { paused: recordingPaused(m.id), indicatorShown: !!d.recordingIndicatorShown?.() } : null, m ? d.elapsed() : 0, next, at, systemTrayTime)
+    trayLook(os, m ? { paused: recordingPaused(m.id), eventId: m.eventId } : null, m ? d.elapsed() : 0, next, at, systemTrayTime, !d.namesHidden?.())
   const themedIcon = (name: string) => os !== 'darwin' && nativeTheme.shouldUseDarkColors ? name + '-dark' : name
   const image = (name: string) => {
     const icon = nativeImage.createFromPath(iconPath(name))
@@ -96,18 +97,9 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     return icon
   }
   const updateLook = () => {
-    clearTimeout(boundary)
     if (!tray) return
     const m = activeMeeting(), at = now()
-    const next = !m && showNextMeeting ? nextTrayEvent(events, at) : undefined
-    if (next) {
-      // Count down on the meeting's minute boundary, even for off-minute starts.
-      const untilStart = next.start - at
-      let untilChange = next.end - at
-      if (untilStart > 3_600_000) untilChange = untilStart - 3_600_000
-      else if (untilStart > 0) untilChange = untilStart % 60_000 || 60_000
-      if (untilChange < 60_000 - at % 60_000) boundary = setTimeout(updateLook, untilChange).unref()
-    }
+    const next = showNextMeeting ? nextTrayEvent(events, at, m) : undefined
     const l = look(m, next, at)
     const name = themedIcon(l.icon)
     if (name !== iconName) { tray.setImage(image(name)); iconName = name }
@@ -115,7 +107,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     if (l.tooltip !== lastTooltip) { tray.setToolTip(l.tooltip); lastTooltip = l.tooltip }
   }
   const template = (list: TrayItem[]): MenuItemConstructorOptions[] => list.map(i => i.id === 'sep' ? { type: 'separator' }
-    : { label: i.label, sublabel: i.sublabel, enabled: i.enabled, accelerator: i.accelerator, ...(i.checked === undefined ? {} : { type: 'radio', checked: i.checked }),
+    : { label: i.label, enabled: i.enabled, accelerator: i.accelerator, ...(i.checked === undefined ? {} : { type: 'radio', checked: i.checked }),
       ...(i.submenu ? { submenu: template(i.submenu) } : { click: () => act(i.id, i.eventId) }) })
   const refresh = () => {
     const m = activeMeeting()
@@ -125,7 +117,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
     const at = now()
     if (m?.id !== fallingBehindId) fallingBehindId = undefined
     const fallingBehind = !!m && fallingBehindId === m.id && d.recordingIndicatorVisible?.() === false
-    items = trayItems(m ? { id: m.id, title: m.title, paused, fallingBehind } : null, showNextMeeting ? nextTrayEvent(events, at) : undefined, d.recent(), at, os, systemTrayTime, mics)
+    items = trayItems(m ? { id: m.id, eventId: m.eventId, title: m.title, elapsedMs: d.elapsed(), paused, fallingBehind } : null, showNextMeeting ? events : undefined, d.recent(), at, os, systemTrayTime, mics)
     if (!tray) return
     tray.setContextMenu(Menu.buildFromTemplate(template(items)))
     updateLook()
@@ -140,8 +132,7 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   const refreshMenu = () => { refresh(); if (tray) void refreshMics() }
   const setVisible = (on: boolean) => {
     visible = on
-    if (!on || !d.show) {
-      clearTimeout(boundary)
+    if (!on || !d.show || away) {
       tray?.destroy()
       tray = undefined
       lastTitle = lastTooltip = undefined
@@ -175,16 +166,18 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   const tick = () => {
     clearTimeout(calendar)
     calendar = setTimeout(tick, 60_000 - now() % 60_000).unref()
-    updateLook()
+    refresh()
     if (tray) void refreshMics()
-    void refreshCalendar()
   }
+  const poll = setInterval(() => void refreshCalendar(), 5 * 60_000).unref()
+  const resume = () => { void refreshCalendar(); tick() }
+  void refreshCalendar()
   tick()
   setVisible(visible)
-  powerMonitor.on('resume', tick)
+  powerMonitor.on('resume', resume)
   if (os !== 'darwin') nativeTheme.on('updated', updateLook)
   app.on('will-quit', () => {
-    clearInterval(clock); clearTimeout(calendar); clearTimeout(boundary); powerMonitor.off('resume', tick)
+    clearInterval(clock); clearInterval(poll); clearTimeout(calendar); powerMonitor.off('resume', resume)
     offMics(); micRevision++
     if (os !== 'darwin') nativeTheme.off('updated', updateLook)
   })
@@ -200,11 +193,11 @@ export function createTray(d: { show: boolean; visible?: boolean; showNextMeetin
   return {
     setVisible, setShowNextMeeting: (on: boolean) => { showNextMeeting = on; refresh() },
     refresh, refreshCalendar, refreshMics, items: () => { refresh(); return items.map((i) => i.label) },
-    /** the pill or notch came on or went off screen: the title and icon only, so an open menu isn't rebuilt */
-    indicatorChanged: updateLook,
-    click: (id: TrayItem['id']) => act(id, items.find(i => i.id === id)?.eventId),
-    /** whether the person can see the icon (on in Settings, and a tray to show it in): closing hides the window only then */
-    shown: () => visible && hosted,
+    click: (id: TrayItem['id']) => act(id, items.flatMap(i => [i, ...(i.submenu ?? [])]).find(i => i.id === id)?.eventId),
+    /** hide when sharing, during a call: out of the menu bar, then back if it's on in Settings. Only a change moves it */
+    stepAside: (on: boolean) => { if (away !== on) { away = on; setVisible(visible) } },
+    /** whether the person can see the icon (on in Settings, not stepped aside, and a tray to show it in): closing hides the window only then */
+    shown: () => visible && hosted && !away,
     /** for tests: each item's shortcut */
     accelerators: () => Object.fromEntries(items.filter((i) => i.accelerator).map((i) => [i.label, i.accelerator])),
   }

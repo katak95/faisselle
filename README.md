@@ -18,7 +18,7 @@ Faisselle records your microphone and call audio, then transcribes and summarize
 
 ## Why
 
-Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. That's why we built Faisselle to record, transcribe and summarize on your computer. It goes online only to download models and check for updates.
+Our conversations should be our own business. Good notes shouldn't need third-party servers or an account. That's why we built Faisselle to record, transcribe and summarize on your computer. It goes online to download models and check for updates, and when you choose to share a note.
 
 ## Meet Faisselle
 
@@ -59,7 +59,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 2. **Transcribe.** Faisselle uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
 3. **Summarize and ask.** A local open-weight model runs through llama.cpp.
 
-Meeting data stays local; Faisselle goes online for model downloads and update checks.
+Meeting data stays local unless you share a note; Faisselle goes online for model downloads and update checks.
 
 <details><summary>Where your meetings, recordings, settings and models are stored</summary>
 
@@ -115,7 +115,7 @@ Meeting data stays local; Faisselle goes online for model downloads and update c
 
 <br>
 
-> No. Your recordings, transcripts and notes stay on your computer, and Faisselle has no server that receives them, so nobody at Faisselle can read them. The AI models run on your computer and don't learn from your meetings. Faisselle only goes online to download its models, check for updates and, if you add one, read your calendar link.
+> No. Your recordings, transcripts and notes stay on your computer, and the AI models run there too, so they don't learn from your meetings. Nobody at Faisselle can read them. The one thing that can reach us is a share link you choose to create. That copy is encrypted on your computer first, and the key never reaches our server. Faisselle also goes online to download its models, check for updates, read your calendar link if you add one, and fetch your Granola notes if you connect Granola.
 
 </details>
 
@@ -123,7 +123,7 @@ Meeting data stays local; Faisselle goes online for model downloads and update c
 
 <br>
 
-> Faisselle keeps everything on your computer: audio, transcripts and notes are never uploaded, and transcription and summaries run offline. That makes it a good fit for client calls, therapy sessions, legal work and board meetings where audio can't go to a cloud service. You can also turn off saving audio in **Settings**, and Faisselle is open source, so anyone can check what it does. Follow your own rules on getting consent to record.
+> Faisselle keeps your meetings on your computer. Audio is never uploaded, and transcription and summaries run offline. Nothing from a meeting reaches us unless you create a share link for it. That makes it a good fit for client calls, therapy sessions, legal work and board meetings where audio can't go to a cloud service. You can also turn off saving audio in **Settings**, and Faisselle is open source, so anyone can check what it does. Let people know before you record them, and get their consent where the law requires it. Share links aren't the place for patient records or other regulated information.
 
 </details>
 
@@ -213,7 +213,7 @@ Meeting data stays local; Faisselle goes online for model downloads and update c
 
 <br>
 
-> Yes. After a meeting, Faisselle tells people apart by their voices (speaker diarization) and labels them Speaker 1, Speaker 2 and so on. It works on calls and in in-person meetings where everyone shares one laptop microphone. On calls, names from Zoom, Teams and Meet come first, and voices fill in the rest. It all runs on your computer with a small model, about 100 MB, and voices aren’t kept after the meeting. Turn **Tell speakers apart** on or off in **Settings**.
+> Yes, for in-person meetings. When you record a room on one microphone, Faisselle tells people apart by their voices after the meeting (speaker diarization) and labels them Speaker 1, Speaker 2 and so on. On calls, your side and the other side are already recorded separately, and names come from Zoom, Teams and Meet; when the call app doesn’t say who is talking, the line shows as Them. It all runs on your computer with a small model, about 100 MB, and voices aren’t kept after the meeting. Turn **Tell speakers apart** on or off in **Settings**.
 
 </details>
 

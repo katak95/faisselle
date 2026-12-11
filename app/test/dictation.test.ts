@@ -137,6 +137,63 @@ describe('a dictation', () => {
     expect(d.type).toHaveBeenCalledWith('heard 2 s of Frigade', expect.any(AbortSignal), expect.any(Function))
   })
 
+  it('acknowledges release before speech detection, reading or paste and never sounds again on delivery', async () => {
+    let speech!: (present: boolean) => void, read!: (text: string) => void, paste!: (result: 'pasted') => void
+    const { d, s } = make({
+      hasSpeech: () => new Promise(resolve => { speech = resolve }),
+      read: () => new Promise(resolve => { read = resolve }),
+      paste: () => new Promise(resolve => { paste = resolve }),
+    })
+    s.press(); s.audio(second())
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    expect(d.doneSound).not.toHaveBeenCalled()
+    s.release()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+    expect(d.stopListening).toHaveBeenCalledBefore(d.doneSound)
+    expect(d.doneSound).toHaveBeenCalledBefore(d.hasSpeech)
+    expect(d.read).not.toHaveBeenCalled()
+    speech(true); await vi.advanceTimersByTimeAsync(0)
+    expect(d.type).not.toHaveBeenCalled()
+    read('A sample'); await vi.advanceTimersByTimeAsync(0)
+    expect(d.hide).not.toHaveBeenCalled()
+    paste('pasted'); await vi.advanceTimersByTimeAsync(0)
+    expect(d.hide).toHaveBeenCalledOnce()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+  })
+
+  it.each(['no speech', 'empty read'] as const)('closes quietly on %s after acknowledging release without another sound', async result => {
+    const { d, s } = make({
+      hasSpeech: async () => result !== 'no speech',
+      read: async () => '',
+    })
+    s.press(); s.audio(second())
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    s.release()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(views).toEqual([{ state: 'listening' }, { state: 'finishing' }])
+    expect(d.hide).toHaveBeenCalledOnce()
+    expect(s.active()).toBe(false)
+    expect(d.type).not.toHaveBeenCalled()
+    expect(d.save).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+  })
+
+  it.each(['read error', 'clipboard'] as const)('reports %s after acknowledging release without another sound', async failure => {
+    const { d, s } = make({
+      read: async () => { if (failure === 'read error') throw Error('fixture'); return 'A sample' },
+      paste: async () => 'failed',
+    })
+    s.press(); s.audio(second())
+    await vi.advanceTimersByTimeAsync(HOLD_MS)
+    s.release()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(views.at(-1)).toEqual({ state: 'error', problem: failure === 'clipboard' ? 'clipboard' : 'read' })
+    expect(d.hide).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
+  })
+
   it('a quick tap keeps listening until the next press; presses while the keys are still down count once', async () => {
     const { d, s } = make()
     s.press(); s.audio(second(2))
@@ -241,10 +298,10 @@ describe('a dictation', () => {
       expect(d.save).toHaveBeenCalledExactlyOnceWith('old words', 1000)
       // the new take is still listening: its pill, microphone and sounds are left alone
       expect(views.at(-1)).toEqual({ state: 'listening' })
-      expect(d.hide).not.toHaveBeenCalled(); expect(d.doneSound).not.toHaveBeenCalled(); expect(d.stopListening).toHaveBeenCalledOnce()
+      expect(d.hide).not.toHaveBeenCalled(); expect(d.doneSound).toHaveBeenCalledOnce(); expect(d.stopListening).toHaveBeenCalledOnce()
       await next('new words')
       expect(d.type.mock.calls.map(([text]) => text)).toEqual(['old words', 'new words'])
-      expect(d.doneSound).toHaveBeenCalledOnce()
+      expect(d.doneSound).toHaveBeenCalledTimes(2)
     })
 
     it('keeps the old words in Recent only when they come late, and never types them', async () => {
@@ -361,7 +418,7 @@ describe('a dictation', () => {
     expect(d.read).not.toHaveBeenCalled()
     expect(d.type).not.toHaveBeenCalled()
     expect(d.save).not.toHaveBeenCalled()
-    expect(d.doneSound).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
     expect(views).toEqual([{ state: 'listening' }, { state: 'finishing' }])
     expect(d.hide).toHaveBeenCalledOnce()
   })
@@ -457,6 +514,19 @@ describe('a dictation', () => {
     } finally { match.mockRestore() }
   })
 
+  it('gives speech detection and recognition every captured sample, starting with the first packet', async () => {
+    const first = Float32Array.from({ length: 1024 }, (_, i) => 0.08 * Math.cos(2 * Math.PI * 180 * i / 16000))
+    const rest = second()
+    const { d, s } = make()
+    s.press(); s.release()
+    s.audio(first, 5000)
+    s.audio(rest, 5064)
+    s.press(); await vi.runAllTimersAsync()
+    const all = Float32Array.of(...first, ...rest)
+    expect(d.hasSpeech.mock.calls[0][0]).toEqual(all)
+    expect(d.read.mock.calls[0][0]).toEqual(all)
+  })
+
   it('includes speech from the beginning after a quiet tail longer than 15 seconds', async () => {
     const { d, s } = make({ hasSpeech: async samples => samples[0] > 0.05 })
     s.press(); s.release(); s.audio(second())
@@ -477,7 +547,7 @@ describe('a dictation', () => {
     expect(d.read).not.toHaveBeenCalled()
     expect(d.type).not.toHaveBeenCalled()
     expect(d.save).not.toHaveBeenCalled()
-    expect(d.doneSound).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
   })
 
   it('suppresses delivery when the detector fails', async () => {
@@ -488,7 +558,7 @@ describe('a dictation', () => {
     expect(d.read).not.toHaveBeenCalled()
     expect(d.type).not.toHaveBeenCalled()
     expect(d.save).not.toHaveBeenCalled()
-    expect(d.doneSound).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
   })
 
   it('nothing said: nothing typed', async () => {
@@ -512,17 +582,13 @@ describe('a dictation', () => {
     expect(d.hide).toHaveBeenCalledOnce()
     expect(views.map(v => v.state)).not.toContain('copied')
     expect(views.some(v => v.state === 'error')).toBe(false)
-    if (result === 'secure') expect(d.doneSound).not.toHaveBeenCalled()
-    else {
-      expect(d.doneSound).toHaveBeenCalledOnce()
-      expect(d.hide).toHaveBeenCalledBefore(d.doneSound)
-    }
+    expect(d.doneSound).toHaveBeenCalledOnce()
+    expect(d.doneSound).toHaveBeenCalledBefore(d.type)
     expect(s.press()).toBeInstanceOf(AbortSignal)
     s.cancel()
   })
 
-  // the words were in the field while the pill still spun and the sound had yet to play (Eric, 12-09)
-  it('goes, with its done sound, the moment the words land; keeping them and model work come after', async () => {
+  it('hides the moment the words land; keeping them and model work come after', async () => {
     const { d } = make()
     let shownAtEnd: boolean | undefined
     const s = createDictation({ ...d, active: on => { if (!on) shownAtEnd = !d.hide.mock.calls.length } })
@@ -539,7 +605,7 @@ describe('a dictation', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(d.save).toHaveBeenCalledOnce()
     expect(views.at(-1)).toEqual({ state: 'error', problem: 'clipboard' })
-    expect(d.doneSound).not.toHaveBeenCalled()
+    expect(d.doneSound).toHaveBeenCalledOnce()
   })
 
   it('still pastes if saving the history fails', async () => {

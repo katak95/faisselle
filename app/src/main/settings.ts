@@ -41,6 +41,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   showInMenuBar?: boolean
   /** Show a meeting title beside the icon or in its tooltip. Defaults on. */
   showNextMeeting?: boolean
+  /** Request capture protection for every window; off unless enabled. */
+  hideWhenSharing?: boolean
   recordingIndicator?: RecordingIndicator
   /** The switch saved by earlier versions. */
   showRecordingPill?: boolean
@@ -75,6 +77,11 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   recordingsOffAt?: number
   /** the mic to record with (its Core Audio UID); Auto, the Mac's own input, when left out or not plugged in */
   mic?: string
+  micShortcut?: string
+  /** An optional global start/stop binding; absent means off. */
+  recordingShortcut?: string
+  /** An optional global binding that brings the main window forward; absent means off. */
+  openShortcut?: string
   /** Calendars excluded from Faisselle's agenda and meeting detection. Others stay visible. */
   hiddenCalendarIds?: string[]
   /** Hide events without a call link; off unless enabled. */
@@ -82,7 +89,7 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** names, products and acronyms to spell right in transcripts and notes (shared/jargon.ts) */
   jargon?: string[]
   /** Settings → Dictation: off until turned on; the shortcut as an Electron accelerator (shared/dictation.ts) */
-  dictation?: { on?: boolean; shortcut?: string; pasteDeferred?: boolean; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean }
+  dictation?: { on?: boolean; shortcut?: string; pasteDeferred?: boolean; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean; muteOthers?: boolean }
   /** the language people speak in meetings: English only unless 'multi' or another language's code (shared/spoken.ts) */
   spoken?: Spoken
   /** the default for newly written summaries; the meeting's language when left out */
@@ -130,22 +137,20 @@ export const keepsRecording = (s: Settings, endedAt: number | null): boolean =>
 
 export const autoUpdateOn = (s: Settings): boolean => s.autoUpdate !== false
 
-/** The Dock icon and the menu bar icon, as the person sees them: at least one stays visible, so the app always has an entry point. */
+/** The Dock icon and the menu bar icon, as the person sees them. A Mac may hide both: opening Faisselle again (Spotlight,
+ * Applications) brings its window back. */
 export type Visibility = { showInMenuBar: boolean; showInDock: boolean; recordingIndicator: RecordingIndicator }
-/** Restore the Dock if both entry points are hidden. A Mac needs its menu bar indicator to turn the background control off. */
 export function visibilityOf(s: Settings, os: string = process.platform): Visibility {
   const showInMenuBar = s.showInMenuBar !== false
   const choice = isRecordingIndicator(s.recordingIndicator) ? s.recordingIndicator : s.showRecordingPill === false ? 'off' : 'pill'
-  const unavailable = (choice === 'off' && os === 'darwin' && !showInMenuBar) || (choice === 'notch' && os !== 'darwin')
-  return { showInMenuBar, showInDock: !showInMenuBar || s.showInDock !== false, recordingIndicator: unavailable ? 'pill' : choice }
+  return { showInMenuBar, showInDock: s.showInDock !== false, recordingIndicator: choice === 'notch' && os !== 'darwin' ? 'pill' : choice }
 }
 
-/** Upgrade the old switch and repair conflicting icon settings in one atomic write. */
+/** Upgrade the old switch and repair a conflicting indicator in one atomic write. */
 export function migrateVisibility(file: string, s: Settings, os: string): Visibility {
   const visible = visibilityOf(s, os)
-  if (s.showRecordingPill !== undefined || (s.recordingIndicator && s.recordingIndicator !== visible.recordingIndicator) || (visible.showInDock && s.showInDock === false)) {
-    updateSettings(file, { showRecordingPill: undefined, recordingIndicator: visible.recordingIndicator === 'pill' ? undefined : visible.recordingIndicator,
-      ...(visible.showInDock && { showInDock: undefined }) })
+  if (s.showRecordingPill !== undefined || (s.recordingIndicator && s.recordingIndicator !== visible.recordingIndicator)) {
+    updateSettings(file, { showRecordingPill: undefined, recordingIndicator: visible.recordingIndicator === 'pill' ? undefined : visible.recordingIndicator })
   }
   return visible
 }

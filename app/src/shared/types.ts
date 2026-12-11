@@ -28,7 +28,7 @@ export type DeleteRecordingResult = 'deleted' | 'missing' | 'recording' | 'not-t
 export type Theme = 'light' | 'dark' | 'system'
 export type RecordingIndicator = 'pill' | 'notch' | 'off'
 export const isRecordingIndicator = (value: unknown): value is RecordingIndicator => value === 'pill' || value === 'notch' || value === 'off'
-export type AppVisibility = 'both' | 'menu-bar' | 'dock'
+export type AppVisibility = 'both' | 'menu-bar' | 'dock' | 'none'
 /** The capture has stopped, but its final database state may still need an explicit retry. */
 export type MeetingView = Meeting & { stopSavePending?: true; paused?: true }
 export type FolderMeetingChoice = Pick<Meeting, 'id' | 'title' | 'startedAt'> & { inFolder: boolean }
@@ -140,7 +140,8 @@ export type YogurtApi = {
     draft(meetingId:string):Promise<Segment[]>
     onDraft(cb:(meetingId:string)=>void):()=>void
     onReplaced(cb:(meetingId:string)=>void):()=>void
-    run(meetingId:string,again:boolean):Promise<boolean>
+    canReread(meetingId:string):Promise<boolean>
+    run(meetingId:string,again:boolean,spoken?:import('./spoken').Spoken):Promise<boolean>
     stop(meetingId:string):Promise<void>
     /** the meeting's lines; hidden: the echo lines hidden after the meeting too (each marked hidden); last: only the latest lines */
     get(meetingId: string, o?: { hidden?: boolean; last?: number }): Promise<Segment[]>
@@ -174,6 +175,15 @@ export type YogurtApi = {
     onChange(cb: (v: NoteView) => void): () => void
   }
   share: {
+    get(meetingId: string): Promise<import('./sharing').ShareView>
+    list(): Promise<import('./sharing').SharedLink[]>
+    create(meetingId: string, options: import('./sharing').ShareOptions): Promise<import('./sharing').ShareView>
+    update(meetingId: string, options?: import('./sharing').ShareUpdate): Promise<import('./sharing').ShareView>
+    stop(meetingId: string): Promise<import('./sharing').ShareView>
+    copyLink(meetingId: string): Promise<import('./sharing').ShareView>
+    retry(meetingId: string): Promise<import('./sharing').ShareView>
+    onProgress(cb: (id: string, phase: 'encrypting' | 'uploading') => void): () => void
+    onChange(cb: () => void): () => void
     /** opens the Mac share menu for the public Faisselle website, anchored in renderer CSS pixels */
     appLink(x: number, y: number): Promise<boolean>
     /** puts the notes or the transcript on the clipboard as text and HTML; nothing: there was nothing to copy */
@@ -183,13 +193,32 @@ export type YogurtApi = {
   }
   /** every meeting in one file and back (Settings): import adds the ones that are not here, never changes one that is */
   /** AI apps on this Mac reading meetings through MCP (Settings) */
+  recordingShortcut: {
+    settings(): Promise<import('./dictation').RecordingShortcutSettings>
+    set(shortcut: string): Promise<import('./dictation').RecordingShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
+  /** Settings: a global shortcut that brings the main window forward */
+  openShortcut: {
+    settings(): Promise<import('./dictation').RecordingShortcutSettings>
+    set(shortcut: string): Promise<import('./dictation').RecordingShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
+  micShortcut: {
+    settings(): Promise<MicShortcutSettings>
+    set(patch: { shortcut: string }): Promise<MicShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
   /** Settings → Dictation and its pill (shared/dictation.ts) */
   dictation: {
     settings(): Promise<import('./dictation').DictationSettings>
     pick(start: boolean): void
     fnSystemAction(): Promise<boolean | null>
     onFnPicked(cb: (valid: boolean) => void): () => void
-    set(patch: { on?: boolean; shortcut?: string; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean }): Promise<import('./dictation').DictationSettings>
+    set(patch: { on?: boolean; shortcut?: string; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean; muteOthers?: boolean }): Promise<import('./dictation').DictationSettings>
     history(): Promise<import('./dictation').Dictation[]>
     copy(id: string): Promise<boolean>
     remove(id: string): Promise<import('./dictation').Dictation[]>
@@ -202,8 +231,6 @@ export type YogurtApi = {
     micError(blocked: boolean): void
     size(problem: import('./dictation').DictationProblem, width: number, height: number): void
     onView(fn: (v: import('./dictation').DictationView) => void): () => void
-    /** the starting pill is on screen: the start sound waits for this */
-    painted(): void
     onLevel(cb: (packet: MeterPacket) => void): () => void
     onListen(fn: (on: boolean) => void): () => void
     onHistory(fn: () => void): () => void
@@ -335,6 +362,8 @@ export type YogurtApi = {
     setEnabled(id: string, enabled: boolean): Promise<boolean>
     setHideWithoutLink(hide: boolean): Promise<boolean>
     onChange(cb: () => void): () => void
+    /** Background event updates: refresh in place without clearing the current view. */
+    onEventsChange(cb: () => void): () => void
     comingUp(): Promise<{ status: CalendarStatus; events: CalEvent[] }>
     /** not asked yet: asks; turned off: opens the Mac's settings */
     connect(): Promise<CalendarStatus>
@@ -375,13 +404,14 @@ export type YogurtApi = {
     /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
     setMeetingReminders(value: MeetingReminders): Promise<void>
     setDetectMeetingsAutomatically(on: boolean): Promise<void>
-    get(): Promise<{ meetingReminders: MeetingReminders; detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; tellSpeakersApart: boolean; recordingIndicator: RecordingIndicator; notchAvailable: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
+    get(): Promise<{ meetingReminders: MeetingReminders; detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; tellSpeakersApart: boolean; hideWhenSharing: boolean; recordingIndicator: RecordingIndicator; notchAvailable: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
     setOpenAtLogin(on: boolean): Promise<void>
     setShowInMenuBar(on: boolean): Promise<void>
     setShowNextMeeting(on: boolean): Promise<void>
+    setHideWhenSharing(on: boolean): Promise<void>
     setRecordingIndicator(value: RecordingIndicator): Promise<void>
     onNotchAvailable(cb: (available: boolean) => void): () => void
     setAppVisibility(choice: AppVisibility): Promise<void>
@@ -439,6 +469,11 @@ export type YogurtApi = {
     /** null while the main window is not ready for workspace actions */
     setOpen(open: boolean | null): void
     onToggle(cb: () => void): () => void
+  }
+  pageUndo: {
+    setActive(active: boolean): void
+    onCommand(cb: (direction: 'undo' | 'redo') => void): () => void
+    native(direction: 'undo' | 'redo'): void
   }
   nav: {
     takeAsk(): Promise<boolean>
@@ -528,6 +563,8 @@ export type NoteView = {
   rewrittenFrom?: string
   /** My notes were just changed from the iPhone: what they replaced, so an open editor with no edits since takes them */
   mineFrom?: string
+  /** Another app replaced this side; an open editor accepts it only if it still shows the replaced text. */
+  replaced?: { side: NoteSide; from: string }
   /** latest acknowledged edit revision on each side; failed text is retained in main and overlaid above */
   saves?: Partial<Record<NoteSide, NoteSaveResult>>
 }
@@ -551,6 +588,7 @@ export type MicDevice = { id: string; name: string; isDefault: boolean }
 /** The mic picker: the mics, the chosen one (null: Auto), the name in use, and the default's name for Auto */
 export type MicsView = { devices: MicDevice[]; choice: string | null; using: string | null; defaultName: string | null }
 
+export type MicShortcutSettings = { shortcut: string; taken: boolean; available: boolean }
 /** What the recording widget shows: recording (time, hints) or the card after stopping */
 export type MicState = 'on' | 'muting' | 'off' | 'unmuting' | 'still-off' | 'unconfirmed' | 'restoring-off'
 export const micIsOff = (state?: MicState) => state === 'off' || state === 'still-off' || state === 'unmuting' || state === 'restoring-off'

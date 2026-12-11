@@ -8,6 +8,7 @@
 //   yogurt-mac computer-name         → {"name":string}: the name in System Settings, or empty if unavailable
 //   yogurt-mac calendar-status       → {"status":"granted"|"denied"|"notDetermined"}
 //   yogurt-mac calendar-auth         → asks once (the system's own prompt), then the status
+//   yogurt-mac calendar-watch        → "changed" at start and after each burst of EventKit changes, until stdin closes
 //   yogurt-mac events FROM TO        → meetings between two ISO dates (all-day and cancelled ones left out)
 //   yogurt-mac mic-apps              → [{"bundleId","name","pid","app"?}] of processes using audio input right now;
 //                                       app: the app the process sits inside, when that is another one
@@ -26,6 +27,7 @@
 //   yogurt-mac mic-devices           → {"devices":[{"uid","name","default":bool}]}: every microphone, and which one the Mac uses now
 //   yogurt-mac ax-auth               → asks for Accessibility once (the system's own prompt), then {"trusted":bool}
 //   yogurt-mac fn-watch [KEY]        → standalone Fn (or right-shift, right-option, right-command, right-control) down/up/cancel until stdin closes; requires Accessibility
+//   yogurt-mac escape-watch          → "escape" at each Escape key-down (not its repeats) until stdin closes; the key still reaches the app in front; requires Accessibility
 //   yogurt-mac held cmd,shift        → returns once one of those keys is let go (dictation's push to talk)
 //   yogurt-mac call-watch MS [--pid N]... ID...
 //                                    → one JSON line every MS ms until stdin closes: the call app's meeting windows as
@@ -68,6 +70,24 @@ func status() -> String {
 }
 
 func needAccess() { if status() != "granted" { fail("Faisselle doesn't have access to Calendar yet. Allow it in System Settings → Privacy & Security → Calendars.") } }
+
+func watchCalendar() {
+  DispatchQueue.global().async {
+    while !FileHandle.standardInput.availableData.isEmpty {}
+    exit(0)
+  }
+  let emit = { FileHandle.standardOutput.write(Data("changed\n".utf8)) }
+  var pending: DispatchWorkItem?
+  _ = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: store, queue: .main) { _ in
+    pending?.cancel()
+    let next = DispatchWorkItem(block: emit)
+    pending = next
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: next)
+  }
+  // A restarted listener also catches changes made while it was down.
+  emit()
+  dispatchMain()
+}
 
 // MARK: Core Audio
 
@@ -712,6 +732,31 @@ func watchFn(_ name: String) {
   withExtendedLifetime(watch) { CFRunLoopRun() }
 }
 
+// Dictation's Escape, only while it listens: each press is told, and the key goes on unchanged to the app in front (Faisselle's
+// own windows too). Two quickly throw the dictation away. A default tap like fn-watch's, so it needs only the Accessibility
+// grant paste uses (a listen-only tap needs Input Monitoring, a second permission); it never asks for either.
+private final class EscapeWatch { var tap: CFMachPort? }
+func watchEscape() {
+  guard AXIsProcessTrusted() else { exit(2) }
+  let watch = EscapeWatch()
+  let mask = CGEventMask(1) << CGEventType.keyDown.rawValue
+  guard let tap = CGEvent.tapCreate(tap: .cgSessionEventTap, place: .tailAppendEventTap, options: .defaultTap,
+    eventsOfInterest: mask, callback: { _, type, event, context in
+      if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+        if let context, let tap = Unmanaged<EscapeWatch>.fromOpaque(context).takeUnretainedValue().tap { CGEvent.tapEnable(tap: tap, enable: true) }
+      } else if type == .keyDown, event.getIntegerValueField(.keyboardEventKeycode) == Int64(kVK_Escape),
+        event.getIntegerValueField(.keyboardEventAutorepeat) == 0 {
+        FileHandle.standardOutput.write(Data("escape\n".utf8))
+      }
+      return Unmanaged.passUnretained(event)
+    }, userInfo: Unmanaged.passUnretained(watch).toOpaque()) else { exit(1) }
+  watch.tap = tap
+  CFRunLoopAddSource(CFRunLoopGetCurrent(), CFMachPortCreateRunLoopSource(nil, tap, 0), .commonModes)
+  CGEvent.tapEnable(tap: tap, enable: true)
+  DispatchQueue.global().async { while readLine() != nil {}; exit(0) }
+  withExtendedLifetime(watch) { CFRunLoopRun() }
+}
+
 func displayNotch() -> [String: Any] {
   let power = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IOPMrootDomain"))
   if power != IO_OBJECT_NULL {
@@ -739,6 +784,8 @@ case "computer-name":
   out(["name": name ?? ""])
 case "calendar-status":
   out(["status": status()])
+case "calendar-watch":
+  watchCalendar()
 case "calendar-auth":
   let done = DispatchSemaphore(value: 0)
   if #available(macOS 14.0, *) { store.requestFullAccessToEvents { _, _ in done.signal() } }
@@ -758,30 +805,44 @@ case "events":
   needAccess()
   guard args.count >= 3 else { fail("events FROM TO") }
   let from = date(args[1]), to = date(args[2])
-  // EventKit may start a remote sync if it considers one necessary; the following read is not a sync barrier.
-  store.refreshSourcesIfNecessary()
   let found = store.events(matching: store.predicateForEvents(withStart: from, end: to, calendars: nil))
-    .filter { !$0.isAllDay && $0.status != .canceled }
+    .filter { (!$0.isAllDay || args.dropFirst(3).contains("--include-all-day")) && $0.status != .canceled }
     .sorted { $0.startDate < $1.startDate }
   // A week of hidden calendars can fill the usual 200 rows before the next visible meeting.
   let events = args.dropFirst(3).contains("--full-range") ? found[...] : found.prefix(200)
   out(events.map { e in
+    // A moved event keeps its note (calendar.ts parseEvents): an occurrence keeps the id of its place in the series
+    // (occurrenceDate stays put when it is moved), and a one-off event says which event it is wherever it starts.
+    let own = e.eventIdentifier ?? e.title ?? "event"
+    let repeats = e.hasRecurrenceRules || e.isDetached
+    let slot: Date = repeats ? (e.occurrenceDate ?? e.startDate) : e.startDate
     var o: [String: Any] = [
-      "id": (e.eventIdentifier ?? e.title ?? "event") + ":" + iso.string(from: e.startDate),
+      "id": own + ":" + iso.string(from: slot),
       "title": e.title ?? "", "start": iso.string(from: e.startDate), "end": iso.string(from: e.endDate), "calendar": e.calendar.title,
       "calendarId": e.calendar.calendarIdentifier, "calendarSource": e.calendar.source.title,
     ]
+    if e.isAllDay { o["allDay"] = true }
+    if !repeats, let item = e.eventIdentifier { o["item"] = item }
+    // the id a moved occurrence was read with before (its start), so notes linked to that still find it
+    if slot != e.startDate { o["aliases"] = [own + ":" + iso.string(from: e.startDate)] }
+    // EventKit can give a moved occurrence an identifier of its own: its series (externalId) and original date still name it
+    if repeats { o["occurrence"] = iso.string(from: slot) }
     if let external = e.calendarItemExternalIdentifier, !external.isEmpty { o["externalId"] = external }
     if let l = e.location, !l.isEmpty { o["location"] = l }
     if let n = e.notes, !n.isEmpty { o["notes"] = String(n.prefix(2000)) }
     if let u = e.url { o["url"] = u.absoluteString }
     // the person using this Mac, apart: their address says which company they are with (Faisselle spells it right)
-    if let me = e.attendees?.first(where: { $0.isCurrentUser }) {
+    // EventKit can list the organizer separately from the invited attendees.
+    var participants = e.attendees ?? []
+    if let organizer = e.organizer, !participants.contains(where: { $0.url.absoluteString.lowercased() == organizer.url.absoluteString.lowercased() }) {
+      participants.append(organizer)
+    }
+    if let me = participants.first(where: { $0.isCurrentUser }) {
       if me.url.absoluteString.hasPrefix("mailto:") { o["me"] = String(me.url.absoluteString.dropFirst(7)) }
       if me.participantStatus == .declined { o["declined"] = true }
     }
     // everyone but the person using this Mac
-    o["attendees"] = (e.attendees ?? []).filter { !$0.isCurrentUser }.prefix(50).map { a -> [String: Any] in
+    o["attendees"] = participants.filter { !$0.isCurrentUser }.prefix(50).map { a -> [String: Any] in
       let mail = a.url.absoluteString.hasPrefix("mailto:") ? String(a.url.absoluteString.dropFirst(7)) : nil
       return ["name": a.name ?? mail ?? "", "email": mail as Any? ?? NSNull()]
     }
@@ -818,6 +879,7 @@ case "media-resume":
 case "ax-auth":
   out(["trusted": AXIsProcessTrustedWithOptions([kAXTrustedCheckOptionPrompt.takeUnretainedValue() as String: true] as CFDictionary)])
 case "dictation-sound":
+  let upAt = Date()
   guard args.count == 2, let (file, fallback) = ["start": ("dictation-start", "Purr"), "done": ("dictation-done", "Glass")][args[1]] else { fail("dictation-sound start|done") }
   // resources/sounds next to resources/bin, the same files Windows plays, at the level they were made at
   let url = Bundle.main.executableURL?.deletingLastPathComponent().deletingLastPathComponent()
@@ -832,9 +894,17 @@ case "dictation-sound":
     let playback = Completion()
     sound.delegate = playback
     if sound.play() {
+      let playAt = Date()
+      var heardAt: Date?
       withExtendedLifetime(sound) {
-        while !playback.finished { RunLoop.current.run(until: Date(timeIntervalSinceNow: 0.02)) }
+        while !playback.finished {
+          if heardAt == nil, sound.currentTime > 0 { heardAt = Date() }
+          RunLoop.current.run(until: Date(timeIntervalSinceNow: heardAt == nil ? 0.005 : 0.02))
+        }
       }
+      // up, asked to play, first seen playing (epoch ms): main logs them against the press
+      let ms = { (at: Date) in String(Int64(at.timeIntervalSince1970 * 1000)) }
+      FileHandle.standardError.write(("up \(ms(upAt)) play \(ms(playAt))" + (heardAt.map { " heard \(ms($0))" } ?? "") + "\n").data(using: .utf8)!)
     }
   }
 case "dictation-deliver":
@@ -843,6 +913,8 @@ case "dictation-deliver":
   exit(dictationClipboard(.general, automatic: args[1] != "copy", pasteAutomatically: args[1] == "paste", restoreClipboard: args.count == 3).rawValue)
 case "fn-watch":
   watchFn(args.count >= 2 ? args[1] : "fn")
+case "escape-watch":
+  watchEscape()
 case "held":
   // push to talk: ends once any of the shortcut's modifier keys (cmd, ctrl, alt, shift) is let go, at most 10 minutes
   guard args.count >= 2 else { fail("held KEYS") }
@@ -859,5 +931,5 @@ case "call-watch":
 case "mic-devices":
   out(["devices": inputDevices()])
 default:
-  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | calendars | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | dictation-deliver paste|copy|copy-only [restore] | dictation-sound start|done | fn-watch | held KEYS | call-watch MS [--pid N]... ID...")
+  fail("usage: yogurt-mac display-notch | computer-name | calendar-status | calendar-auth | calendar-watch | calendars | events FROM TO | mic-apps | mic-watch | running-apps ID... | browser-title ID | permissions | media-auth | mic-auth | audio-auth | media-pause | media-resume ID... | mic-devices | ax-auth | dictation-deliver paste|copy|copy-only [restore] | dictation-sound start|done | fn-watch | escape-watch | held KEYS | call-watch MS [--pid N]... ID...")
 }

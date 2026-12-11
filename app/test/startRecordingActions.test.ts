@@ -8,7 +8,7 @@ import { StartRecording, RecordingButton } from '../src/renderer/src/components/
 import { PreparedRecording } from '../src/renderer/src/components/PreparedRecording'
 import { MicrophoneSubmenu } from '../src/renderer/src/components/MicMenu'
 import { recordingChoices } from '../src/renderer/src/agenda'
-import { toasts } from '../src/renderer/src/components/TrashToast'
+import { retryToast, toasts } from '../src/renderer/src/components/TrashToast'
 import { setLanguage } from '../src/shared/i18n'
 import type { AgendaEvent, MicsView, WidgetView } from '../src/shared/types'
 
@@ -29,7 +29,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
 }))
 vi.mock('react-dom', () => ({ createPortal: (children: unknown) => children }))
 vi.mock('../src/renderer/src/dates', () => ({ useDay: () => new Date().toDateString() }))
-vi.mock('../src/renderer/src/components/TrashToast', () => ({ toasts: { add: vi.fn(), close: vi.fn() } }))
+vi.mock('../src/renderer/src/components/TrashToast', () => ({ retryToast: vi.fn(), toasts: { add: vi.fn(), close: vi.fn() } }))
 const now = new Date(2026, 10, 13, 12).getTime()
 const event = (id: string, start = now - 60_000, end = now + 30 * 60_000): AgendaEvent => ({ id, title: `Planning ${id}`, start, end, url: null, attendees: [{ name: 'Robin Vale', email: null }] })
 const start = vi.fn()
@@ -37,6 +37,7 @@ const day = vi.fn()
 const uploaded = vi.fn()
 const gone = vi.fn()
 let calendarChanged: () => void
+let calendarEventsChanged: () => void
 let meetingsChanged: () => void
 const session = { view: null as WidgetView | null, recording: false }
 const widgetChanged = (view: WidgetView | null) => { session.view = view; session.recording = view?.kind === 'recording' }
@@ -69,7 +70,7 @@ beforeEach(async () => {
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), yogurt: {
     capabilities: { calendar: true },
     widget: { state: async () => null, onState: () => vi.fn() },
-    calendar: { day, onChange: (cb: () => void) => { calendarChanged = cb; return vi.fn() } },
+    calendar: { day, onChange: (cb: () => void) => { calendarChanged = cb; return vi.fn() }, onEventsChange: (cb: () => void) => { calendarEventsChanged = cb; return vi.fn() } },
     meetings: { start, onChange: (cb: () => void) => { meetingsChanged = cb; return vi.fn() } },
   } })
   render(); await flush()
@@ -143,7 +144,7 @@ it('keeps the microphone choice controlled, reports a rejected change and stops 
   choose('studio')
   await flush()
   expect(group().props.value).toBe('')
-  expect(toasts.add).toHaveBeenCalledWith({ title: "Faisselle couldn't make that change. Try again." })
+  expect(retryToast).toHaveBeenCalledWith('microphone-save-error', "Couldn't change the microphone.", 'microphone-save-retry', expect.any(Function))
   cleanup()
   expect(off).toHaveBeenCalledOnce()
   mics.mockClear()
@@ -284,7 +285,7 @@ it('keeps Record as an action with multiple live meetings and puts every choice 
   expect(items.map(item => item.props.label)).toEqual(['Planning first', 'Planning second', 'Planning soon', undefined, undefined])
   expect(renderToStaticMarkup(items[0].props.children as ReactNode)).toContain('Now')
   const soon = renderToStaticMarkup(items[2].props.children as ReactNode)
-  expect(soon).toContain('in 8 min'); expect(soon).toContain('Robin Vale')
+  expect(soon).toContain('in 8 min'); expect(soon).not.toContain('Robin Vale')
   await click(items[2]); expect(start).toHaveBeenLastCalledWith('soon', undefined)
   expect(menuRoot(render()).props.open).toBe(false)
   await click(find(render(), 'recording-unattached')); expect(start).toHaveBeenLastCalledWith(null, undefined)
@@ -354,6 +355,18 @@ it('hides the entire control during recording and closes a previously open menu'
   expect(render()).toBeNull(); run(hooks.effects[2])
   widgetChanged(null)
   expect(menuRoot(render()).props.open).toBe(false)
+})
+it('refreshes recording event changes without emptying the menu or changing its primary action first', async () => {
+  const live = event('live')
+  await calendar([live])
+  let reply!: (value: unknown) => void
+  day.mockImplementationOnce(() => new Promise(resolve => { reply = resolve }))
+  calendarEventsChanged()
+  expect(day).toHaveBeenCalledTimes(2)
+  expect(find(render(), 'recording-meeting')).toBeDefined()
+  expect(label(render())).toContain('Take notes · Planning live')
+  reply({ status: 'granted', events: [{ ...live, title: 'Updated meeting' }] }); await flush()
+  expect(label(render())).toContain('Take notes · Updated meeting')
 })
 it('clears revoked calendars immediately and ignores an older in-flight response', async () => {
   await calendar([event('live')])

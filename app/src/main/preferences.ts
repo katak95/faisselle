@@ -29,6 +29,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   usedGranola?: boolean
   recordingIndicatorChanged?(value: RecordingIndicator): void
   notchAvailable?(): boolean
+  hideWhenSharingChanged?(on: boolean): void
   /** a beta feature was turned on or off (shared/beta.ts) */
   betaChanged?(key: BetaKey, on: boolean): void
   /** Tell speakers apart was turned on or off */
@@ -43,6 +44,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   calendarConnected?: () => Promise<boolean> }) {
   const kinds = d.kinds ?? PERMISSION_KINDS
   const os = d.os ?? process.platform
+  const shareProtectionAvailable = os === 'darwin' || os === 'win32'
   let plan: Promise<OnboardingPlan> | undefined
   // asked once per launch, so the list doesn't shrink under the person as they answer
   ipcMain.handle('onboarding:plan', () => (plan ??= (async () => {
@@ -95,7 +97,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     // what the Mac says, so a change in System Settings shows here
     // locale: every window (main, card, widget) shows the interface language
     // language: the one picked ('' is the Mac's); locale: the one in use; systemLocale: the Mac's, for the picker
-    return { meetingReminders: meetingRemindersSetting(s), detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, tellSpeakersApart: tellsSpeakersApart(s), recordingIndicator: visible.recordingIndicator, notchAvailable: os === 'darwin' && !!d.notchAvailable?.(), appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), beta: Object.fromEntries(BETA_FEATURES.map((f) => [f.key, betaOn(s, f.key)])) as Record<BetaKey, boolean>, keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
+    return { meetingReminders: meetingRemindersSetting(s), detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, tellSpeakersApart: tellsSpeakersApart(s), hideWhenSharing: shareProtectionAvailable && s.hideWhenSharing === true, recordingIndicator: visible.recordingIndicator, notchAvailable: os === 'darwin' && !!d.notchAvailable?.(), appVisibility: visible.showInMenuBar ? (visible.showInDock ? 'both' : 'menu-bar') : visible.showInDock ? 'dock' : 'none', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), beta: Object.fromEntries(BETA_FEATURES.map((f) => [f.key, betaOn(s, f.key)])) as Record<BetaKey, boolean>, keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
   }
   ipcMain.handle('settings:get', read)
   let reminderChange = 0
@@ -216,6 +218,11 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     updateSettings(d.file, { showNextMeeting: on ? undefined : false })
     d.setShowNextMeeting(on)
   })
+  ipcMain.handle('settings:hide-when-sharing', (_e, on: unknown) => {
+    if (!shareProtectionAvailable || typeof on !== 'boolean') return
+    updateSettings(d.file, { hideWhenSharing: on || undefined })
+    d.hideWhenSharingChanged?.(on)
+  })
   const setRecordingIndicator = (value: RecordingIndicator) => {
     const settings = loadSettings(d.file)
     const { recordingIndicator } = visibilityOf({ ...settings, recordingIndicator: value }, os)
@@ -228,20 +235,15 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     if (isRecordingIndicator(value) && (value !== 'notch' || (os === 'darwin' && d.notchAvailable?.()))) setRecordingIndicator(value)
   })
   ipcMain.handle('settings:visibility', (_e, choice: unknown) => {
-    if (os !== 'darwin' || (choice !== 'both' && choice !== 'menu-bar' && choice !== 'dock')) return
-    const menuBar = choice !== 'dock', dock = choice !== 'menu-bar'
+    if (os !== 'darwin' || (choice !== 'both' && choice !== 'menu-bar' && choice !== 'dock' && choice !== 'none')) return
+    const menuBar = choice === 'both' || choice === 'menu-bar', dock = choice === 'both' || choice === 'dock'
     // Show the kept entry points before saving or hiding either one.
     if (menuBar) d.setTrayVisible(true)
     if (dock) d.setDockVisible(true)
-    const restorePill = !menuBar && visibilityOf(loadSettings(d.file), os).recordingIndicator === 'off'
     updateSettings(d.file, {
       showInMenuBar: menuBar ? undefined : false, showInDock: dock ? undefined : false,
-      ...(restorePill && { recordingIndicator: undefined, showRecordingPill: undefined }),
     })
-    if (!menuBar) {
-      if (restorePill) d.recordingIndicatorChanged?.('pill')
-      d.setTrayVisible(false)
-    }
+    if (!menuBar) d.setTrayVisible(false)
     if (!dock) d.setDockVisible(false)
   })
   ipcMain.handle('settings:login', (_e, on: unknown) => {

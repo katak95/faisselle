@@ -3,6 +3,7 @@
 // macOS 14.2+; the audio-capture permission needs 14.4). Faisselle never joins the call.
 //   yogurt-audio record --dir DIR [--part N --start-ms X] [--mic-muted] [--mic UID]
 //   yogurt-audio join --dir DIR
+//   yogurt-audio mute-others   (dictation) every other app silent until stdin closes or SIGTERM; Faisselle's own sounds still play
 // A restart after a crash is part N (N >= 1) and carries on at meeting time X: it writes DIR/me.N.m4a and DIR/them.N.m4a,
 // whose file time starts at X, and its pcm ms continue from X. Existing parts are never deleted.
 // join stitches me.m4a, me.1.m4a, ... (and them) into one me.m4a and one them.m4a on meeting time (silence in the gaps),
@@ -1296,8 +1297,75 @@ if args.count >= 2, args[1] == "speech-locales" || args[1] == "speech-install" {
   exit(0)
   #endif
 }
+// Dictation: a muted tap on every process but Faisselle's. Muting only stops their sound reaching the speakers
+// (CATapMuted), so a meeting's own tap still records the other side. A tap does nothing, its mute included, until a
+// running device holds it: so, like the recorder, a private device around it, clocked by the speakers, runs and throws
+// the sound away. System Audio Recording must already be allowed: this never asks. stdout: one "muting" line once the
+// device runs; every failure is one stderr line. The tap and device are this process's, so they end with it, crash
+// included, and the sound comes back.
+if args.count >= 2, args[1] == "mute-others" {
+  guard audioCapturePermission() == 0 else { log("mute-others: System Audio Recording is not allowed"); exit(0) }
+  var tap = AudioObjectID(kAudioObjectUnknown), agg = AudioObjectID(kAudioObjectUnknown)
+  var proc: AudioDeviceIOProcID?
+  /// set on the work queue once the device has run
+  var running = false
+  let end: (Int32) -> Never = { code in
+    if let proc { AudioDeviceStop(agg, proc); AudioDeviceDestroyIOProcID(agg, proc) }
+    if agg != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(agg) }
+    if tap != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tap) }
+    exit(code)
+  }
+  signal(SIGTERM, SIG_IGN)
+  let term = DispatchSource.makeSignalSource(signal: SIGTERM, queue: work)
+  term.setEventHandler { end(0) }
+  term.resume()
+  Thread.detachNewThread { while readLine() != nil {}; work.async { end(0) } }
+  work.sync {
+    var excluded = yogurtProcesses()
+    let desc = CATapDescription(stereoGlobalTapButExcludeProcesses: excluded)
+    desc.uuid = UUID()
+    desc.isPrivate = true
+    desc.muteBehavior = .muted
+    var err = AudioHardwareCreateProcessTap(desc, &tap)
+    guard err == noErr else { tap = AudioObjectID(kAudioObjectUnknown); log("mute-others: tap failed: \(err)"); end(1) }
+    // Faisselle's sound from a process that starts meanwhile is left out as soon as Core Audio lists it (main starts this
+    // only once the start cue is over: built alongside it, it held the beep back)
+    var list = address(kAudioHardwarePropertyProcessObjectList)
+    AudioObjectAddPropertyListenerBlock(system, &list, work) { _, _ in
+      let now = yogurtProcesses()
+      guard Set(now) != Set(excluded) else { return }
+      excluded = now
+      desc.processes = now
+      var a = address(kAudioTapPropertyDescription), d = desc
+      let err = withUnsafePointer(to: &d) { AudioObjectSetPropertyData(tap, &a, 0, nil, UInt32(MemoryLayout<CATapDescription>.size), $0) }
+      if err != noErr { log("mute-others: couldn't leave Faisselle's new sound out: \(err)") }
+    }
+    // the same device as the recorder's (a tap alone never runs). ponytail: built on the output at the press; a new
+    // default output mid-dictation isn't followed, the dictation ends first
+    guard let outUID = defaultOutputUID() else { log("mute-others: no output device"); end(1) }
+    let dict: [String: Any] = [
+      kAudioAggregateDeviceNameKey: "Faisselle", kAudioAggregateDeviceUIDKey: UUID().uuidString,
+      kAudioAggregateDeviceMainSubDeviceKey: outUID, kAudioAggregateDeviceSubDeviceListKey: [[kAudioSubDeviceUIDKey: outUID]],
+      kAudioAggregateDeviceIsPrivateKey: true, kAudioAggregateDeviceIsStackedKey: false, kAudioAggregateDeviceTapAutoStartKey: false,
+      kAudioAggregateDeviceTapListKey: [[kAudioSubTapUIDKey: desc.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]],
+    ]
+    err = AudioHardwareCreateAggregateDevice(dict as CFDictionary, &agg)
+    guard err == noErr else { agg = AudioObjectID(kAudioObjectUnknown); log("mute-others: aggregate device failed: \(err)"); end(1) }
+    var ran = false // the audio thread's own
+    err = AudioDeviceCreateIOProcIDWithBlock(&proc, agg, nil) { _, _, _, _, _ in
+      if ran { return }
+      ran = true
+      work.async { running = true; _ = writeAll("muting\n".data(using: .utf8)!) }
+    }
+    guard err == noErr else { proc = nil; log("mute-others: io proc failed: \(err)"); end(1) }
+    err = AudioDeviceStart(agg, proc)
+    guard err == noErr else { log("mute-others: start failed: \(err)"); end(1) }
+    work.asyncAfter(deadline: .now() + 2) { if !running { log("mute-others: the device never ran, other apps are not muted") } }
+  }
+  withExtendedLifetime(term) { dispatchMain() }
+}
 guard args.count >= 4, (args[1] == "record" || args[1] == "join" || args[1] == "inspect" || args[1] == "compact"), let dirArg = argValue("--dir") else {
-  fail("usage: yogurt-audio record --dir DIR [--part N --start-ms X] [--speech LOCALE] | join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING | speech-locales | speech-install LOCALE")
+  fail("usage: yogurt-audio record --dir DIR [--part N --start-ms X] [--speech LOCALE] | join --dir DIR | inspect --dir DIR | compact --dir DIR --out STAGING | speech-locales | speech-install LOCALE | mute-others")
 }
 let dir = URL(fileURLWithPath: dirArg)
 if args[1] == "inspect" { inspectAudio(dir); exit(0) }

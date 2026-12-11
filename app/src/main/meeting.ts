@@ -74,8 +74,9 @@ export const withStopState = <T extends Meeting>(m: T): T => {
 export function startMeeting(p: { title: string; event: CalEvent | null; app: string | null; folderId?: string }): Meeting {
   if (!store) throw new Error('Meetings are not ready yet')
   if (active) return active
+  // first, so a note linked before the event moved is found by its new id
+  if (p.event) refreshEventSnapshots([p.event])
   const existing = p.event && eventIds(p.event).map((id) => store!.meetingForEvent(id)).find(Boolean)
-  if (existing) refreshEventSnapshots([p.event!])
   if (existing?.state === 'prepared') return startPreparedMeeting(existing.id, p.app)!
   // Finished notes open their guarded Resume action before capture can append to them.
   if (existing) return withStopState(store.meeting(existing.id)!)
@@ -112,8 +113,9 @@ export function createFolderNote(folderId: string): Meeting {
 /** Prepare an agenda without opening the microphone or joining the post-recording recovery queue. */
 export function prepareMeeting(event: CalEvent): Meeting {
   if (!store) throw new Error('Meetings are not ready yet')
+  refreshEventSnapshots([event])
   const existing = eventIds(event).map((id) => store!.meetingForEvent(id)).find(Boolean)
-  if (existing) { refreshEventSnapshots([event]); return store.meeting(existing.id)! }
+  if (existing) return existing
   const m = store.createMeeting({
     title: event.title || t('Meeting'), titleSource: 'calendar', startedAt: event.start, endedAt: null,
     eventId: event.id, eventStartedAt: event.start, eventEndedAt: event.end, eventTitle: event.title, ownEmail: event.ownEmail ?? null,
@@ -165,7 +167,7 @@ export function pauseMeetingClock(id: string, paused: boolean) {
 
 /** What ended a recording, for main.log: a Stop button (the note, the widget, the menu bar, the stop card), the call
  *  ending, the recorder giving up, quitting, or an AI app */
-export type StopBy = 'note' | 'widget' | 'menu' | 'card' | 'call-ended' | 'recorder' | 'quit' | 'ai-app'
+export type StopBy = 'note' | 'widget' | 'menu' | 'card' | 'call-ended' | 'recorder' | 'quit' | 'ai-app' | 'shortcut'
 export function stopMeeting(id: string, by?: StopBy): MeetingView | undefined {
   if (!store) return undefined
   const pending = pendingStops.get(id)

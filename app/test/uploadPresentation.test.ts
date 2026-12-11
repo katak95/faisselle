@@ -41,6 +41,8 @@ it('reserves the player offset and its changing height for following and searchi
  let height = 42, bottom = 64, resized = () => {}
  const element = {getBoundingClientRect:()=>({height})}
  dock.props.ref.current = element
+ vi.stubGlobal('document',{querySelector:()=>null})
+ vi.stubGlobal('window',{addEventListener(){},removeEventListener(){}})
  vi.stubGlobal('getComputedStyle',()=>({bottom:`${bottom}px`}))
  const disconnect = vi.fn()
  vi.stubGlobal('ResizeObserver',class {constructor(callback:()=>void){resized=callback} observe(){} disconnect=disconnect})
@@ -100,10 +102,10 @@ it('offers nothing while Faisselle finishes a transcript on its own (no job stat
   expect(transcriptionNotice(null, () => {}, false)).toBeUndefined()
 })
 
-it('keeps the silent empty state even when a completed job has audio and no notice', () => {
+it('shows the inactive empty state when a completed job has audio and no notice', () => {
   const list = rows(transcriptionNotice('done', () => {}, false))
   expect(list).toHaveLength(1)
-  expect(renderToStaticMarkup(list[0])).toContain('Nothing heard yet.')
+  expect(renderToStaticMarkup(list[0])).toContain('This meeting has no transcript.')
 })
 
 it.each([['waiting-model', 'Waiting for the speech model'], ['waiting-recording', 'Waiting for recording to stop']] as const)(

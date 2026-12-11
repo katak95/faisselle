@@ -4,9 +4,11 @@ import type { BrowserWindow, MenuItemConstructorOptions } from 'electron'
 const state = vi.hoisted(() => ({
   templates: [] as MenuItemConstructorOptions[][],
   handlers: new Map<string, (...args: any[]) => void>(),
+  fromId: vi.fn(),
 }))
 vi.mock('electron', () => ({
   app: { name: 'Faisselle' },
+  BrowserWindow: { fromId: state.fromId },
   Menu: {
     buildFromTemplate: (template: MenuItemConstructorOptions[]) => { state.templates.push(template); return template },
     setApplicationMenu: vi.fn(),
@@ -24,9 +26,58 @@ const sidebarItem = (template = state.templates.at(-1)!) => template
 
 beforeEach(() => { state.templates.length = 0; state.handlers.clear() })
 
+it.each(['darwin', 'win32', 'linux'])('routes page Undo and Redo on %s only while the main meeting page requests it', os => {
+  const webContents = { send: vi.fn(), undo: vi.fn(), redo: vi.fn() }
+  const main = { id: 1, webContents, isDestroyed: () => false, isFocused: () => true } as unknown as BrowserWindow
+  installAppMenu(() => main, undefined, os)
+  const items = () => state.templates.at(-1)!.flatMap(item => Array.isArray(item.submenu) ? item.submenu : [])
+  const report = state.handlers.get('page-undo:active')!
+  const before = state.templates.length
+  report({ sender: {} }, true); report({ sender: webContents }, 'true')
+  expect(state.templates).toHaveLength(before)
+  expect(items().find(item => item.role === 'undo')).toBeDefined()
+  report({ sender: webContents }, true)
+  for (const direction of ['undo', 'redo'] as const) {
+    const item = items().find(item => item.id === `page-${direction}`)!
+    expect(item.role).toBeUndefined()
+    expect(item.accelerator).toBe(direction === 'undo' ? 'CommandOrControl+Z' : os === 'darwin' ? 'Shift+Command+Z' : 'Ctrl+Y')
+    ;(item.click as (...args: unknown[]) => void)(item, main)
+    expect(webContents.send).toHaveBeenLastCalledWith('page-undo:command', direction)
+    const other = { id: 2, isDestroyed: () => false, webContents: { undo: vi.fn(), redo: vi.fn() } }
+    state.fromId.mockReturnValue(other)
+    ;(item.click as (...args: unknown[]) => void)(item, other)
+    expect(other.webContents[direction]).toHaveBeenCalledOnce()
+  }
+  const native = state.handlers.get('page-undo:native')!
+  native({ sender: {} }, 'undo'); native({ sender: webContents }, 'delete')
+  expect(webContents.undo).not.toHaveBeenCalled()
+  native({ sender: webContents }, 'undo')
+  expect(webContents.undo).toHaveBeenCalledOnce()
+  report({ sender: webContents }, false)
+  expect(items().find(item => item.role === 'undo')).toBeDefined()
+  expect(items().find(item => item.role === 'redo')).toBeDefined()
+  expect(items().find(item => item.id === 'page-undo')).toBeUndefined()
+})
+
+it('keeps Command+H wired to Hide while page Undo turns on and off', () => {
+  const hide = vi.fn(), webContents = { send: vi.fn() }
+  const main = { webContents, isDestroyed: () => false } as unknown as BrowserWindow
+  installAppMenu(() => main, undefined, 'darwin', hide)
+  for (const active of [true, false, true]) {
+    state.handlers.get('page-undo:active')!({ sender: webContents }, active)
+    const items = state.templates.at(-1)!.flatMap(item => Array.isArray(item.submenu) ? item.submenu : [])
+    const item = items.find(item => item.id === 'hide')!
+    expect(item).toMatchObject({ accelerator: 'Command+H', click: hide })
+    ;(item.click as () => void)()
+    expect(items.some(item => item.id === 'page-undo')).toBe(active)
+  }
+  expect(hide).toHaveBeenCalledTimes(3)
+  expect(webContents.send).not.toHaveBeenCalled()
+})
+
 it('documents the native sidebar shortcut and names the action for the current state', () => {
   const toggle = vi.fn()
-  for (const [open, label, enabled] of [[true, 'Hide Sidebar', true], [false, 'Show Sidebar', true], [null, 'Show Sidebar', false]] as const) {
+  for (const [open, label, enabled] of [[true, 'Hide sidebar', true], [false, 'Show sidebar', true], [null, 'Show sidebar', false]] as const) {
     expect(sidebarItem(appMenuTemplate('Faisselle', { open, toggle }))).toMatchObject({
       label, enabled, accelerator: 'Control+Command+S',
     })
@@ -41,7 +92,7 @@ it('accepts sidebar state only from the main window and sends the menu action ba
   const report = state.handlers.get('sidebar:state')!
   expect(report).toBeTypeOf('function')
   report({ sender: webContents }, true)
-  expect(sidebarItem()).toMatchObject({ label: 'Hide Sidebar', enabled: true })
+  expect(sidebarItem()).toMatchObject({ label: 'Hide sidebar', enabled: true })
   const before = state.templates.length
   report({ sender: {} }, false)
   report({ sender: webContents }, 'false')
@@ -49,7 +100,7 @@ it('accepts sidebar state only from the main window and sends the menu action ba
   ;(sidebarItem().click as () => void)()
   expect(webContents.send).toHaveBeenCalledExactlyOnceWith('sidebar:toggle')
   report({ sender: webContents }, false)
-  expect(sidebarItem()).toMatchObject({ label: 'Show Sidebar', enabled: true })
+  expect(sidebarItem()).toMatchObject({ label: 'Show sidebar', enabled: true })
   report({ sender: webContents }, null)
   expect(sidebarItem()).toMatchObject({ enabled: false })
   ;(sidebarItem().click as () => void)()

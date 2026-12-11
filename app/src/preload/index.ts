@@ -120,7 +120,8 @@ const api: YogurtApi = {
     draft:id=>ipcRenderer.invoke('transcript:draft',id),
     onDraft:cb=>{const listener=(_e:unknown,id:string)=>cb(id);ipcRenderer.on('transcript:draft',listener);return()=>ipcRenderer.removeListener('transcript:draft',listener)},
     onReplaced: cb => {const listener=(_e:unknown,id:string)=>cb(id);ipcRenderer.on('transcript:replaced',listener);return()=>ipcRenderer.removeListener('transcript:replaced',listener)},
-    run: (id,again) => ipcRenderer.invoke('transcript:run',id,again),
+    canReread: id => ipcRenderer.invoke('transcript:can-reread',id),
+    run: (id,again,spoken) => ipcRenderer.invoke('transcript:run',id,again,spoken),
     stop: id => ipcRenderer.invoke('transcript:stop',id),
     get: (id, o) => ipcRenderer.invoke('transcript:get', id, o),
     restore: (id, ids) => ipcRenderer.invoke('transcript:restore', id, ids),
@@ -164,6 +165,23 @@ const api: YogurtApi = {
     },
   },
   share: {
+    onProgress: cb => {
+      const on = (_e: unknown, id: string, phase: 'encrypting' | 'uploading') => cb(id, phase)
+      ipcRenderer.on('sharing:progress', on)
+      return () => { ipcRenderer.removeListener('sharing:progress', on) }
+    },
+    get: id => ipcRenderer.invoke('sharing:get', id),
+    list: () => ipcRenderer.invoke('sharing:list'),
+    create: (id, options) => ipcRenderer.invoke('sharing:create', id, options),
+    update: (id, options) => ipcRenderer.invoke('sharing:update', id, options),
+    stop: id => ipcRenderer.invoke('sharing:stop', id),
+    copyLink: id => ipcRenderer.invoke('sharing:copy', id),
+    retry: id => ipcRenderer.invoke('sharing:retry', id),
+    onChange: cb => {
+      const on = () => cb()
+      ipcRenderer.on('sharing:changed', on)
+      return () => { ipcRenderer.removeListener('sharing:changed', on) }
+    },
     appLink: (x, y) => ipcRenderer.invoke('share:app-link', x, y),
     copy: (id, what, side) => ipcRenderer.invoke('share:copy', id, what, side),
     save: (id, side) => ipcRenderer.invoke('share:save', id, side),
@@ -232,6 +250,7 @@ const api: YogurtApi = {
     setEnabled: (id, enabled) => ipcRenderer.invoke('calendar:set-enabled', id, enabled),
     setHideWithoutLink: (hide) => ipcRenderer.invoke('calendar:set-hide-without-link', hide),
     onChange: (cb) => { ipcRenderer.on('calendar:changed', cb); return () => { ipcRenderer.off('calendar:changed', cb) } },
+    onEventsChange: (cb) => { ipcRenderer.on('calendar:events-changed', cb); return () => { ipcRenderer.off('calendar:events-changed', cb) } },
     comingUp: () => ipcRenderer.invoke('calendar:coming-up'),
     connect: () => ipcRenderer.invoke('calendar:connect'),
     day: (at, purpose) => ipcRenderer.invoke('calendar:day', at, purpose),
@@ -253,6 +272,24 @@ const api: YogurtApi = {
     dismissNudge: () => ipcRenderer.invoke('onboarding:dismiss-nudge'),
     restoreNudge: () => ipcRenderer.invoke('onboarding:restore-nudge'),
   },
+  recordingShortcut: {
+    settings: () => ipcRenderer.invoke('recording-shortcut:settings'),
+    set: shortcut => ipcRenderer.invoke('recording-shortcut:set', shortcut),
+    pick: start => ipcRenderer.send('recording-shortcut:pick', start),
+    onSettings: fn => { const changed = () => fn(); ipcRenderer.on('recording-shortcut:settings-changed', changed); return () => { ipcRenderer.off('recording-shortcut:settings-changed', changed) } },
+  },
+  openShortcut: {
+    settings: () => ipcRenderer.invoke('open-shortcut:settings'),
+    set: shortcut => ipcRenderer.invoke('open-shortcut:set', shortcut),
+    pick: start => ipcRenderer.send('open-shortcut:pick', start),
+    onSettings: fn => { const changed = () => fn(); ipcRenderer.on('open-shortcut:settings-changed', changed); return () => { ipcRenderer.off('open-shortcut:settings-changed', changed) } },
+  },
+  micShortcut: {
+    settings: () => ipcRenderer.invoke('mic-shortcut:settings'),
+    set: patch => ipcRenderer.invoke('mic-shortcut:set', patch),
+    pick: start => ipcRenderer.send('mic-shortcut:pick', start),
+    onSettings: fn => { const changed = () => fn(); ipcRenderer.on('mic-shortcut:settings-changed', changed); return () => { ipcRenderer.off('mic-shortcut:settings-changed', changed) } },
+  },
   dictation: {
     settings: () => ipcRenderer.invoke('dictation:settings'),
     pick: (start) => ipcRenderer.send('dictation:pick', start),
@@ -270,7 +307,6 @@ const api: YogurtApi = {
     micError: (blocked) => ipcRenderer.send('dictation:mic-error', blocked),
     size: (problem, w, h) => ipcRenderer.send('dictation:size', problem, w, h),
     onView: (fn) => { const f = (_e: unknown, v: DictationView) => fn(v); ipcRenderer.on('dictation:view', f); return () => { ipcRenderer.off('dictation:view', f) } },
-    painted: () => ipcRenderer.send('dictation:painted'),
     onLevel: (cb) => onLevel('dictation:level', cb),
     onListen: (fn) => { const on = () => fn(true), off = () => fn(false); ipcRenderer.on('dictation:listen', on); ipcRenderer.on('dictation:stop-listening', off); ipcRenderer.send('dictation:ready'); return () => { ipcRenderer.off('dictation:listen', on); ipcRenderer.off('dictation:stop-listening', off) } },
     onHistory: (fn) => { const f = () => fn(); ipcRenderer.on('dictation:history-changed', f); return () => { ipcRenderer.off('dictation:history-changed', f) } },
@@ -343,6 +379,7 @@ const api: YogurtApi = {
     setTheme: (v) => ipcRenderer.invoke('settings:theme', v),
     setShowInMenuBar: (on) => ipcRenderer.invoke('settings:menu-bar', on),
     setShowNextMeeting: (on) => ipcRenderer.invoke('settings:next-meeting', on),
+    setHideWhenSharing: (on) => ipcRenderer.invoke('settings:hide-when-sharing', on),
     setRecordingIndicator: (value) => ipcRenderer.invoke('settings:recording-indicator', value),
     onNotchAvailable: (cb) => {
       const on = (_e: unknown, available: boolean) => cb(available)
@@ -404,6 +441,15 @@ const api: YogurtApi = {
       return () => { ipcRenderer.removeListener('sidebar:toggle', on) }
     },
   },
+  pageUndo: {
+    setActive: active => { ipcRenderer.send('page-undo:active', active) },
+    onCommand: cb => {
+      const on = (_event: unknown, direction: 'undo' | 'redo') => cb(direction)
+      ipcRenderer.on('page-undo:command', on)
+      return () => { ipcRenderer.removeListener('page-undo:command', on) }
+    },
+    native: direction => { ipcRenderer.send('page-undo:native', direction) },
+  },
   nav: {
     takeAsk: () => ipcRenderer.invoke('nav:take-ask'),
     onAsk: (cb) => { const fn = () => cb(); ipcRenderer.on('nav:ask', fn); return () => { ipcRenderer.off('nav:ask', fn) } },
@@ -419,4 +465,6 @@ const api: YogurtApi = {
 ipcRenderer.on('window:fullscreen', (_event, fullscreen: boolean) => {
   document.documentElement.toggleAttribute('data-fullscreen', fullscreen === true)
 })
+// A renderer reload drops its page history even when React cannot run effect cleanup.
+ipcRenderer.send('page-undo:active', false)
 contextBridge.exposeInMainWorld('yogurt', api)

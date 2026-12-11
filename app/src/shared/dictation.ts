@@ -16,6 +16,8 @@ export type DictationSettings = {
   playSounds: boolean
   pasteAutomatically: boolean
   restoreClipboard: boolean
+  /** Mac: other apps are muted while the mic listens (needs call audio access) */
+  muteOthers: boolean
   /** An Electron accelerator, standalone Mac Fn, or the empty string for an explicitly cleared binding. */
   shortcut: string
   /** the shortcut could not be claimed: another app has it */
@@ -37,6 +39,29 @@ export const DICTATION_SHORTCUTS: Readonly<Record<string, readonly string[]>> = 
 
 /** Dictation runs on Mac and Windows; Linux is not supported */
 export const dictationAvailable = (platform: string): boolean => platform === 'darwin' || platform === 'win32'
+
+// Stored shortcuts may use native modifier names while the picker uses CommandOrControl.
+function shortcutKeys(value: string, mac: boolean): string[] {
+  const aliases: Record<string, string> = { commandorcontrol: mac ? 'command' : 'control', cmdorctrl: mac ? 'command' : 'control', cmd: 'command', ctrl: 'control', option: 'alt', meta: 'super', win: 'super', enter: 'return' }
+  return value.toLowerCase().split('+').map(key => aliases[key] ?? key)
+}
+export function sameShortcut(a: string, b: string, mac: boolean): boolean {
+  return !!a && !!b && shortcutKeys(a, mac).sort().join('+') === shortcutKeys(b, mac).sort().join('+')
+}
+
+export type RecordingShortcutSettings = { shortcut: string; taken: boolean; available: boolean }
+
+const MAC_SYSTEM = ['Command+Shift+3', 'Command+Shift+4', 'Command+Shift+5', 'Command+Shift+Q', 'Command+Control+Q', 'Command+Control+Space', 'Command+Control+F']
+/** Recording must not steal typing, common app shortcuts, or the system's screenshot/lock keys. */
+export function systemShortcut(accel: string, mac: boolean): boolean {
+  const keys = shortcutKeys(accel, mac), key = keys.at(-1)!, mods = keys.slice(0, -1)
+  if (mods.some(mod => !['command', 'control', 'alt', 'shift', 'super'].includes(mod)) || new Set(mods).size !== mods.length) return true
+  if (!mac && (mods.includes('super') || mods.includes('command'))) return true
+  if (/^f(?:[1-9]|1\d|2[0-4])$/.test(key)) return !mac && sameShortcut(accel, 'Alt+F4', mac)
+  if (!/^(?:[a-z0-9`\-=\[\]\\;'",./]|space|return|tab)$/.test(key) || mods.length < 2) return true
+  if (mac) return !mods.includes('command') && !mods.includes('control') || MAC_SYSTEM.some(keys => sameShortcut(accel, keys, mac))
+  return mods.length === 2 && mods.includes('control') && mods.includes('alt')
+}
 
 /**
  * A key press in the shortcut field as an Electron accelerator: at least one modifier and one other key; none while

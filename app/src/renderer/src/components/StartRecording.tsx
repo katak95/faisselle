@@ -10,11 +10,10 @@ import { resumesNote } from '../../../shared/agendaNote'
 import type { AgendaEvent } from '../../../shared/types'
 import { eventPhase, recordingChoices } from '../agenda'
 import { useDay } from '../dates'
-import { personName } from './People'
 import { MicrophoneSubmenu } from './MicMenu'
 import { RecorderContext } from '../recorder'
 
-type RecordingConfig = { folderId?: string; emptyActions?: HTMLElement | null; onUploaded?: (id: string) => void; onGone?: () => void; testId?: string; newNote?: boolean; onPrimary?: () => void; primaryLabel?: string; primaryBusy?: boolean; primaryTitle?: string; primaryAccessibleLabel?: string; notice?: ReactNode; onCancelAutomatic?: () => void }
+type RecordingConfig = { folderId?: string; emptyActions?: HTMLElement | null; onUploaded?: (id: string) => void; onGone?: () => void; testId?: string; newNote?: boolean; onPrimary?: () => void; primaryLabel?: string; primaryBusy?: boolean; primaryTitle?: string; primaryAccessibleLabel?: string; onCancelAutomatic?: () => void }
 const RecordingConfig = createContext<RecordingConfig>({})
 const PublishRecording = createContext<(config: RecordingConfig) => void>(() => {})
 
@@ -26,8 +25,8 @@ export function RecordingProvider({ children }: { children: ReactNode }) {
 /** A page publishes its action; unmounting keeps it until the next page is ready. */
 export function StartRecording(config: RecordingConfig) {
   const publish = useContext(PublishRecording)
-  const { folderId, emptyActions, onUploaded, onGone, testId, newNote, onPrimary, primaryLabel, primaryBusy, primaryTitle, primaryAccessibleLabel, notice, onCancelAutomatic } = config
-  useLayoutEffect(() => { publish(config) }, [publish, folderId, emptyActions, onUploaded, onGone, testId, newNote, onPrimary, primaryLabel, primaryBusy, primaryTitle, primaryAccessibleLabel, notice, onCancelAutomatic])
+  const { folderId, emptyActions, onUploaded, onGone, testId, newNote, onPrimary, primaryLabel, primaryBusy, primaryTitle, primaryAccessibleLabel, onCancelAutomatic } = config
+  useLayoutEffect(() => { publish(config) }, [publish, folderId, emptyActions, onUploaded, onGone, testId, newNote, onPrimary, primaryLabel, primaryBusy, primaryTitle, primaryAccessibleLabel, onCancelAutomatic])
   return null
 }
 
@@ -36,7 +35,7 @@ export function WorkspaceRecorder() {
 }
 
 /** Mounted once by Workspace; main resolves the event's note for the current page. */
-export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, testId = 'start-recording', newNote = false, onPrimary, primaryLabel, primaryBusy = false, primaryTitle, primaryAccessibleLabel, notice, onCancelAutomatic }: RecordingConfig) {
+export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, testId = 'start-recording', newNote = false, onPrimary, primaryLabel, primaryBusy = false, primaryTitle, primaryAccessibleLabel, onCancelAutomatic }: RecordingConfig) {
   const recorder = useContext(RecorderContext)
   const recording = recorder?.view === undefined ? undefined : recorder.recording
   const [starting, setStarting] = useState(false)
@@ -60,9 +59,10 @@ export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, te
     const refresh = () => { setNow(Date.now()); void load() }
     const timer = setInterval(refresh, 60_000)
     const off = window.yogurt.calendar.onChange(() => { setEvents([]); refresh() })
+    const offEvents = window.yogurt.calendar.onEventsChange(refresh)
     const offMeetings = window.yogurt.meetings.onChange(refresh)
     window.addEventListener('focus', refresh)
-    return () => { seq.current++; off(); offMeetings(); clearInterval(timer); window.removeEventListener('focus', refresh) }
+    return () => { seq.current++; off(); offEvents(); offMeetings(); clearInterval(timer); window.removeEventListener('focus', refresh) }
   }, [load, today])
   useEffect(() => {
     // Switch at the live/soon boundaries, even between calendar refreshes.
@@ -78,10 +78,10 @@ export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, te
       const result = await window.yogurt.meetings.start(eventId, folderId)
       if ('error' in result) {
         if (result.error === 'gone') { setEvents([]); void load(); onGone?.() }
-        toasts.add({ id: 'start-recording-message', data: { testId: 'start-recording-message' }, title: result.error === 'gone' ? t('That meeting is no longer on your calendar.') : t("Faisselle couldn't start the notes. Try again in a moment.") })
+        toasts.add({ type: result.error === 'gone' ? 'warning' : 'error', id: 'start-recording-message', data: { testId: 'start-recording-message' }, title: result.error === 'gone' ? t('That meeting is no longer on your calendar.') : t("Faisselle couldn't start the notes. Try again in a moment.") })
       }
     } catch {
-      toasts.add({ id: 'start-recording-message', data: { testId: 'start-recording-message' }, title: t("Faisselle couldn't start the notes. Try again in a moment.") })
+      toasts.add({ type: 'error', id: 'start-recording-message', data: { testId: 'start-recording-message' }, title: t("Faisselle couldn't start the notes. Try again in a moment.") })
     } finally { setStarting(false) }
   }
   const choices = recordingChoices(events, now)
@@ -103,7 +103,6 @@ export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, te
       <Mic className="flex-none" size={14} aria-hidden="true" />{t('Record')}
     </button>, emptyActions)}
     <div ref={root} className="recording-split no-drag" data-split={true}>
-      {notice}
       <button {...button} type="button" onClick={() => { if (!busy) { if (onPrimary) onPrimary(); else void start(event?.id ?? null) } }}>{content}</button>
       <Menu.Trigger data-testid="recording-choices" disabled={busy} className="workspace-button primary recording-chevron no-drag" aria-label={t('More for “{name}”', { name: label })} title={t('More')}><ChevronDown size={13} aria-hidden="true" /></Menu.Trigger>
     </div>
@@ -115,7 +114,7 @@ export function RecordingButton({ folderId, onUploaded, onGone, emptyActions, te
             const label = event.note?.source === 'audio-file' ? t('Open {title}', { title }) : resume ? t('Resume notes · {title}', { title }) : title
             return <Menu.Item key={event.id} data-testid="recording-meeting" label={title} disabled={busy} onClick={() => void start(event.id)}>
               <Mic className="flex-none" size={14} aria-hidden="true" />
-              <span className="recording-meeting-copy"><span title={label}>{label}</span>{event.attendees.length > 0 && <small>{event.attendees.map(person => personName(person.name)).join(', ')}</small>}</span>
+              <span className="recording-meeting-copy"><span title={label}>{label}</span></span>
               <span className="recording-timing">{eventPhase(event, now) === 'live' ? t('Now') : t('in {count} min', { count: Math.ceil((event.start - now) / 60_000) })}</span>
             </Menu.Item>
           })}

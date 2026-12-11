@@ -1,22 +1,22 @@
+import { newWindow } from '../windows'
 import { BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, systemPreferences } from 'electron'
 import { join } from 'node:path'
-import { DEFAULT_SHORTCUT, dictationAvailable, heldKeys, soloKeyOf, type DictationSettings, type DictationView } from '../../shared/dictation'
+import { DEFAULT_SHORTCUT, dictationAvailable, heldKeys, sameShortcut, soloKeyOf, type DictationSettings, type DictationView } from '../../shared/dictation'
 import { floatingType, floatOverFullScreen } from '../float'
 import { loadSettings, updateSettings } from '../settings'
 import { isFake } from '../paths'
 import { createHistory } from './history'
 import { untilReleased } from './paste'
 import { createDictationClipboard } from './clipboard'
-import { fnSystemAction, watchFn, type FnEvent } from './fn'
+import { fnSystemAction, watchEscape, watchFn, type FnEvent } from './fn'
 import { createDictation } from './session'
 import { hasDictationSpeech } from './speech'
-import { playDictationSound } from './sound'
+import { playDictationSound, type SoundTimes } from './sound'
+import { muteOtherAudio } from './mute'
 
 // A 41 × 30 capsule with four transparent pixels on each side.
 const W = 49, H = 38
 const RECOVERY_W = 520, RECOVERY_H = 132
-/** the longest the start sound waits for the pill's first frame: a page still loading sends none */
-const FIRST_FRAME_CAP_MS = 150
 
 /**
  * Dictation (Settings → Dictation, off until turned on): a shortcut starts capture and a level meter, and the next press types the final words. Mac and Windows; never Linux.
@@ -38,23 +38,29 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
   let taken = false
   let latest: DictationView | undefined
   let listening = false
-  /** the start sound is still playing: the pill says it's listening once it's over, so nobody talks over it */
+  /**
+   * the start sound is still playing, or other apps are still being muted: the pill says it's listening once that's
+   * over, so nobody talks over the beep or into other apps' sound
+   */
   let cueing = false
-  /** Meanwhile a pill that would listen shows its bars at rest (starting); one whose speech model is loading shows the
-   * spinner from its first frame, never bars, then the spinner, then bars (12-09). */
+  /** The cue keeps listening bars at rest; a loading speech model still shows the spinner. */
   const onCue = (view: DictationView): DictationView => cueing && view.state === 'listening' ? { state: 'starting' } : view
+  /** the last press, and its pill on screen (epoch ms): the start sound's log line counts from the press */
+  let pressedAt = 0, shownAt = 0
   let micRequest: AbortSignal | undefined
   let cue: AbortController | undefined
-  let quiet = Promise.resolve()
-  /** settles once the pill shown last is on screen (its page painted it, or FIRST_FRAME_CAP_MS): the start sound waits for it */
-  let onScreen = Promise.resolve()
-  let painted = () => {}
+  let quiet: Promise<void> | undefined
+  /** other apps are muted while the mic listens: this brings their sound back */
+  let unmute: (() => void) | undefined
+  /** Escape is watched while the mic listens, never taken (a global shortcut would keep it from the app in front) */
+  let unwatchEscape: (() => void) | undefined
+  const stopEscape = () => { unwatchEscape?.(); unwatchEscape = undefined }
 
   const conf = () => {
     const s = loadSettings(d.settingsFile)
     return { on: available && s.dictation?.on === true, shortcut: s.dictation?.shortcut ?? DEFAULT_SHORTCUT,
       playSounds: s.dictation?.playSounds !== false, pasteAutomatically: s.dictation?.pasteAutomatically !== false,
-      restoreClipboard: s.dictation?.restoreClipboard === true }
+      restoreClipboard: s.dictation?.restoreClipboard === true, muteOthers: process.platform === 'darwin' && s.dictation?.muteOthers === true }
   }
   const settings = async (): Promise<DictationSettings> => ({ ...conf(), taken, available, fnStatus,
     canPaste: process.platform !== 'darwin' || await d.canPaste(),
@@ -67,7 +73,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
 
   const pill = (): BrowserWindow => {
     if (win && !win.isDestroyed()) return win
-    win = new BrowserWindow({
+    win = newWindow({
       width: W, height: H, show: false, frame: false, transparent: true, roundedCorners: false, hasShadow: false, resizable: false, movable: false,
       minimizable: false, maximizable: false, fullscreenable: false, skipTaskbar: true, focusable: false,
       // a Mac panel that never takes focus: the app the person is typing in keeps it, so paste lands there
@@ -76,6 +82,8 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
     })
     floatOverFullScreen(win)
     win.setIgnoreMouseEvents(true)
+    workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
+    fit(W, H)
     const hash = 'dictation'
     if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(`${process.env.ELECTRON_RENDERER_URL}#${hash}`)
     else void win.loadFile(join(__dirname, '../renderer/index.html'), { hash })
@@ -92,13 +100,15 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       y: workArea.y + Math.max(0, workArea.height - height - 34), width, height })
   }
 
-  /** settles once the sound is over (at once without one); it starts once `after` settles */
-  const play = (which: 'start' | 'done', started?: (at: number) => void, after?: Promise<void>) => {
+  /** Start at the key edge; only an interrupted sound's helper must finish closing first. */
+  const play = (which: 'start' | 'done', started?: (at: number) => void, timed?: (t: SoundTimes) => void) => {
     cue?.abort()
     if (!conf().playSounds || isFake()) return Promise.resolve()
     const controller = cue = new AbortController()
     // Serialize only the sounds. Capture starts independently, including on a quick restart.
-    return quiet = quiet.then(() => after).then(() => playDictationSound(which, controller.signal, started)).catch(() => {})
+    const sound = () => playDictationSound(which, controller.signal, started, timed)
+    const playing = quiet = (quiet ? quiet.then(sound) : sound()).catch(() => {})
+    return playing.finally(() => { if (quiet === playing) quiet = undefined })
   }
   const transfer = createDictationClipboard()
   const session = createDictation({
@@ -114,28 +124,22 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       return isFake() ? Promise.resolve('pasted') : transfer.paste(text, signal, beforePaste, { pasteAutomatically, restoreClipboard })
     },
     show() {
-      const w = pill()
-      // What it shows until the start sound is over comes next, from send (onCue), whatever the pill said last. The sound
-      // waits for its first frame: played at once, it was over before the pill was seen (12-09).
+      pressedAt = Date.now()
+      pill().showInactive()
+      shownAt = Date.now()
       cueing = true
-      painted() // the last press's wait, if its frame never came: that sound was called off
-      onScreen = new Promise(resolve => {
-        const cap = setTimeout(resolve, FIRST_FRAME_CAP_MS)
-        painted = () => { clearTimeout(cap); resolve() }
-      })
       // the screen the person is working on (the mouse is there), a little above the bottom
       workArea = screen.getDisplayNearestPoint(screen.getCursorScreenPoint()).workArea
       fit(W, H)
-      w.showInactive()
     },
     hide() {
       latest = undefined
-      workArea = undefined
       if (win && !win.isDestroyed()) {
         win.hide()
         win.webContents.send('dictation:view', { state: 'hidden' })
+        fit(W, H)
       }
-      globalShortcut.unregister('Escape')
+      stopEscape()
     },
     doneSound() { void play('done') },
     listen(signal) {
@@ -145,13 +149,33 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
         if (!granted) { session.fail('microphone-blocked'); return }
         listening = true
         send('dictation:listen')
-        void play('start', at => session.startCueRequested(at, signal, process.platform === 'darwin'), onScreen).then(() => {
-          if (micRequest !== signal || !cueing) return
-          cueing = false
-          if (latest) send('dictation:view', latest)
+        const from = pressedAt, pillAt = shownAt
+        const after = (at?: number) => at === undefined ? '-' : `${at - from} ms`
+        let helperAt: number | undefined, times: SoundTimes | undefined
+        void play('start', at => {
+          helperAt = Date.now()
+          session.startCueRequested(at, signal, process.platform === 'darwin')
+        }, t => { times = t }).then(() => {
+          // where the start sound's time went, against the pill's: helper started, up, asked to play, first heard (the Mac's
+          // helper says; a sound cut short or not played says nothing)
+          if (helperAt !== undefined && process.platform === 'darwin') console.info(`DICTATION start sound after the press: pill ${after(pillAt)}, `
+            + `helper ${after(helperAt)}, ` + (times ? `up ${after(times.up)}, playing ${after(times.play)}, heard ${after(times.heard)}` : 'no times'))
+          if (micRequest !== signal) return
+          // Other apps go quiet once the start sound is over. Muting starts a helper that builds a device on the same
+          // speakers through Core Audio: alongside the start sound, it held the beep back behind the pill (12-10).
+          // Muting controls the pill's readiness, never which microphone samples are kept: the person may already be speaking.
+          const hear = () => {
+            if (micRequest !== signal) return
+            if (!cueing) return
+            cueing = false
+            if (latest) send('dictation:view', latest)
+          }
+          unmute?.()
+          unmute = conf().muteOthers && !isFake() ? muteOtherAudio(hear) : undefined
+          if (!unmute) hear()
         })
       }
-      if (!globalShortcut.isRegistered('Escape')) globalShortcut.register('Escape', () => session.escape())
+      if (!isFake()) unwatchEscape ??= watchEscape(() => session.escape())
       const status = process.platform === 'darwin' ? systemPreferences.getMediaAccessStatus('microphone') : 'granted'
       if (status === 'not-determined') {
         void systemPreferences.askForMediaAccess('microphone').then(startMic, () => startMic(false))
@@ -161,8 +185,9 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
     stopListening() {
       micRequest = undefined
       cue?.abort()
+      unmute?.(); unmute = undefined
       listening = false
-      send('dictation:stop-listening'); globalShortcut.unregister('Escape')
+      send('dictation:stop-listening'); stopEscape()
     },
     send(view) {
       if (win && !win.isDestroyed()) {
@@ -204,11 +229,17 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
     }
   }
 
+  const shortcutConflict = (keys: string) => {
+    const s = loadSettings(d.settingsFile)
+    return [s.micShortcut ?? '', s.recordingShortcut ?? '', s.openShortcut ?? ''].some(other => sameShortcut(keys, other, process.platform === 'darwin'))
+  }
+
   /** Suspend the current binding while the field learns its replacement. */
   const apply = (retryFn = false) => {
     const c = conf()
-    if (registered && (picker || !c.on || registered !== c.shortcut)) { globalShortcut.unregister(registered); registered = null }
-    taken = false
+    const conflict = shortcutConflict(c.shortcut)
+    if (registered && (picker || !c.on || registered !== c.shortcut || conflict)) { globalShortcut.unregister(registered); registered = null }
+    taken = conflict
     // Fn while the field picks (the page can't see it); Fn or a right-side modifier as the shortcut itself
     const watchKey = process.platform !== 'darwin' ? undefined : picker ? 'fn' : c.on ? soloKeyOf(c.shortcut) : undefined
     const useFn = !!watchKey
@@ -217,7 +248,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       if (!useFn) fnStatus = undefined
     }
     if (useFn && !stopFn && !isFake()) { stopFn = watchFn(fnEvent, watchKey); watching = watchKey }
-    if (c.on && c.shortcut && !picker && !registered && !soloKeyOf(c.shortcut)) {
+    if (c.on && c.shortcut && !picker && !registered && !taken && !soloKeyOf(c.shortcut)) {
       const keys = heldKeys(c.shortcut, process.platform === 'darwin')
       const pressed = () => {
         const signal = session.press()
@@ -257,7 +288,11 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
   })
   ipcMain.handle('dictation:settings', () => settings())
   ipcMain.handle('dictation:set', (_e, patch: unknown) => {
-    const p = (patch ?? {}) as { on?: unknown; shortcut?: unknown; playSounds?: unknown; pasteAutomatically?: unknown; restoreClipboard?: unknown }
+    const p = (patch ?? {}) as { on?: unknown; shortcut?: unknown; playSounds?: unknown; pasteAutomatically?: unknown; restoreClipboard?: unknown; muteOthers?: unknown }
+    if (typeof p.shortcut === 'string' && shortcutConflict(p.shortcut)) {
+      taken = true
+      return settings()
+    }
     const now = loadSettings(d.settingsFile).dictation ?? {}
     if (typeof p.shortcut === 'string' && p.shortcut !== conf().shortcut && session.active()) session.cancel()
     updateSettings(d.settingsFile, { dictation: {
@@ -267,9 +302,11 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
       ...(typeof p.playSounds === 'boolean' ? { playSounds: p.playSounds } : {}),
       ...(typeof p.pasteAutomatically === 'boolean' ? { pasteAutomatically: p.pasteAutomatically } : {}),
       ...(typeof p.restoreClipboard === 'boolean' ? { restoreClipboard: p.restoreClipboard } : {}),
+      ...(typeof p.muteOthers === 'boolean' ? { muteOthers: p.muteOthers } : {}),
       ...(typeof p.shortcut === 'string' && p.shortcut.length < 60 ? { shortcut: p.shortcut } : {}),
     } })
     if (p.playSounds === false || p.on === false) cue?.abort()
+    if (p.muteOthers === false) { unmute?.(); unmute = undefined }
     apply()
     return settings()
   })
@@ -297,7 +334,6 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
     if (latest) send('dictation:view', onCue(latest))
     if (listening) send('dictation:listen')
   })
-  ipcMain.on('dictation:painted', (event) => { if (event.sender === win?.webContents) painted() })
   ipcMain.on('dictation:size', (event, problem, width, height) => {
     if (event.sender !== win?.webContents || latest?.state !== 'error' || latest.problem !== problem) return
     if (Number.isFinite(width) && width > 0 && Number.isFinite(height) && height > 0) fit(width, height)
