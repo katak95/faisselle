@@ -1,10 +1,11 @@
 import { newWindow } from '../windows'
 import { BrowserWindow, globalShortcut, ipcMain, powerMonitor, screen, systemPreferences } from 'electron'
 import { join } from 'node:path'
-import { DEFAULT_SHORTCUT, dictationAvailable, heldKeys, sameShortcut, soloKeyOf, type DictationSettings, type DictationView } from '../../shared/dictation'
+import { DEFAULT_SHORTCUT, dictationAvailable, dictationUnanswered, heldKeys, sameShortcut, soloKeyOf, type DictationSettings, type DictationView } from '../../shared/dictation'
 import { floatingType, floatOverFullScreen } from '../float'
 import { loadSettings, updateSettings } from '../settings'
 import { isFake } from '../paths'
+import { registerShortcut } from '../systemShortcut'
 import { createHistory } from './history'
 import { untilReleased } from './paste'
 import { createDictationClipboard } from './clipboard'
@@ -266,7 +267,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
         // held, it's push to talk: letting go finishes; a tap leaves it listening for the next press
         if (signal) void untilReleased(keys, signal).then(() => { if (!signal.aborted) session.release() })
       }
-      try { taken = !globalShortcut.register(c.shortcut, pressed) } catch { taken = true }
+      try { taken = !registerShortcut(c.shortcut, pressed) } catch { taken = true }
       if (!taken) registered = c.shortcut
       else console.warn('DICTATION shortcut-taken')
     }
@@ -300,7 +301,7 @@ export function hookDictation(d: { settingsFile: string; profile: string; englis
   ipcMain.handle('dictation:settings', () => settings())
   ipcMain.handle('dictation:offer', () => {
     const s = loadSettings(d.settingsFile)
-    return available && s.welcomed === true && s.dictation?.on !== true && !s.dictationPromptHidden
+    return s.welcomed === true && dictationUnanswered(s, process.platform)
       ? { shortcut: s.dictation?.shortcut ?? DEFAULT_SHORTCUT } : null
   })
   ipcMain.handle('dictation:dismiss', () => {

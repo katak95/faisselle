@@ -1,8 +1,41 @@
 import { existsSync, mkdtempSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, it } from 'vitest'
-import { logLine, oldLogFile, writeLog } from '../src/main/log'
+import { expect, it, vi } from 'vitest'
+import { logLine, oldLogFile, watchMainThread, writeLog } from '../src/main/log'
+
+it('reports each main thread stall once and ignores ordinary ticks and sleep', () => {
+  vi.useFakeTimers()
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+  const activity = vi.fn(() => 'recording=true')
+  let delay = 0
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => Date.now() + delay)
+  const monitor = watchMainThread(activity)
+  try {
+    vi.advanceTimersByTime(1000)
+    delay += 100
+    vi.advanceTimersToNextTimer()
+    expect(activity).not.toHaveBeenCalled()
+    delay += 1250
+    vi.advanceTimersByTime(1000)
+    expect(warn).toHaveBeenCalledExactlyOnceWith('STALL', 'main thread blocked 1,250 ms', 'recording=true')
+    monitor.suspend()
+    delay += 60_000
+    vi.advanceTimersToNextTimer()
+    monitor.resume()
+    vi.advanceTimersByTime(1000)
+    expect(warn).toHaveBeenCalledOnce()
+    delay += 300
+    vi.advanceTimersToNextTimer()
+    expect(warn).toHaveBeenCalledTimes(2)
+    expect(activity).toHaveBeenCalledTimes(2)
+  } finally {
+    monitor.stop()
+    clock.mockRestore()
+    warn.mockRestore()
+    vi.useRealTimers()
+  }
+})
 
 it('a log line has the time, the level and the error with its stack', () => {
   const line = logLine('error', ['web search failed', new Error('connect ECONNREFUSED')], new Date('2026-10-22T20:00:00Z'))

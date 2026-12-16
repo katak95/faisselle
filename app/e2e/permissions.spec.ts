@@ -3,6 +3,7 @@ import { _electron as electron, expect, test, type ElectronApplication } from '@
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { finishFirstRun, permissionRow } from './firstRun'
 
 const main = join(import.meta.dirname, '../out/main/index.js')
 const launch = (userData: string, env: Record<string, string> = {}) =>
@@ -12,31 +13,40 @@ const fake = (app: ElectronApplication, fn: string, arg?: unknown) =>
 const settingsOf = (dir: string) => JSON.parse(readFileSync(join(dir, 'settings.json'), 'utf8'))
 const firstRun = { YOGURT_FAKE_PERMISSIONS: 'unknown', YOGURT_FAKE_CALENDAR: 'notDetermined' }
 
-test('first run asks one thing at a time, then home; the next launch asks nothing', async () => {
+test('first run asks for every permission on one page, then home; the next launch asks nothing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-e2e-'))
   const app = await launch(dir, firstRun)
   try {
     const page = await app.firstWindow()
-    const step = page.getByTestId('onboarding-step')
     // Speech setup can finish before permission questions. It must not imply those steps are done.
     await expect(page.getByTestId('onboarding')).toHaveAttribute('data-phase', 'ready')
     await expect(page.getByTestId('onboarding-setup-status')).toHaveText('Transcription ready')
     await page.getByTestId('intro-next').click()
-    await expect(step).toHaveAttribute('data-step', 'record')
-    await expect(page.getByRole('img', { name: 'Step 2 of 5', exact: true })).toBeVisible()
+    await expect(page.getByRole('img', { name: 'Step 2 of 4', exact: true })).toBeVisible()
+    const rows = page.getByTestId('onboarding-permissions').getByTestId('permission-row')
+    await expect(rows).toHaveCount(5)
+    // Continue waits for the microphone and the call audio; "Set up later" is the way past them
+    await expect(page.getByTestId('step-continue')).toBeDisabled()
+    await expect(page.getByTestId('step-later')).toHaveText('Set up later')
     for (const kind of ['mic', 'systemAudio', 'calendar', 'notifications']) {
-      await expect(step).toHaveAttribute('data-kind', kind)
-      await expect(page.getByTestId('step-reason')).not.toBeEmpty()
-      await expect(page.getByTestId('step-later')).toHaveText('Not now')
-      await page.getByTestId('step-allow').click()
+      const row = permissionRow(page, kind)
+      await expect(row.getByTestId('permission-detail')).not.toBeEmpty()
+      await row.getByTestId('permission-allow').click()
+      await expect(row).toHaveAttribute('data-state', 'done')
     }
-    await expect(step).toHaveAttribute('data-step', 'accessibility')
-    await page.getByTestId('step-allow').click()
+    await expect(page.getByTestId('step-continue')).toBeEnabled()
+    await permissionRow(page, 'accessibility').getByTestId('permission-allow').click()
     await fake(app, 'accessibility', true)
     // noticed by itself, then Continue
-    await expect(page.getByTestId('step-allow')).toHaveText('Continue', { timeout: 5000 })
-    await page.getByTestId('step-allow').click()
-    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    await expect(permissionRow(page, 'accessibility')).toHaveAttribute('data-state', 'done', { timeout: 5000 })
+    await page.getByTestId('step-continue').click()
+    // Back shows the rows as they were left, and Enter is the page's main button again
+    await page.getByTestId('step-back').click()
+    await expect(page.getByTestId('onboarding-permissions').locator('[data-testid="permission-row"][data-state="done"]')).toHaveCount(5)
+    await expect(page.getByTestId('step-title')).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expect(page.getByTestId('onboarding-dictation')).toBeVisible()
+    await finishFirstRun(page)
     const st = await fake(app, 'permissions') as Record<string, string>
     expect(st).toEqual({ mic: 'granted', systemAudio: 'granted', calendar: 'granted', notifications: 'granted', accessibility: 'granted' })
     expect(settingsOf(dir)).toMatchObject({ welcomed: true })
@@ -45,39 +55,50 @@ test('first run asks one thing at a time, then home; the next launch asks nothin
   try {
     const page = await again.firstWindow()
     await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
-    await expect(page.getByTestId('onboarding-step')).toHaveCount(0)
+    await expect(page.getByTestId('onboarding')).toHaveCount(0)
   } finally { await again.close() }
 })
 
-test('"Not now" on every step still reaches home, with open at login left off', async () => {
+for (const login of [true, false]) test(`everything put off still reaches home, with Open at login ${login ? 'on, as the last page has it' : 'off once its switch is turned off'}`, async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-e2e-'))
   const app = await launch(dir, firstRun)
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    for (let i = 0; i < 4; i++) await page.getByTestId('step-later').click()
+    await page.getByTestId('step-later').click()
+    await page.getByTestId('dictation-later').click()
+    const toggle = page.getByTestId('setup-login')
+    await expect(toggle).toHaveAccessibleName('Open at login')
+    await expect(toggle).toHaveAttribute('aria-checked', 'true')
+    if (!login) {
+      await toggle.click()
+      await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    }
+    // nothing is decided until the last button
+    expect(settingsOf(dir).openAtLogin).toBeUndefined()
+    expect(settingsOf(dir).welcomed).toBeUndefined()
+    await page.getByTestId('setup-open').click()
     await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
-    expect(settingsOf(dir)).toMatchObject({ welcomed: true })
-    expect(settingsOf(dir).openAtLogin).toBeFalsy()
+    expect(settingsOf(dir)).toMatchObject({ welcomed: true, openAtLogin: login })
     expect(await fake(app, 'permissions')).toMatchObject({ mic: 'unknown', calendar: 'unknown' })
   } finally { await app.close() }
 })
 
-test('turned off before: the step opens System Settings instead', async () => {
+test('turned off before: the row opens System Settings instead', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-e2e-'))
   const app = await launch(dir, { YOGURT_FAKE_PERMISSIONS: 'denied', YOGURT_FAKE_CALENDAR: 'granted' })
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'record')
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-kind', 'mic')
-    await expect(page.getByTestId('step-allow')).toHaveText('Open System Settings')
-    await page.getByTestId('step-allow').click()
-    // Opening Settings is not permission. They can explicitly skip this step.
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'record')
+    const mic = permissionRow(page, 'mic')
+    await expect(mic).toHaveAttribute('data-state', 'denied')
+    await mic.getByTestId('permission-allow').click()
+    // Opening Settings is not permission: the row waits, and the page can still be put off
+    await expect(mic).toHaveAttribute('data-state', 'away')
+    // calendar was already on: never asked
+    await expect(permissionRow(page, 'calendar')).toHaveCount(0)
     await page.getByTestId('step-later').click()
-    // Not now puts off the whole screen; calendar was already on: never asked
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'notifications')
+    await expect(page.getByTestId('onboarding-dictation')).toBeVisible()
     const m = await fake(app, 'main') as { systemSettings: string[] }
     expect(m.systemSettings).toEqual([expect.stringContaining('Privacy_Microphone')])
   } finally { await app.close() }
@@ -241,14 +262,18 @@ test('the first run never asks about music, even with a player running', async (
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    const step = page.getByTestId('onboarding-step')
-    for (const kind of ['mic', 'systemAudio', 'calendar', 'notifications', 'accessibility']) {
-      await expect(step).toHaveAttribute('data-kind', kind)
-      // the next question is ready for the keyboard
-      await expect(page.getByTestId('step-allow')).toBeFocused()
-      await page.getByTestId(kind === 'accessibility' ? 'step-later' : 'step-allow').click()
+    await expect(page.getByTestId('step-title')).toBeFocused()
+    const kinds = ['mic', 'systemAudio', 'calendar', 'notifications', 'accessibility']
+    // the keyboard alone walks the list: Tab reaches the first Allow, and a row that turns on hands the keyboard to the next
+    await page.keyboard.press('Tab')
+    for (const [i, kind] of kinds.slice(0, -1).entries()) {
+      await expect(permissionRow(page, kind).getByTestId('permission-allow')).toBeFocused()
+      await page.keyboard.press('Enter')
+      await expect(permissionRow(page, kind)).toHaveAttribute('data-state', 'done')
+      await expect(permissionRow(page, kinds[i + 1]).getByTestId('permission-allow')).toBeFocused()
     }
-    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    await page.getByTestId('step-continue').click()
+    await finishFirstRun(page)
     expect((await fake(app, 'main') as { mediaCalls: string[][] }).mediaCalls).toEqual([])
   } finally { await app.close() }
 })
@@ -270,13 +295,16 @@ test('managed Macs and notifications already asked read plainly in Settings', as
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    // the managed mic is never a question: the screen asks only for the call audio
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'record')
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-kind', 'systemAudio')
-    for (let i = 0; i < 2; i++) await page.getByTestId('step-allow').click()
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'accessibility')
-    await page.getByTestId('step-later').click()
-    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    // the managed mic is never a question: the page has no row for it
+    await expect(permissionRow(page, 'systemAudio')).toBeVisible()
+    await expect(permissionRow(page, 'mic')).toHaveCount(0)
+    for (const kind of ['systemAudio', 'notifications']) {
+      await permissionRow(page, kind).getByTestId('permission-allow').click()
+      await expect(permissionRow(page, kind)).toHaveAttribute('data-state', 'done')
+    }
+    // the call audio is on and the mic is not this page's to ask: Continue is live with Accessibility still open
+    await page.getByTestId('step-continue').click()
+    await finishFirstRun(page)
     await openFromCorner(page, 'settings-open', 'connections')
     const mic = page.locator('[data-testid="permission-row"][data-kind="mic"]')
     await expect(mic).toHaveAttribute('data-status', 'restricted')
@@ -293,19 +321,23 @@ test('names from calls: optional, asked with the Mac\'s own prompt once, then on
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'accessibility')
-    await expect(page.getByTestId('step-reason')).toHaveText('With Accessibility access, Faisselle reads speaker names from supported call windows and adds them to the transcript.')
-    await page.getByTestId('step-allow').click()
+    // asked before, so only System Settings turns it on; nothing recording needs is open, so Continue is live from the start
+    const ax = permissionRow(page, 'accessibility')
+    await expect(page.getByTestId('permission-group').getByRole('heading')).toHaveText(['Optional'])
+    await expect(ax.getByTestId('permission-detail')).toHaveText('Turned off before. Turn it on in System Settings.')
+    await expect(page.getByTestId('step-continue')).toBeEnabled()
+    await expect(page.getByTestId('step-later')).toHaveCount(0)
+    await ax.getByTestId('permission-allow').click()
     await expect(page.getByTestId('settings-guide')).toBeVisible()
-    await page.getByTestId('step-later').click()
-    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    await page.getByTestId('step-continue').click()
+    await finishFirstRun(page)
     expect(settingsOf(dir).axAsked).toBe(true)
     await openFromCorner(page, 'settings-open', 'connections')
     const row = page.locator('[data-testid="permission-row"][data-kind="accessibility"]')
     await expect(row).toHaveAttribute('data-status', 'denied')
     await expect(row).toContainText('Names from your calls')
     await row.getByTestId('permission-open').click()
-    // once from the first-run step, once from here
+    // once from the first run's row, once from here
     await expect.poll(async () => (await fake(app, 'main') as { systemSettings: string[] }).systemSettings).toEqual([expect.stringContaining('Privacy_Accessibility'), expect.stringContaining('Privacy_Accessibility')])
     await expect(row).toHaveAttribute('data-status', 'denied')
   } finally { await app.close() }
@@ -317,9 +349,11 @@ test('notifications asked once are not asked again', async () => {
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'notifications')
-    await page.getByTestId('step-allow').click()
-    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    const row = permissionRow(page, 'notifications')
+    await row.getByTestId('permission-allow').click()
+    await expect(row).toHaveAttribute('data-state', 'done')
+    await page.getByTestId('step-continue').click()
+    await finishFirstRun(page)
     expect((await page.evaluate(() => window.yogurt.permissions.status())).notifications).toBe('granted')
   } finally { await app.close() }
 })
@@ -330,15 +364,15 @@ test('Accessibility is rechecked on return from Settings before continuing', asy
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    await expect(page.getByTestId('onboarding-step')).toHaveAttribute('data-step', 'accessibility')
-    await page.getByTestId('step-allow').click()
+    const ax = permissionRow(page, 'accessibility')
+    await ax.getByTestId('permission-allow').click()
     await expect(page.getByTestId('settings-guide')).toBeVisible()
     await fake(app, 'accessibility', true)
     await page.evaluate(() => window.dispatchEvent(new Event('focus')))
-    await expect(page.getByTestId('step-allow')).toHaveText('Continue')
-    await expect(page.getByTestId('step-title')).toHaveText('All set')
-    await page.getByTestId('step-allow').click()
-    await expect(page.getByTestId('home')).toBeVisible()
+    await expect(ax).toHaveAttribute('data-state', 'done')
+    await expect(page.getByTestId('step-continue')).toHaveText('Continue')
+    await page.getByTestId('step-continue').click()
+    await finishFirstRun(page)
     await openFromCorner(page, 'settings-open', 'connections')
     const row = page.locator('[data-testid="permission-row"][data-kind="accessibility"]')
     await expect(row).toHaveAttribute('data-status', 'granted')

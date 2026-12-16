@@ -1,4 +1,5 @@
 import tile from '../../../../build/icons/128x128.png'
+import standardIcon from '../assets/app-icons/mac-default.png'
 import { MARK, MARK_FIT, WORD } from '../../../shared/logo'
 
 /** The Faisselle mark. */
@@ -21,9 +22,9 @@ export function Wordmark({ height = 32 }: { height?: number }) {
 }
 
 /** The app tile used by the call prompt and its onboarding illustration. */
-export function AppIcon({ className }: { className: string }) {
+export function AppIcon({ className, onboarding = false }: { className: string; onboarding?: boolean }) {
   return <picture className={className}>
-    <source media="(prefers-color-scheme: dark)" srcSet="./prompt-icon-dark.png" />
-    <img src={tile} alt="" className="size-full" />
+    {!onboarding && <source media="(prefers-color-scheme: dark)" srcSet="./prompt-icon-dark.png" />}
+    <img src={onboarding ? standardIcon : tile} alt="" className="size-full" />
   </picture>
 }

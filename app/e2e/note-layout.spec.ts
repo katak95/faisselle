@@ -238,8 +238,12 @@ test('edited summaries can dismiss an attendee change until membership changes a
       await expect(close).toBeVisible()
       await page.screenshot({ path: testInfo.outputPath(`attendee-notice-${theme}.png`) })
     }
+    // The notice floats on the Ask row: closing it gives the note no room back, so nothing moves.
+    const readingHeight = () => page.locator('.note-reading-area').evaluate(area => area.getBoundingClientRect().height)
+    const withNotice = await readingHeight()
     await close.press('Enter')
     await expect(banner).toHaveCount(0)
+    expect(await readingHeight()).toBe(withNotice)
     await page.getByTestId('nav-home').click()
     await page.getByTestId('past-note').filter({ hasText: 'Launch follow-up' }).click()
     await expect(editor).toHaveText('My edited launch plan')

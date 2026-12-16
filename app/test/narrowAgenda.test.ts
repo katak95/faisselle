@@ -24,7 +24,7 @@ it('keeps Agenda full height and compacts note actions inside their own toolbar 
   expect(css).not.toMatch(/\.workspace-toolbar[^{}]*\{[^}]*grid-column:1 \/ -1/)
   expect(css).not.toMatch(/\.home-agenda-panel \{[^}]*inset-block-start:52px/)
   expect(css).toMatch(/\.home-agenda-panel \.agenda-header \{[^}]*height:52px/)
-  expect(css).toContain('#workspace-note-actions [data-testid=share-button] { width:28px;padding:0; }')
+  expect(css).toContain('#workspace-note-actions [data-testid=share-button] { width:var(--icon-button-size);padding:0; }')
   expect(css).not.toMatch(/#workspace-note-actions \{[^}]*display:none/)
 })
 
@@ -70,12 +70,8 @@ it('does not bring back the stacked header at high zoom', () => {
   expect(panel).toContain('border-inline-start:1px solid var(--line)')
 })
 
-it('slides the fixed calendar column with the same curve and duration as the sidebar, keeping its exit visible', () => {
+it('parks the hidden calendar beyond the trailing edge in both directions', () => {
   expect(css).toContain('justify-self:end;inline-size:var(--agenda-size)')
   expect(css).toContain('transform:translateX(100%);visibility:hidden;pointer-events:none;')
   expect(css).toContain('.workspace-agenda:dir(rtl)[data-agenda-open=false]>.home-agenda-panel { transform:translateX(-100%); }')
-  const motion = css.slice(css.indexOf('@media (prefers-reduced-motion:no-preference)', css.indexOf('.home-agenda-panel {')))
-  expect(motion).toContain('transition:transform 200ms cubic-bezier(.22,1,.36,1),visibility 0s 200ms;')
-  expect(motion).toContain('transition:grid-template-columns 200ms cubic-bezier(.22,1,.36,1);')
-  expect(motion).toContain('transition:padding-inline-end 200ms cubic-bezier(.22,1,.36,1);')
 })

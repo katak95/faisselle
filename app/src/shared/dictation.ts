@@ -89,6 +89,9 @@ export const DICTATION_SHORTCUTS: Readonly<Record<string, readonly string[]>> = 
 
 /** Dictation runs on Mac and Windows; Linux is not supported */
 export const dictationAvailable = (platform: string): boolean => platform === 'darwin' || platform === 'win32'
+/** Still to be asked: dictation works here, isn't on, and was never turned on or put off (the first run's page, then the sidebar card) */
+export const dictationUnanswered = (s: { dictation?: { on?: boolean }; dictationPromptHidden?: boolean }, platform: string): boolean =>
+  dictationAvailable(platform) && s.dictation?.on !== true && !s.dictationPromptHidden
 
 // Stored shortcuts may use native modifier names while the picker uses CommandOrControl.
 function shortcutKeys(value: string, mac: boolean): string[] {

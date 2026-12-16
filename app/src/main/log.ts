@@ -2,6 +2,24 @@ import { appendFileSync, existsSync, mkdirSync, renameSync, statSync } from 'nod
 import { dirname } from 'node:path'
 import { inspect } from 'node:util'
 
+/** Measure how late the event loop runs a timer. Start fresh after a stall or system sleep. */
+export function watchMainThread(activity: () => string) {
+  const interval = 50
+  let due: number | undefined = performance.now() + interval
+  const timer = setInterval(() => {
+    if (due === undefined) return
+    const now = performance.now(), late = now - due
+    due = now + interval
+    if (late > 200) console.warn('STALL', `main thread blocked ${Math.round(late).toLocaleString('en-US')} ms`, activity())
+  }, interval)
+  timer.unref()
+  return {
+    suspend: () => { due = undefined },
+    resume: () => { due = performance.now() + interval },
+    stop: () => clearInterval(timer),
+  }
+}
+
 /** One line per message: time, level, then the message (errors with their stack). */
 export function logLine(level: string, args: unknown[], at = new Date()): string {
   return `${at.toISOString()} ${level} ${args.map((a) => (typeof a === 'string' ? a : a instanceof Error ? a.stack ?? String(a) : inspect(a, { depth: 3 }))).join(' ')}\n`

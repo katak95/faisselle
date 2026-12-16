@@ -4,7 +4,7 @@ import { Logo } from './Logo'
 import { MicOff } from './Icons'
 import { t } from '../../../shared/i18n'
 
-type Props = ComponentPropsWithRef<'div'> & { time: string; expanded?: boolean; muted?: boolean; illustration?: boolean }
+type Props = ComponentPropsWithRef<'div'> & { time: string; expanded?: boolean; muted?: boolean; illustration?: boolean; speaking?: boolean }
 
 /** Static illustration for previews. Never subscribe to the live recorder in Settings. */
 export function StillMeter({ testId, color = 'currentColor' }: { testId?: string; color?: string }) {
@@ -14,12 +14,14 @@ export function StillMeter({ testId, color = 'currentColor' }: { testId?: string
   </svg>
 }
 
-export function RecordingPill({ time, expanded, muted, illustration, className = '', children, ...props }: Props) {
+export function RecordingPill({ time, expanded, muted, illustration, speaking, className = '', children, ...props }: Props) {
   return <div aria-label={t('Recording')} {...props} data-open={expanded} data-illustration={illustration || undefined} className={`widget-pill ${className}`}>
     <div className="widget-details" aria-hidden="true">
       <div className="widget-readout">
         <span className="widget-brand"><Logo size={24} className="text-white" /></span>
-        {illustration ? <StillMeter testId="widget-wave" color="var(--pill-accent)" /> : <LevelBars testId="widget-wave" height={16} className="text-[var(--pill-accent)]" />}
+        {illustration && speaking === undefined
+          ? <StillMeter testId="widget-wave" color="var(--pill-accent)" />
+          : <LevelBars testId="widget-wave" height={16} className="text-[var(--pill-accent)]" source={illustration ? 'illustration' : 'widget'} paused={illustration && !speaking} />}
         <span data-testid="widget-time" className="widget-time" style={{ '--time-width': `${time.length}ch` } as CSSProperties}>{time}</span>
         {muted && <span className="widget-mic-status">
           <span className="widget-mic-off" data-testid="widget-mic-off"><MicOff size={14} /></span>

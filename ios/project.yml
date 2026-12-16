@@ -3,7 +3,7 @@ name: Yogurt
 options:
   bundleIdPrefix: so.yogurt
   deploymentTarget:
-    iOS: "26.0"
+    iOS: "18.0"
   createIntermediateGroups: true
   developmentLanguage: en
 packages:
@@ -17,7 +17,7 @@ settings:
     DEVELOPMENT_TEAM: 2JNSQVN3N8
     CODE_SIGN_STYLE: Automatic
     MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "21"
+    CURRENT_PROJECT_VERSION: "22"
 targets:
   Yogurt:
     type: application

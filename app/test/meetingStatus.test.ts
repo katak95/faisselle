@@ -8,7 +8,7 @@ const summaries: (NoteStatus | 'transcribing')[] = ['idle', 'transcribing', 'wai
 const status = (c: Partial<MeetingCard>) => meetingStatus({ state: 'done', ...c })
 
 it.each(['preparing', 'queued', 'transcribing'] as const)('shows active transcription for %s before any summary state', transcriptionState => {
-  for (const summaryStatus of summaries) expect(status({ transcriptionState, summaryStatus })).toEqual({ kind: 'working', label: 'Transcribing…', active: true })
+  for (const summaryStatus of summaries) expect(status({ transcriptionState, summaryStatus })).toEqual({ kind: 'working', label: 'Transcribing', active: true })
 })
 
 it.each(['waiting-model', 'waiting-recording'] as const)('keeps %s still, ahead of any summary state', transcriptionState => {
@@ -21,9 +21,10 @@ it.each([false, true])('puts recording first, including paused=%s', paused => {
   }
 })
 
-it.each(['waiting', 'writing'] as const)('shows summary %s before transcription attention states', summaryStatus => {
+it('shows queued and active summaries before transcription attention states', () => {
   for (const transcriptionState of [undefined, 'done', 'manual', 'stopped', 'error'] as const) {
-    expect(status({ transcriptionState, summaryStatus })).toEqual({ kind: 'working', label: 'Summarizing…', active: true })
+    expect(status({ transcriptionState, summaryStatus: 'waiting' })).toEqual({ kind: 'working', label: 'Summarizing', active: true })
+    expect(status({ transcriptionState, summaryStatus: 'writing' })).toEqual({ kind: 'working', label: 'Summarizing', active: true })
   }
 })
 
@@ -36,8 +37,8 @@ it('shows a failed summary only when no higher-priority status applies', () => {
 })
 
 it('shows post-recording transcription until the notes pipeline is ready to summarize', () => {
-  expect(status({ summaryStatus: 'transcribing' })).toEqual({ kind: 'working', label: 'Transcribing…', active: true })
-  expect(status({ summaryStatus: 'waiting' })).toEqual({ kind: 'working', label: 'Summarizing…', active: true })
+  expect(status({ summaryStatus: 'transcribing' })).toEqual({ kind: 'working', label: 'Transcribing', active: true })
+  expect(status({ summaryStatus: 'waiting' })).toEqual({ kind: 'working', label: 'Summarizing', active: true })
   expect(status({ summaryStatus: 'done' })).toBeUndefined()
 })
 

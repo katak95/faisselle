@@ -54,7 +54,14 @@ const api: YogurtApi = {
       ipcRenderer.on('prompt:state', on)
       return () => { ipcRenderer.removeListener('prompt:state', on) }
     },
-    act: (a: PromptAction) => { void ipcRenderer.invoke('prompt:act', a) },
+    size: (key, width) => {
+      void ipcRenderer.invoke('prompt:size', key, width).then(version => {
+        if (version === undefined) return
+        // Let the resized card paint a frame before it appears.
+        requestAnimationFrame(() => requestAnimationFrame(() => { void ipcRenderer.invoke('prompt:painted', version) }))
+      })
+    },
+    act: (a: PromptAction, reminderKey) => { void ipcRenderer.invoke('prompt:act', a, reminderKey) },
   },
   widget: {
     state: () => ipcRenderer.invoke('widget:state'),
@@ -91,6 +98,7 @@ const api: YogurtApi = {
     takeRecordingReminder: () => ipcRenderer.invoke('meetings:take-recording-reminder'),
     get: (id) => ipcRenderer.invoke('meetings:get', id),
     cards: (o) => ipcRenderer.invoke('meetings:cards', o),
+    rail: () => ipcRenderer.invoke('meetings:rail'),
     start: (eventId, folderId) => ipcRenderer.invoke('meetings:start', eventId, folderId),
     createFolderNote: folderId => ipcRenderer.invoke('meetings:folder-note', folderId),
     prepare: (eventId, day) => ipcRenderer.invoke('meetings:prepare', eventId, day),
@@ -262,12 +270,14 @@ const api: YogurtApi = {
     status: () => ipcRenderer.invoke('permissions:status'),
     request: (k) => ipcRenderer.invoke('permissions:request', k),
     open: (k) => ipcRenderer.invoke('permissions:open', k),
+    accessibilityPanel: show => ipcRenderer.send('permissions:accessibility-panel', show),
+    dragApplication: () => ipcRenderer.send('permissions:drag-application'),
     relaunch: () => ipcRenderer.invoke('permissions:relaunch'),
   },
   onboarding: {
     plan: () => ipcRenderer.invoke('onboarding:plan'),
     introSeen: () => ipcRenderer.invoke('onboarding:intro-seen'),
-    done: () => ipcRenderer.invoke('onboarding:done'),
+    done: (o) => ipcRenderer.invoke('onboarding:done', o),
     nudge: () => ipcRenderer.invoke('onboarding:nudge'),
     dismissNudge: () => ipcRenderer.invoke('onboarding:dismiss-nudge'),
     restoreNudge: () => ipcRenderer.invoke('onboarding:restore-nudge'),
@@ -296,6 +306,7 @@ const api: YogurtApi = {
     settings: () => ipcRenderer.invoke('dictation:settings'),
     pick: (start) => ipcRenderer.send('dictation:pick', start),
     fnSystemAction: () => ipcRenderer.invoke('dictation:fn-system-action'),
+    openKeyboardSettings: () => ipcRenderer.invoke('dictation:open-keyboard-settings'),
     onFnPicked: (cb) => { const f = (_e: unknown, valid: boolean) => cb(valid); ipcRenderer.on('dictation:fn-picked', f); return () => { ipcRenderer.off('dictation:fn-picked', f) } },
     set: (patch) => ipcRenderer.invoke('dictation:set', patch),
     history: () => ipcRenderer.invoke('dictation:history'),

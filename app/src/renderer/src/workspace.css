@@ -11,7 +11,13 @@
 /* Native Mac buttons start at 20px and are 14px tall; other chrome uses the 52px bar's centre. */
 :root { --titlebar-center:27px; }
 :root[data-chrome=overlay],:root[data-fullscreen] { --titlebar-center:26px; }
-.workspace-sidebar-toggle { position:absolute;left:88px;top:calc(var(--titlebar-center) - 14px);-webkit-app-region:no-drag; }
+/* The toolbar and panel header center their contents in a 52px row. The two
+   absolute toggles use the same center without extending their hit areas. */
+.workspace {
+  --titlebar-padding:calc(2 * var(--titlebar-center) - 52px);
+  --titlebar-icon-top:calc(var(--titlebar-center) - var(--icon-button-size) / 2);
+}
+.workspace-sidebar-toggle { position:absolute;left:88px;top:var(--titlebar-icon-top);-webkit-app-region:no-drag; }
 .workspace:dir(rtl) .workspace-window-bar { width:var(--window-bar-min); }
 .workspace:dir(rtl).sidebar-collapsed .workspace-toolbar { left:0;right:0;padding-left:var(--window-bar-min);padding-right:24px; }
 .workspace [hidden] { display:none!important; }
@@ -37,8 +43,6 @@
 @media (forced-colors:active) {
   .workspace-sidebar::after { forced-color-adjust:none;--line:CanvasText;--muted:Highlight;--sidebar-resize-line:Highlight; }
 }
-/* The gap primitive animates width inline for collapse. Direct edits take effect on the same frame. */
-.workspace-sidebar-gap:is([data-resizing],:has(.workspace-sidebar-resize:focus)) { transition-property:none!important; }
 .workspace:has(>.workspace-sidebar-gap[data-resizing])::after { content:"";position:absolute;inset:0;z-index:60;cursor:col-resize;user-select:none;-webkit-app-region:no-drag; }
 .workspace:has(>.workspace-sidebar-gap[data-resizing]) .drag { -webkit-app-region:no-drag; }
 .workspace[data-peeking=true] .workspace-sidebar-inner { box-shadow:var(--shadow); }
@@ -49,9 +53,9 @@
 @media (prefers-reduced-motion:no-preference) {
   .workspace-sidebar::after { transition:background-color 150ms ease-out; }
   .workspace-sidebar-gap:not([data-resizing]) .workspace-sidebar:has(>.workspace-sidebar-resize:hover)::after { transition-delay:100ms; }
-  /* Keep the panel opaque until the moving page has cleared its footprint. */
-  .workspace[data-sidebar-motion=true]:not(.sidebar-collapsed) .workspace-sidebar-inner { transition:background-color 0s 200ms; }
-  .workspace[data-sidebar-motion=true] .workspace-sidebar { transition:transform 200ms cubic-bezier(.22,1,.36,1); }
+  /* Cover the new gap until the sidebar reaches its docked position. */
+  .workspace[data-panel-motion=sidebar]:not(.sidebar-collapsed) .workspace-sidebar-gap { background:var(--reading-surface); }
+  .workspace[data-panel-motion=sidebar] .workspace-sidebar-inner { background-color:var(--chrome); }
   .workspace.sidebar-collapsed[data-peek-motion=true] .workspace-sidebar { transition:transform 200ms cubic-bezier(.3,.03,.45,.91); }
   .workspace.sidebar-collapsed[data-peek-motion=true][data-peeking=true] .workspace-sidebar { transition:transform 320ms cubic-bezier(.35,.77,.32,1); }
 }
@@ -163,7 +167,7 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .workspace-content { position:relative;z-index:1;contain:layout;flex:1;min-width:0;height:100%;background:var(--reading-surface);container-type:inline-size; }
 .workspace-content>.bg-bg,.workspace-content .document-main { background:transparent; }
 .document-body { padding-inline:clamp(20px,calc(10cqw - 42px),48px); }
-.workspace-toolbar { position:absolute;inset-inline:0;top:0;height:52px;z-index:50;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:calc(2 * var(--titlebar-center) - 52px) 56px 0 24px;border:0;background:transparent;container:recorder-bar / inline-size; }
+.workspace-toolbar { position:absolute;inset-inline:0;top:0;height:52px;z-index:50;display:flex;align-items:center;justify-content:flex-end;gap:12px;padding:var(--titlebar-padding) 56px 0 24px;border:0;background:transparent;container:recorder-bar / inline-size; }
 .workspace-breadcrumb { display:flex;flex:1;overflow:hidden;gap:9px;align-items:center;min-width:0;color:var(--muted);font-size:13px;white-space:nowrap; }
 .workspace-breadcrumb>svg { flex:none; }
 /* Keep room for accents and descenders while centring the capitals. */
@@ -173,7 +177,6 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .workspace-history button:disabled { opacity:.3;background:transparent; }
 /* Keep chrome edge-to-edge while the canvas moves; only the controls need clearance. */
 .sidebar-collapsed .workspace-toolbar { padding-inline-start:var(--window-bar-min); }
-.workspace[data-sidebar-motion=true] .workspace-toolbar { transition:padding-inline-start 200ms cubic-bezier(.22,1,.36,1); }
 .workspace button:focus-visible { outline:2px solid var(--focus);outline-offset:2px; }
 .workspace-button.primary { background-color:var(--primary);background-image:linear-gradient(180deg,#FFFFFF14,transparent 55%,#0000000A);border-color:#00000014;color:var(--primary-ink);box-shadow:inset 0 1px 0 #FFFFFF29,0 1px 2px #00000024; }
 .recording-chevron[data-pressed]:not(:disabled),.workspace-button.primary:hover:not(:disabled) { background-color:var(--primary-hover); }
@@ -213,21 +216,20 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .native-home>.native-library { flex:1;min-height:0; }
 .home-note { position:relative;container-type:inline-size;height:calc(100% - 52px);top:52px; }
 .workspace-agenda[data-agenda-open=true] .note-footer>[data-testid=transcript-latest] { bottom:70px; }
-.home-agenda-panel { grid-column:2;grid-row:1 / -1;justify-self:end;inline-size:var(--agenda-size);min-width:0;min-height:0;overflow:clip;background:var(--bg);border-inline-start:1px solid var(--line); }
+/* The Ask button sits over the open Agenda, so a notice has the note's whole row. */
+.workspace-agenda[data-agenda-open=true] .note-footer>.note-notice { --ask-side:16px; }
+.home-agenda-panel { grid-column:2;grid-row:1 / -1;z-index:1;justify-self:end;inline-size:var(--agenda-size);min-width:0;min-height:0;overflow:clip;background:var(--bg);border-inline-start:1px solid var(--line); }
 .workspace-agenda[data-agenda-open=false]>.home-agenda-panel { transform:translateX(100%);visibility:hidden;pointer-events:none; }
 .workspace-agenda:dir(rtl)[data-agenda-open=false]>.home-agenda-panel { transform:translateX(-100%); }
 .home-agenda-panel>.native-agenda { width:100%;height:100%;padding-block:0 16px;border:0;background:var(--bg); }
 /* Ask floats over the bottom of this column while a note is open. */
 .workspace-page:has(.note-layout)+.home-agenda-panel>.native-agenda { padding-block-end:70px; }
-.home-agenda-panel .agenda-header { height:52px;margin-inline:calc(-1 * var(--agenda-inset));padding-inline:var(--agenda-inset) 54px; }
+.home-agenda-panel .agenda-header { --button-height:var(--icon-button-size);height:52px;padding-block-start:var(--titlebar-padding);margin-inline:calc(-1 * var(--agenda-inset));padding-inline:var(--agenda-inset) 54px; }
 /* RTL Agenda shares its left edge with the native window controls and sidebar toggle. */
 .home-agenda-panel:dir(rtl) .agenda-header { gap:4px;padding-inline-end:var(--window-bar-min); }
 .home-agenda-panel .agenda-header>h2 { color:var(--muted);font-weight:500; }
 @media (prefers-reduced-motion:no-preference) {
-  .workspace-content:has(>.workspace-agenda[data-agenda-motion=true]) { transition:grid-template-columns 200ms cubic-bezier(.22,1,.36,1); }
-  .workspace-content:has(>.workspace-agenda[data-agenda-motion=true])>.workspace-toolbar { transition:padding-inline-end 200ms cubic-bezier(.22,1,.36,1); }
-  .workspace-agenda[data-agenda-motion=true]>.home-agenda-panel { transition:transform 200ms cubic-bezier(.22,1,.36,1),visibility 0s 200ms; }
-  .workspace-agenda[data-agenda-motion=true][data-agenda-open=true]>.home-agenda-panel { transition-delay:0s; }
+  .workspace-agenda[data-agenda-motion=true]>.home-agenda-panel { visibility:visible; }
   /* The toolbar toggle stays fixed. Reveal the header only once its trailing
      edge has cleared the toggle, and hide it before the panel slides out. */
   .workspace-agenda[data-agenda-motion=true][data-agenda-open=false] .agenda-header { opacity:0; }
@@ -242,7 +244,7 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .workspace:dir(rtl) .workspace-toolbar:has(.workspace-toolbar-actions:not(:empty)) { padding-inline-end:calc(var(--window-bar-min) + 8px); }
 .workspace:dir(rtl) .workspace-toolbar:has(.notes-download-status) { padding-inline-end:calc(var(--window-bar-min) + 8px); }
 /* Native controls stay on the left in RTL, so the Agenda toggle stays on the physical right. */
-#workspace-agenda-actions { display:flex;width:28px;position:absolute;top:calc(var(--titlebar-center) - 14px);right:17px;z-index:60;height:28px; }
+#workspace-agenda-actions { display:flex;width:var(--icon-button-size);position:absolute;top:var(--titlebar-icon-top);right:17px;z-index:60;height:var(--icon-button-size); }
 #workspace-agenda-actions:empty { display:none; }
 .workspace:dir(rtl).sidebar-collapsed .workspace-toolbar:has(+ #workspace-agenda-actions:not(:empty)) { padding-right:56px; }
 /* Only entering/leaving the distinct live recorder uses a whole-control handoff. */
@@ -284,6 +286,8 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 @starting-style { .workspace-toolbar .meeting-status[data-arriving] { opacity:0; } }
 .workspace-toolbar .meeting-status[data-leaving] { opacity:0; }
 @media (prefers-reduced-motion:reduce) { .workspace-toolbar .meeting-status { transition:none; } }
+/* Icon buttons beside the record button share its height, so hover fills line up along the row. */
+#workspace-note-actions,#workspace-actions { --icon-button-size:var(--button-height); }
 #workspace-note-actions { position:relative; }
 #workspace-note-actions[data-toolbar-swap] { flex:none;justify-content:flex-end;overflow:clip;transition:inline-size var(--dur-micro) var(--ease-out) 60ms,margin-inline-start var(--dur-micro) var(--ease-out) 60ms; }
 #workspace-note-actions[data-toolbar-swap]>.note-header-actions { flex:none; }
@@ -328,13 +332,13 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
   #workspace-note-actions { position:relative; }
 #workspace-note-actions>.toolbar-leaving { position:absolute;inset-inline-end:0;pointer-events:none; }
 #workspace-note-actions .note-header-actions { gap:6px; }
-  #workspace-note-actions [data-testid=share-button] { width:28px;padding:0; }
+  #workspace-note-actions [data-testid=share-button] { width:var(--icon-button-size);padding:0; }
   #workspace-note-actions [data-testid=share-button]>span { position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap; }
 }
 .native-library { --library-width:1080px;--library-inset:26px;position:relative;padding:29px 26px 30px;min-width:0;overflow:auto; }
 /* Pinning the sidebar can cross the narrow-pane breakpoint without resizing the window. */
 .workspace-page .native-home>.native-library,.workspace-page .native-folder>.native-library { --library-inset:clamp(19px,4.1cqw,48px);padding-block-start:22px; }
-@media (max-height:600px) { .workspace-page .native-home>.native-library { padding-block-start:10px; } }
+@media (max-height:600px) { .workspace-page .native-home>.native-library { --library-top:10px;padding-block-start:var(--library-top); } }
 :is(.native-home,.native-folder)>.native-library>* { inline-size:min(100%,var(--library-width));margin-inline:auto; }
 .native-library>h1 { font-size:20px;line-height:26px;font-weight:600;letter-spacing:-.55px;margin-bottom:9px; }
 .native-meeting-day { margin-top:20px; }
@@ -344,12 +348,13 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 }
 .native-meeting-day>h2 span,.meeting-day-exit span { font-size:12px;font-weight:400;color:var(--muted); }
 .native-home :is(h1, [data-row-heading])[tabindex="-1"]:focus { outline:none; }
-.native-meeting-row { position:relative;display:grid;grid-template-columns:minmax(0,1fr) max-content;align-items:center;column-gap:12px;margin-inline:calc(-1 * var(--column-box-inset));padding-inline-end:var(--column-box-inset);border-radius:7px;overflow:hidden; }
+.native-meeting-row { position:relative;display:grid;grid-template-columns:minmax(0,1fr) [status] max-content;align-items:center;column-gap:12px;margin-inline:calc(-1 * var(--column-box-inset));padding-inline-end:var(--column-box-inset);border-radius:7px;overflow:hidden; }
 .native-meeting-row:hover:not([data-focus-ring]):not(:has([data-focus-ring])) { background:var(--row-hover); }
 .native-meeting-card { --time-width:62px;--time-gap:16px;--text-inset:calc(var(--column-box-inset) + var(--time-width) + var(--time-gap));grid-area:1 / 1 / 2 / 3;display:grid;grid-template-columns:subgrid;align-items:center;min-width:0;border-radius:inherit; }
-.native-meeting-card:has(.meeting-folder-pill) { grid-template-columns:minmax(0,1fr) auto auto;column-gap:0; }
+/* The status stays in the meeting button. Independent folder controls precede it in the grid. */
+.native-meeting-card:has(.meeting-folder-pill) { grid-template-columns:minmax(0,1fr) [folders] auto [status] max-content;column-gap:0; }
 .native-meeting-link {grid-area:1 / 1 / 2 / -1;display:grid;grid-template-columns:subgrid;align-items:center;width:100%;min-width:0;min-height:57px;padding-block:8px;padding-inline:var(--column-box-inset) 0;text-align:start;border-radius:inherit; }
-.native-meeting-card .meeting-meta { grid-column:-2; }
+.native-meeting-card .meeting-meta { grid-column:status; }
 .native-meeting-day .native-meeting-link { padding-block:9px;align-items:start; }
 .native-meeting-day .meeting-folders { align-self:start;margin-top:10px; }
 .native-meeting-day .meeting-content { align-items:start;gap:var(--time-gap); }
@@ -398,9 +403,11 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 }
 .meeting-drag-preview { position:fixed;inset-block-start:0;inset-inline-start:0;display:flex;align-items:center;gap:9px;width:max-content;max-width:280px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--float);color:var(--ink);box-shadow:var(--shadow);pointer-events:none; }
 .meeting-drag-preview strong { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:19px;font-weight:500; }
-.meeting-live { display:flex;align-items:center;justify-content:flex-end;gap:4px;color:var(--accent); }
-.meeting-live[data-kind] { color:var(--written);white-space:nowrap; }
-.meeting-live[data-kind]>svg { color:inherit;fill:currentColor;stroke:none; }
+.meeting-live { display:flex;align-items:center;justify-content:flex-end;gap:4px;font-size:12px;line-height:20px;font-weight:500;white-space:nowrap; }
+.meeting-live[data-kind=recording] { color:var(--accent); }
+@media (prefers-reduced-motion:no-preference) {
+  .meeting-live[data-kind=recording][aria-hidden=false]>svg { animation:rec-pulse 1.6s ease-in-out infinite; }
+}
 .meeting-live-label { display:grid; }
 .meeting-live-label>span { grid-area:1/1; }
 .meeting-live-label>[aria-hidden=true] { visibility:hidden; }
@@ -526,13 +533,16 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 /* A docked control raises the stack by its actual footprint, including wrapped text and warnings. */
 .app-toast-viewport {
   position:fixed;inset-inline-end:24px;
-  bottom:max(20px,12px + max(anchor(--note-footer top,0px),anchor(--note-ask top,0px),anchor(--ask-composer top,0px),anchor(--transcript-player top,0px)));
+  bottom:max(20px,12px + max(anchor(--note-footer top,0px),anchor(--note-notice top,0px),anchor(--note-ask top,0px),anchor(--ask-composer top,0px),anchor(--transcript-player top,0px)));
   width:420px;max-width:calc(100% - 48px);z-index:102;outline:none;pointer-events:none;
 }
 .chat-panel:not([aria-modal=true]) .app-toast-viewport { z-index:0; }
 [data-beside-ask] .app-toast-viewport { inset-inline-end:calc(anchor(--docked-ask start) + 12px);bottom:anchor(--docked-ask bottom); }
 .app-toast { position:absolute;inset-block-end:0;inset-inline-end:0;width:364px;max-width:100%;height:var(--toast-frontmost-height,var(--toast-height));border:1px solid var(--line);border-radius:12px;background:var(--float);color:var(--ink);box-shadow:var(--shadow);pointer-events:auto;outline:none;--gap:12px;z-index:calc(100 - var(--toast-index,0)); }
 .app-toast[data-expanded] { height:var(--toast-height); }
+/* The space under an open toast belongs to it, down to the toast below: the pointer never leaves the stack on its way
+   across, so the stack stays open. The front toast has none, and nothing covers the controls under the stack. */
+.app-toast::after { content:"";position:absolute;inset-inline:-1px;top:100%;height:calc(min(var(--toast-index,0),1) * (.75rem + 2px)); }
 .app-toast[data-limited] { opacity:0; }
 /* The icon adds 24px to the short card; descriptions get enough width for long locale titles. */
 .app-toast:has(.app-toast-description) { width:420px; }
@@ -630,7 +640,7 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .workspace-assistant-launch:active { background:var(--control-pressed); }
 .workspace-assistant-launch kbd { margin-inline-start:5px;font:10px/15px var(--font-sans);color:var(--muted); }
 .workspace-content:has(.workspace-assistant-dock) :is(.native-home,.native-folder) { padding-bottom:44px; }
-@media(prefers-reduced-motion:reduce) { .chat-starter,.workspace-button,.workspace-recording-link,.workspace-assistant-launch,.workspace[data-sidebar-motion=true].sidebar-collapsed .workspace-sidebar,.workspace[data-sidebar-motion=true] .workspace-toolbar { transition:none; } }
+@media(prefers-reduced-motion:reduce) { .chat-starter,.workspace-button,.workspace-recording-link,.workspace-assistant-launch { transition:none; } }
 
 /* Folder glyphs and speaker names share these theme-aware inks. */
 [data-folder-color] { color-scheme:light dark;--folder-ink:var(--written);--folder-tint:var(--control); }
@@ -689,14 +699,14 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 /* Keep the time and title aligned. Give folders their own line in narrow panes. */
 .native-library { container-type:inline-size;container-name:meeting-library; }
 .meeting-description { flex:1 1 220px; }
-/* Keep the title and names together when there is room for both. */
+/* With both folders and a status, let names wrap instead of squeezing out the title. */
 @container meeting-library (width >= 500px) {
-  .native-meeting-card:has(.meeting-folder-pill) .meeting-description { flex-wrap:nowrap; }
-  .native-meeting-card:has(.meeting-folder-pill) .meeting-description>span { flex:none;max-inline-size:38%; }
+  .native-meeting-card:has(.meeting-folder-pill):not(:has(.meeting-meta)) .meeting-description { flex-wrap:nowrap; }
+  .native-meeting-card:has(.meeting-folder-pill):not(:has(.meeting-meta)) .meeting-description>span { flex:none;max-inline-size:38%; }
 }
-.native-meeting-card:has(.meeting-folder-pill) .meeting-meta { grid-column:2;max-inline-size:24cqi;overflow:hidden; }
-.meeting-folders { grid-area:1 / -2;z-index:1;display:flex;min-width:0; }
+.meeting-folders { grid-area:1 / folders;z-index:1;display:flex;min-width:0; }
 .meeting-folders:has(.meeting-folder-pill) { margin-inline-start:18px;gap:5px;max-inline-size:min(48cqi,324px); }
+.native-meeting-card:has(.meeting-meta) .meeting-folders { margin-top:8px;margin-inline-end:18px;max-inline-size:min(36cqi,324px); }
 @container meeting-library (width >= 360px) { .native-meeting-card:has(.meeting-folder-pill) .meeting-excerpt { grid-column:1; } }
 .meeting-folder-slot { display:inline-flex;min-width:0; }
 .meeting-folder-slot>.meeting-folder-pill { max-inline-size:min(140px,100%); }
@@ -746,12 +756,18 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
   .native-meeting-day .meeting-folders:has(.meeting-folder-slot) { display:none; }
   .native-meeting-day .meeting-folders:has(.meeting-folder-proposal) { grid-area:2/1/3/-1;justify-self:end;max-inline-size:100cqi;margin:0 0 9px; }
 }
+@container meeting-library (width < 500px) {
+  .native-meeting-card:has(.meeting-meta) { grid-template-columns:subgrid; }
+  .native-meeting-card:has(.meeting-meta) .meeting-folders:has(.meeting-folder-pill) {
+    display:flex;grid-area:2 / 1;justify-self:start;margin:0 0 9px;margin-inline-start:var(--text-inset);max-inline-size:calc(100% - var(--text-inset));
+  }
+}
 
-/* Only the filled pane changes; the frame stays fixed. */
-.sidebar-toggle-pane { width:6px; }
-.workspace-sidebar-toggle[aria-expanded=false] .sidebar-toggle-pane,.agenda-toggle[aria-expanded=false] .sidebar-toggle-pane { width:2px; }
+/* Clip the fill so the icon keeps its layout throughout the slide. */
+.sidebar-toggle-pane { clip-path:inset(0 round 1px) fill-box; }
+.workspace-sidebar-toggle[aria-expanded=false] .sidebar-toggle-pane,.agenda-toggle[aria-expanded=false] .sidebar-toggle-pane { clip-path:inset(0 4px 0 0 round 1px) fill-box; }
 @media (prefers-reduced-motion:no-preference) {
-  .workspace[data-sidebar-motion=true] .workspace-sidebar-toggle .sidebar-toggle-pane,.agenda-toggle[data-agenda-motion=true] .sidebar-toggle-pane { transition:width 200ms cubic-bezier(.22,1,.36,1); }
+  .workspace[data-sidebar-motion=true] .workspace-sidebar-toggle .sidebar-toggle-pane,.agenda-toggle[data-agenda-motion=true] .sidebar-toggle-pane { transition:clip-path 200ms cubic-bezier(.22,1,.36,1); }
 }
 
 /* Ask keeps one reading column and one composer in both surfaces. */
@@ -926,11 +942,17 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .workspace-content:has(.native-library) { --library-toolbar-end:calc(56px + var(--controls-end,0px)); }
 .workspace-content:has(>.workspace-agenda[data-agenda-open=true]):has(.native-library) { --library-toolbar-end:var(--controls-end,0px); }
 .workspace:dir(rtl) .workspace-content:has(.native-library) { --library-toolbar-end:max(0px,calc(var(--window-bar-min) + 8px - var(--agenda-track,0px))); }
-.workspace-page>:is(.native-home,.native-folder,.meeting-search-screen)>.native-library { padding-inline:max(var(--library-inset),calc(var(--library-toolbar-end) + var(--column-box-inset))); }
+.workspace-page>:is(.native-home,.native-folder,.meeting-search-screen)>.native-library { --library-gutter:max(var(--library-inset),calc(var(--library-toolbar-end) + var(--column-box-inset)));padding-inline:var(--library-gutter); }
 
 /* In compact panes the list starts below the toolbar. Keep space for the title and Search. */
 @container (width < 500px) {
-  .workspace-page>:is(.native-home,.native-folder,.meeting-search-screen)>.native-library { padding-inline:var(--library-inset); }
+  .workspace-page>:is(.native-home,.native-folder,.meeting-search-screen)>.native-library { --library-gutter:var(--library-inset); }
+}
+/* Let the trailing actions cross the newly narrowed scrollport. Equal padding
+   and negative margin keep the reading column at its final width. */
+.workspace-agenda[data-agenda-motion=true][data-agenda-open=true] .workspace-page>:is(.native-home,.native-folder)>.native-library {
+  margin-inline-end:calc(-1 * var(--agenda-size));
+  padding-inline-end:calc(var(--library-gutter) + var(--agenda-size));
 }
 @container meeting-library (width < 370px) {
   .native-home .library-page-heading { height:auto; }
@@ -1042,3 +1064,102 @@ pre.answer-word { display:block; }
 .search-filter-option:hover,.search-filter-option:focus-within { background:var(--card); }
 .search-filter-option:active { background:var(--control-pressed); }
 .search-filter-option:has(input:disabled) { opacity:.45;cursor:default; }
+
+/* The month has 8px of clear space above and below its line. Land below the whole fade. */
+/* The native thumb spans the whole history even when only nearby days are mounted. */
+.native-home>.native-library { overflow-anchor:none; }
+.meeting-history { position:relative; }
+.meeting-history-retry { position:sticky;top:var(--month-band);height:0;z-index:5; }
+.meeting-history>.native-meeting-day { position:absolute;inset-inline:0;margin:0; }
+.meeting-history .native-meeting-card { align-self:start; }
+@container meeting-library (width < 360px) {
+  /* Use the free end of the time line for the suggestion and its actions. */
+  .meeting-history .native-meeting-day .meeting-folders:has(.meeting-folder-proposal) {
+    grid-area:1/1/2/-1;align-self:start;margin:6px 0 0;max-inline-size:calc(100cqi - 92px);
+  }
+}
+@container meeting-library (width >= 500px) {
+  /* Let names truncate on the title line so arriving details never push the next row down. */
+  .meeting-history .native-meeting-day .meeting-description { flex-wrap:nowrap; }
+  .meeting-history .meeting-description>span { flex:none;max-inline-size:38%; }
+}
+
+.native-home>.native-library {
+  --month-band:34px;--month-cover:calc(var(--month-band) + 20px);
+  scroll-padding-block-start:var(--month-cover);
+}
+@media (forced-colors:none) {
+  .main-window .native-home>.native-library:not([data-scrolling]) { scrollbar-color:transparent transparent; }
+}
+.native-library>.meeting-dates {
+  --top-gap:var(--library-top,22px);
+  position:sticky;top:calc(-1 * var(--top-gap));z-index:4;
+  display:flex;block-size:0;margin-block:calc(-1 * var(--top-gap)) var(--top-gap);pointer-events:none;
+}
+.meeting-month { position:relative;inline-size:min(100%,var(--library-width));margin-inline:auto; }
+/* Cover the rows before revealing the month, even on the first frame of a fast scroll. */
+.meeting-month[data-shown=true]::before {
+  content:"";position:absolute;top:0;inset-inline:calc(-1 * var(--column-box-inset));block-size:var(--month-cover);
+  background:linear-gradient(var(--bg) var(--month-band),transparent);
+}
+.meeting-month>span {
+  position:absolute;top:8px;inset-inline:0;
+  font-size:12px;line-height:18px;font-weight:600;color:var(--muted);opacity:0;
+}
+.meeting-month[data-shown=true]>span { opacity:1; }
+.native-meeting-day>h2[tabindex] { position:relative;isolation:isolate; }
+.native-meeting-day>h2[tabindex]::before {
+  content:"";position:absolute;inset:0 0 6px;z-index:-1;border-radius:4px;
+  background:var(--row-hover);pointer-events:none;opacity:0;
+}
+.native-meeting-day>h2[data-landed]::before { opacity:.8; }
+.native-meeting-day>h2[data-pinned] {
+  position:sticky;top:calc(var(--month-cover) - var(--library-top,22px));z-index:2;
+  background:var(--bg);box-shadow:0 -20px var(--bg);
+}
+.meeting-rail {
+  --rail-rest:.3;--rail-seen:.69;
+  position:absolute;inset-inline:calc(-1 * var(--column-box-inset) - var(--rail-outset));
+  top:calc((var(--pane-height) - var(--rail-height)) / 2);block-size:var(--rail-height);pointer-events:none;
+}
+.native-library:has([data-selecting=true]) .meeting-rail { display:none; }
+@media (prefers-color-scheme:dark) { .meeting-rail { --rail-rest:.21;--rail-seen:.62; } }
+.meeting-rail-ticks {
+  position:absolute;inset-block:0;inset-inline-end:0;inline-size:24px;overflow:clip;pointer-events:auto;cursor:pointer;
+}
+.meeting-rail-track>span { display:flex; }
+.meeting-rail-tick { position:relative;inline-size:100%;block-size:var(--rail-pitch);border-radius:3px;cursor:pointer; }
+.meeting-rail-tick>i {
+  position:absolute;top:calc(50% - 1px);inset-inline:0;block-size:2px;transform-origin:right center;
+  background:var(--ink);opacity:var(--rail-rest);
+}
+.meeting-rail:dir(rtl) .meeting-rail-tick>i { transform-origin:left center; }
+.meeting-rail-tick[data-start]>i { opacity:calc(var(--rail-rest) + .06); }
+.meeting-rail-tick:is([data-start=month],[data-start=year])>i { opacity:calc(var(--rail-rest) + .12); }
+.meeting-rail-tick[aria-current]>i { opacity:var(--rail-seen); }
+.meeting-rail-tick[data-active=true]>i { opacity:1; }
+.meeting-rail .meeting-rail-tick:is(:focus-visible:not([data-quiet-focus]),[data-focus-ring]) { outline:1.5px solid var(--muted);outline-offset:-1.5px; }
+.meeting-rail-card {
+  /* Row text passes directly behind the preview during a scrub. Keep the surface opaque. */
+  --floating-fill:var(--float);--floating-edge:color-mix(in srgb,var(--line) 70%,transparent);--floating-blur:0px;
+  position:absolute;top:0;inset-inline-end:32px;inline-size:min(289px,100% - 48px);
+}
+.meeting-rail-card>div[data-open=true] { opacity:1; }
+.meeting-rail-card>div {
+  opacity:0;padding:13px 10px 13px;border:1px solid var(--floating-edge);border-radius:11px;
+  background:var(--float);color:var(--ink);box-shadow:var(--shadow-soft),0 4px 12px color-mix(in srgb,black 8%,transparent);font-size:12px;line-height:20px;
+}
+.meeting-rail-card p { display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:3px; }
+.meeting-rail-card :is(strong,p>span,div>div) { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.meeting-rail-card strong { min-width:0;font-weight:500; }
+.meeting-rail-card p>span { flex:none;color:var(--muted);font-variant-numeric:tabular-nums; }
+.meeting-rail-card>div>div { color:var(--muted); }
+@media (prefers-reduced-motion:no-preference) {
+  .meeting-rail-tick>i { transition:transform var(--dur-micro) var(--ease-out),opacity var(--dur-micro) var(--ease-out); }
+  .meeting-rail-ticks[data-scrubbing=true] i,.meeting-rail-tick[data-pressed=true]>i { transition:none; }
+  .meeting-rail-card>div { transition:opacity var(--dur-micro) var(--ease-out); }
+  .meeting-rail-card>div[data-open=true],.meeting-month[data-shown=true]>span { transition:opacity var(--dur-base) var(--ease-out); }
+  .native-library[data-scrolling] .meeting-rail-card>div[data-open=false] { transition:none; }
+  .native-meeting-day>h2[tabindex]:not([data-landed])::before { transition:opacity var(--dur-surface) var(--ease-out); }
+  .native-library[data-landing] :is(.meeting-month>span,.meeting-rail-tick>i,.meeting-rail-card>div) { transition:none; }
+}

@@ -75,13 +75,14 @@ export function DictationPill({ view, illustration = false }: { view: DictationV
     // As wide as the words, up to 360: 53 around them (the meter, the padding, the border) and 25 for the dots, which
     // leave their place in a pause.
     const words = line.getBoundingClientRect().width, dots = live?.paused ? 0 : 25
-    const width = Math.min(360, window.innerWidth - 8, Math.ceil(53 + words + dots))
+    const available = illustration ? stage.current!.clientWidth : window.innerWidth
+    const width = Math.min(360, available - 8, Math.ceil(53 + words + dots))
     pill.style.width = `${width}px`
     // Past that, the oldest words slide out under the fade and the newest stay in view.
     const over = Math.max(0, words - (width - 53 - dots))
     line.style.transform = `translateX(${getComputedStyle(line).direction === 'rtl' ? over : -over}px)`
     line.parentElement!.dataset.over = String(over > 0)
-  }, [live?.words, live?.paused, view.state])
+  }, [illustration, live?.words, live?.paused, view.state])
   if (view.state === 'hidden') return null
   const note = view.state === 'error' ? {
     'microphone-blocked': t('Allow microphone access to dictate.'),
@@ -97,7 +98,8 @@ export function DictationPill({ view, illustration = false }: { view: DictationV
         ? <p className="dictation-note" data-testid="dictation-note">{note}</p>
         : <span className="dictation-meter" aria-hidden="true">
             {/* the speech model is still loading: a spinner, not bars that look like it isn't hearing */}
-            {view.state !== 'loading' && <LevelBars testId="dictation-wave" source="dictation" height={16} paused={illustration || view.state === 'starting'} stillBars={illustration} />}
+            {view.state !== 'loading' && <LevelBars testId="dictation-wave" source={illustration ? 'illustration' : 'dictation'} height={16}
+              paused={view.state === 'starting' || (illustration && live?.paused)} stillBars={illustration} />}
             {view.state !== 'listening' && view.state !== 'starting' && <LoaderCircle size={14} data-testid={view.state === 'loading' ? 'dictation-loading' : undefined} className="animate-spin motion-reduce:animate-none" />}
           </span>}
       {live?.words && <span className="dictation-live" data-testid="dictation-words" dir="auto" aria-hidden="true">

@@ -107,6 +107,16 @@ it('does not start a dismissal timer when a previously focused reminder becomes 
   h.unmount()
 })
 
+it('does not keep the next call offer open because an earlier reminder was hovered', () => {
+  const h = hooks(), onAction = vi.fn()
+  h.render(() => PromptCard({ view: reminder, onAction })).props.onPointerEnter()
+  h.render(() => PromptCard({ view: { ...reminder, key: 'another' }, onAction }))
+  h.render(() => PromptCard({ view: start, onAction }))
+  vi.advanceTimersByTime(12_000)
+  expect(onAction).toHaveBeenCalledExactlyOnceWith('close')
+  h.unmount()
+})
+
 it('uses the right actions and clears timers on unmount', () => {
   const h = hooks(), onAction = vi.fn<(action: PromptAction) => void>()
   const tree = h.render(() => PromptCard({ view: reminder, onAction }))

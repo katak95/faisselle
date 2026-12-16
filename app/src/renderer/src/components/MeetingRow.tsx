@@ -1,5 +1,5 @@
 import { usePopoverPresence } from '../motion'
-import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { autoUpdate, computePosition, flip, offset, shift } from '@floating-ui/dom'
 import { ChevronRight, Folder as FolderIcon, ListChecks, Trash2 } from './Icons'
@@ -15,8 +15,8 @@ import { RecordingMenuItems } from './RecordingMenuItems'
 import { MicrophoneSubmenu } from './MicMenu'
 
 /** Mouse and keyboard context menus share the same actions and selection. */
-export function MeetingRow({ id, recording, paused = false, children, selected, targets, memberships, busy, onSelect, onClick, onTrash }: {
-  id: string; recording: boolean; paused?: boolean; children: (openFolders: (suggestedId: string) => void) => ReactNode; selected: boolean; targets: string[]; busy: boolean
+export function MeetingRow({ id, style, recording, paused = false, children, selected, targets, memberships, busy, onSelect, onClick, onTrash }: {
+  id: string; style?: CSSProperties; recording: boolean; paused?: boolean; children: (openFolders: (suggestedId: string) => void) => ReactNode; selected: boolean; targets: string[]; busy: boolean
   memberships: FolderMemberships
   onSelect: () => void; onClick: (event: MouseEvent) => void; onTrash: (ids: string[]) => void
 }) {
@@ -64,7 +64,7 @@ export function MeetingRow({ id, recording, paused = false, children, selected, 
     else if (e.key === 'Home' || e.key === 'End') { e.preventDefault(); items[e.key === 'Home' ? 0 : items.length - 1]?.focus() }
     else if (e.key === 'Tab') close()
   }
-  return <li ref={row} data-row-id={id} className="native-meeting-row" data-menu-open={!!open} data-selected={selected}
+  return <li ref={row} style={style} data-row-id={id} className="native-meeting-row" data-menu-open={!!open} data-selected={selected}
     onClickCapture={e => { if (row.current?.contains(e.target as Node) && (e.target as HTMLElement).closest('.native-meeting-link')) onClick(e) }}
     onContextMenu={(e) => { if (!row.current?.contains(e.target as Node)) return; e.preventDefault(); show({ x: e.clientX, y: e.clientY }) }}
     onKeyDown={(e) => {

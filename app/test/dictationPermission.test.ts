@@ -114,6 +114,19 @@ it('never offers the card after onboarding has offered dictation, even when the 
   } finally { service.stop(); rmSync(dir, { recursive: true, force: true }) }
 })
 
+it('never offers the card after onboarding turned dictation on, even when it is turned off later', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'dictation-onboarding-')), settingsFile = join(dir, 'settings.json')
+  updateSettings(settingsFile, {})
+  const service = hookDictation({ profile: dir, settingsFile, words: () => [], read: async () => '', canPaste: async () => false, allowPaste: async () => {} })
+  try {
+    await ipc.handlers.get('dictation:set')!({}, { on: true })
+    updateSettings(settingsFile, { welcomed: true })
+    await ipc.handlers.get('dictation:set')!({}, { on: false })
+    expect(loadSettings(settingsFile).dictationPromptHidden).toBe(true)
+    expect(ipc.handlers.get('dictation:offer')!()).toBeNull()
+  } finally { service.stop(); rmSync(dir, { recursive: true, force: true }) }
+})
+
 it('notifies the open sidebar when dictation is enabled, so its offer disappears immediately', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'dictation-offer-')), settingsFile = join(dir, 'settings.json')
   updateSettings(settingsFile, { welcomed: true })

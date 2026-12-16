@@ -7,7 +7,7 @@ import { askDestination, askOverDialogs } from '../../../shared/askContext'
 import { Tooltip } from '@base-ui/react/tooltip'
 import { ActionTooltipPopup } from './ActionTooltipPopup'
 import { useSidebarPeek } from '../useSidebarPeek'
-import * as Sidebar from '@animate-ui/react/primitives/sidebar'
+import { useWorkspaceMotion } from '../useWorkspaceMotion'
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
 import { SIDEBAR_WIDTH, useSidebarWidth } from '../sidebarWidth'
 import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggle } from './Icons'
@@ -50,8 +50,14 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
   const sidebarVisible = !collapsed || peek.open
   const sidebarLabel = collapsed ? t('Show sidebar') : t('Hide sidebar')
   const navigate = (next: string) => { if (peek.open) peek.dismiss(); go(next) }
+  // Choosing Meetings again while it's open returns the list to the newest meetings, like a tab bar.
+  const reselect = (next: string) => {
+    if (next !== '' || (route !== '' && route !== '/meetings')) return navigate(next)
+    if (peek.open) peek.dismiss()
+    window.dispatchEvent(new Event('yogurt:meetings-top'))
+  }
   const sidebar = useSidebarWidth(collapsed)
-  const sidebarTransition = { duration: sidebarMotion ? 0.2 : 0, ease: [0.22, 1, 0.36, 1] as [number, number, number, number] }
+  const motion = useWorkspaceMotion(route, agendaJump, collapsed, sidebar.width)
   const note = route.startsWith('/note/')
   // a saved chat (/chat/<id>) is still under Chat
   const section = route.startsWith('/chat/') ? '/chat' : route
@@ -94,19 +100,19 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
   const current = links.find((link) => link.route === section) ?? (route.startsWith('/folder/') ? { label: folder?.name ?? t('Folder') } : undefined)
   const label = note ? (meeting && route === `/note/${meeting.id}` ? meeting.title : t('Meeting')) : route === '/shared-links' ? t('Shared links') : route === '/trash' ? t('Trash') : route === '/search' ? t('Search meetings') : current?.label ?? t('Meetings')
   const nav = (link: typeof links[number]) => <button key={link.route} data-testid={link.route === '' ? 'nav-home' : 'nav-chat'}
-    data-sidebar="menu-button" aria-label={link.label} className="workspace-nav" aria-current={section === link.route || link.route === '' && route === '/meetings' ? 'page' : undefined} onClick={() => navigate(link.route)}>
+    data-sidebar="menu-button" aria-label={link.label} className="workspace-nav" aria-current={section === link.route || link.route === '' && route === '/meetings' ? 'page' : undefined} onClick={() => reselect(link.route)}>
     <link.Icon size={16} aria-hidden="true" /><span>{link.label}</span>
   </button>
 
-  return <RecordingProvider><RecorderContext value={recorder}><div className={`workspace ${collapsed ? 'sidebar-collapsed' : ''}`} data-testid="workspace" {...peek.buttonPathHandlers} data-sidebar-motion={sidebarMotion} data-peeking={peek.open} data-peek-motion={peek.pointerMotion}
+  return <RecordingProvider><RecorderContext value={recorder}><div ref={motion.root} className={`workspace ${collapsed ? 'sidebar-collapsed' : ''}`} data-testid="workspace" {...peek.buttonPathHandlers} data-sidebar-motion={sidebarMotion} data-peeking={peek.open} data-peek-motion={peek.pointerMotion}
     onClickCapture={e => { if (actions.current?.contains(e.target as Node)) guard.onClickCapture(e) }}
     onKeyDownCapture={e => { if (actions.current?.contains(e.target as Node)) guard.onKeyDownCapture(e) }}>
-    <Sidebar.Gap className="workspace-sidebar-gap" transition={sidebarTransition} ref={sidebar.gap} style={{ '--sidebar-width': `${sidebar.width}px` } as CSSProperties}>
+    <div className="workspace-sidebar-gap" ref={sidebar.gap} style={{ '--sidebar-width': `${sidebar.width}px` } as CSSProperties}>
       <div className="workspace-window-bar" onPointerEnter={peek.cancel} onPointerLeave={peek.leave}>
         <div className="workspace-drag-region drag" data-testid="titlebar" aria-hidden="true" />
         <Tooltip.Root>
           <Tooltip.Trigger ref={peek.toggle} {...peek.buttonHandlers} className="ghost-btn workspace-icon workspace-sidebar-toggle no-drag" data-testid={collapsed ? 'sidebar-expand' : 'sidebar-collapse'}
-            onClick={e => { peek.cancel(); toggleSidebar(e.detail > 0) }}
+            onClick={e => { peek.cancel(); motion.prepare(e.detail > 0, 'sidebar'); toggleSidebar(e.detail > 0) }}
             onKeyDown={e => { if (collapsed && e.key === 'ArrowDown') { e.preventDefault(); peek.keyboard() } }}
             aria-expanded={sidebarVisible} aria-controls="workspace-sidebar" aria-keyshortcuts={onMac() ? 'Control+Meta+S' : 'Control+Shift+S'}
             aria-label={sidebarLabel}>
@@ -133,7 +139,7 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
           aria-label={t('Resize sidebar')} aria-controls="workspace-sidebar" aria-valuemin={SIDEBAR_WIDTH.min} aria-valuemax={sidebar.max} aria-valuenow={sidebar.width}
           {...sidebar.separator} />}
       </div>
-    </Sidebar.Gap>
+    </div>
     <div className="workspace-content" role="region" aria-label={label} {...peek.edgeHandlers}>
       <header className="workspace-toolbar" data-note={note}>
         <div className="workspace-breadcrumb drag">
@@ -150,7 +156,7 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
       </div>
       </header>
       <div id="workspace-agenda-actions" className="workspace-toolbar-actions" />
-      <WorkspaceAgenda offered reading={note} open={id => go(`/note/${id}`)} agendaJump={agendaJump} makeRoomForAgenda={makeRoomForAgenda} revision={calendarRevision}>
+      <WorkspaceAgenda prepareMotion={motion.prepare} offered reading={note} open={id => go(`/note/${id}`)} agendaJump={agendaJump} makeRoomForAgenda={makeRoomForAgenda} revision={calendarRevision}>
         <WorkspaceFolders value={folders}>{children}</WorkspaceFolders>
       </WorkspaceAgenda>
       {!note && route !== '' && route !== '/meetings' && section !== '/chat' && !route.startsWith('/folder/') && <StartRecording />}

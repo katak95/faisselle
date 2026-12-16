@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync } from 'node:fs'
 import { createServer, type Server } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { permissionRow } from './firstRun'
 
 // @everywhere: Windows and Linux connect their calendar with a private calendar address (iCal), in Settings and in the
 // first run, with one form. A made-up feed is served on this computer; YOGURT_FAKE_PLATFORM shows Windows' screens.
@@ -75,11 +76,12 @@ test('@everywhere on win32: the first run asks for a calendar link with the same
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    const step = page.locator('[data-testid="onboarding-step"][data-step="calendar"]')
-    await expect(step).toBeVisible({ timeout: 15_000 })
-    await expect(step.getByTestId('calendar-link-form')).toBeVisible()
-    await step.getByTestId('step-later').click()
-    await expect(step).toHaveCount(0)
+    const row = permissionRow(page, 'calendar')
+    await expect(row).toBeVisible({ timeout: 15_000 })
+    await expect(row.getByTestId('permission-detail')).toHaveText('Puts the meeting name and guest list in your notes.')
+    await expect(row.getByTestId('calendar-link-form')).toBeVisible()
+    await page.getByTestId('step-later').click()
+    await expect(page.getByTestId('onboarding-permissions')).toHaveCount(0)
   } finally { await app.close() }
 })
 

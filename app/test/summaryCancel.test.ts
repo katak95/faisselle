@@ -1,6 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { afterEach, expect, it, vi } from 'vitest'
-import { openStore } from '../src/main/store'
+import { openStore, type Meeting } from '../src/main/store'
 import { hookNotes } from '../src/main/notes'
 import { createNotesModel } from '../src/main/notes/model'
 import { CANCEL_MODEL } from '../src/shared/engine-protocol'
@@ -26,6 +26,31 @@ class Proc extends EventEmitter {
 vi.mock('electron', () => ({ utilityProcess: { fork: () => { const proc = new Proc(); processes.push(proc); return proc } } }))
 const { UtilityEngine } = await import('../src/main/engine')
 afterEach(() => { processes.splice(0).forEach(proc => proc.kill()); vi.restoreAllMocks() })
+
+it('joins two requests for the same meeting while the summary is queued, loading and saving once', async () => {
+  held = 'none'
+  const store = openStore(':memory:')
+  const engine = new UtilityEngine('fixture-worker')
+  const model = createNotesModel({ engine, modelPath: () => 'fixture.gguf' })
+  let ready = false, stop!: (meeting: Meeting) => void
+  const queue = createQueue({ recording: () => false, smallMac: false, modelReady: () => ready })
+  const summarized = vi.fn()
+  const notes = hookNotes({ store, queue, model, transcribed: async () => {}, language: () => 'en',
+    onStop: fn => { stop = fn }, send: () => {}, changed: () => {}, summarized })
+  const meeting = store.createMeeting({ title: 'Planning', startedAt: 1, endedAt: 2, eventId: null, app: null, attendees: [], state: 'stopped' })
+  store.setNotes(meeting.id, { mine: 'Review the schedule.' })
+  try {
+    const requested = notes.writeAgain(meeting.id)
+    stop(meeting)
+    const automatic = notes.written(meeting.id)
+    ready = true
+    queue.modelArrived()
+    await Promise.all([requested, automatic])
+    expect(processes.flatMap(p => p.sent).filter(r => r.type === 'load')).toHaveLength(1)
+    expect(summarized).toHaveBeenCalledExactlyOnceWith(meeting.id)
+    expect(notes.view(meeting.id).status).toBe('done')
+  } finally { await notes.stopGists(); engine.dispose(); store.close() }
+})
 
 it.each(['load', 'count', 'chat'])('stopping during %s releases generation before Resume, without waiting for native work', async stage => {
   held = stage

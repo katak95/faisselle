@@ -101,7 +101,9 @@ test('Share opens one menu for the link dialog, text and HTML notes, transcript,
     await page.getByTestId('share-button').click()
     await page.getByTestId('share-copy-transcript').click()
     const t = await clip(app)
-    expect(t.text).toMatch(/^(You|Them|Speaker \w|Ann Lee|Bo Park) \(\d+:\d\d\)\n/)
+    expect(t.text).toMatch(/^\[\d+:\d\d\] (You|Them|Speaker \w|Ann Lee|Bo Park): \S/)
+    expect(t.text).not.toContain('\n\n')
+    expect(t.html).toMatch(/<p>\[\d+:\d\d\] <strong>[^<]+<\/strong>: /)
     expect(t.text).toContain('The site goes live on Tuesday')
 
     // the keyboard: the menu opens on Enter, arrows move, Escape closes and gives focus back
@@ -164,6 +166,36 @@ test('Share opens one menu for the link dialog, text and HTML notes, transcript,
     await expect(page.getByTestId('share-said')).toHaveText('Copied')
     await page.getByTestId('note-transcript-toggle').click()
     await expect(inlineCopy).toHaveCount(0)
+  } finally { await putClipboardBack(app); await app.close() }
+})
+
+test('copying part of the summary keeps its headings and bullets, one per line', async () => {
+  const { app, page } = await launch()
+  await keepClipboard(app)
+  try {
+    await finished(app, page)
+    const notes = page.getByTestId('note-enhanced').locator('[contenteditable]').first()
+    await notes.click()
+    await page.keyboard.press('Meta+a')
+    await page.evaluate(() => document.execCommand('copy'))
+    const all = await clip(app)
+    expect(all.text).toContain('Launch plan\n• The site goes live on Tuesday.\n  • The email goes out on Wednesday morning.\n• With')
+    expect(all.text).not.toContain('\n\n\n')
+    expect(all.html).toMatch(/<h2[^>]*>Launch plan<\/h2><ul><li>/)
+
+    // words picked inside one bullet are just those words
+    await notes.evaluate((el) => {
+      const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT)
+      let text: Node | null
+      while ((text = walker.nextNode()) && !text.textContent!.includes('goes live')) { /* find the line */ }
+      const at = text!.textContent!.indexOf('goes live'), r = document.createRange()
+      r.setStart(text!, at); r.setEnd(text!, at + 'goes live'.length)
+      getSelection()!.removeAllRanges(); getSelection()!.addRange(r)
+    })
+    // the editor takes the page's selection on its next selectionchange
+    await page.evaluate(() => new Promise(requestAnimationFrame))
+    await page.evaluate(() => document.execCommand('copy'))
+    expect((await clip(app)).text).toBe('goes live')
   } finally { await putClipboardBack(app); await app.close() }
 })
 

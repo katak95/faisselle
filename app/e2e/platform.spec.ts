@@ -4,6 +4,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { backgroundPixel } from './backgroundPixel'
+import { finishFirstRun, permissionRow } from './firstRun'
 
 // @everywhere: these also run on the Windows and Linux CI. YOGURT_FAKE_PLATFORM lets the Mac try those screens too.
 const main = join(import.meta.dirname, '../out/main/index.js')
@@ -69,11 +70,12 @@ for (const platform of ['win32', 'linux']) {
     try {
       const page = await app.firstWindow()
       await page.getByTestId('intro-next').click()
-      const calendar = page.locator('[data-testid="onboarding-step"][data-step="calendar"]')
-      await expect(calendar).toBeVisible({ timeout: 15_000 })
-      await calendar.getByTestId('step-later').click()
-      await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
-      await expect(page.getByTestId('onboarding-step')).toHaveCount(0)
+      await expect(permissionRow(page, 'calendar')).toBeVisible({ timeout: 15_000 })
+      // the page's only row
+      await expect(page.getByTestId('onboarding-permissions').getByTestId('permission-row')).toHaveCount(1)
+      await page.getByTestId('step-later').click()
+      await finishFirstRun(page, platform)
+      await expect(page.getByTestId('onboarding')).toHaveCount(0)
     } finally { await app.close() }
   })
 }

@@ -8,10 +8,11 @@ import { labelWords, oneEdit, parseSearchQuery, searchWords, shortTitleQuery, ty
 import { echoConfidence } from './asr/echo'
 import { backfillPeople, rememberPeople, resolvePeople, searchPeopleIndex } from './people'
 import { attendeeMembership, companyDomain, isRoom, matchingOwnEmail, mergeNamedPeople, normalizedEmail, personEmail, sameAttendeeMembership } from '../shared/people'
-import type { MeetingSearch, SearchResult } from '../shared/types'
+import type { MeetingCardsRequest, MeetingSearch, SearchResult } from '../shared/types'
 import type { FolderSuggestionRecord } from '../shared/folderSuggestion'
 import { unusedPreparedNote } from '../shared/agendaNote'
 import { speakerOrder } from '../shared/speakerColors'
+import type { RailRow } from '../shared/meetingRail'
 import { DatabaseSync } from 'node:sqlite'
 import { randomUUID } from 'node:crypto'
 import { sourceOf, type TitleSource } from './titles'
@@ -153,12 +154,15 @@ const plain = (md: string) => md.split('\n').map(l => {
   return text + (HEADING_LINE.test(l) && text.trim() ? ' ·' : '')
 }).join(' ').replace(/\s+/g, ' ').replace(/\s*·\s*$/, '').trim()
 
-/** the first lines of the notes, headings left out (they say little on their own) */
+/** Leave headings out of previews unless they are the only text. */
+function previewBody(md: string): string {
+  const body = md.split('\n').filter((l) => !HEADING_LINE.test(l) && !BOLD_HEADING_LINE.test(l)).join('\n')
+  return body.trim() ? body : md
+}
 function previewOf(enhanced: string | null, fallback = ''): string {
   const md = enhanced?.trim() ? enhanced : fallback
   if (!md) return ''
-  const body = md.split('\n').filter((l) => !HEADING_LINE.test(l) && !BOLD_HEADING_LINE.test(l)).join('\n')
-  const text = plain(body.trim() ? body : md)
+  const text = plain(previewBody(md))
   return text.length > 240 ? text.slice(0, 240).replace(/\s+\S*$/, '') + '…' : text
 }
 
@@ -801,18 +805,22 @@ export class Store {
       ORDER BY m.started_at DESC, m.id DESC LIMIT ?`).all(limit).map(r => String(r.id))
   }
 
-  /** Past meetings for the home screen, newest first, a page at a time: before is the last card of the page before */
-  meetingCards({ before, limit, folder, ids }: { ids?: string[]; before?: { at: number; id: string }; limit: number; /** only the meetings in this folder */ folder?: string }): MeetingCard[] {
+  /** Read adjacent cards from either side of the cursor, always returning the nearest page in list order. */
+  meetingCards({ before, after, from, limit, folder, ids }: MeetingCardsRequest & { ids?: string[] }): MeetingCard[] {
     const cols = `m.*, substr(n.enhanced, 1, 600) AS n_enhanced,
       (SELECT json_group_array(json_object('id', id, 'name', name, 'icon', icon, 'color', color)) FROM
         (SELECT f.id, f.name, f.icon, f.color FROM folders f JOIN folder_meetings fm ON fm.folder_id = f.id
           WHERE fm.meeting_id = m.id ORDER BY f.name COLLATE NOCASE, f.created_at)) AS card_folders`
-    const from = `FROM meetings m LEFT JOIN notes n ON n.meeting_id = m.id${folder == null ? '' : ' JOIN folder_meetings sm ON sm.meeting_id = m.id AND sm.folder_id = ?'} WHERE m.trashed_at IS NULL
+    const source = `FROM meetings m LEFT JOIN notes n ON n.meeting_id = m.id${folder == null ? '' : ' JOIN folder_meetings sm ON sm.meeting_id = m.id AND sm.folder_id = ?'} WHERE m.trashed_at IS NULL
       ${ids ? 'AND m.id IN (SELECT value FROM json_each(?))' : ''}`
     const sp = [...(folder == null ? [] : [folder]), ...(ids ? [JSON.stringify(ids)] : [])]
-    const boundary = before ? `AND (${LIST_TIME}, m.id) < (?, ?)` : ''
-    const rows = this.db.prepare(`SELECT ${cols} ${from} ${boundary} ORDER BY ${LIST_TIME} DESC, m.id DESC LIMIT ?`)
-      .all(...sp, ...(before ? [before.at, before.id] : []), limit)
+    const cursor = before ?? after ?? from
+    const order = after ? 'ASC' : 'DESC'
+    // Seek directly to the requested time and use the ID to keep simultaneous meetings in order.
+    const boundary = cursor ? `AND ${LIST_TIME} ${after ? '>=' : '<='} ? AND (${LIST_TIME}, m.id) ${after ? '>' : from ? '<=' : '<'} (?, ?)` : ''
+    const rows = this.db.prepare(`SELECT ${cols} ${source} ${boundary} ORDER BY ${LIST_TIME} ${order}, m.id ${order} LIMIT ?`)
+      .all(...sp, ...(cursor ? [cursor.at, cursor.at, cursor.id] : []), limit)
+    if (after) rows.reverse()
     return (rows as Row[]).map((r) => ({
       ...this.readMeeting(r),
       ...(r.gist == null ? {} : { gist: String(r.gist) }),
@@ -820,6 +828,21 @@ export class Store {
       ...(r.gist == null ? {} : { gist: String(r.gist) }),
       preview: previewOf(r.n_enhanced == null ? null : String(r.n_enhanced)),
     }))
+  }
+  /** The same order and summary source as the cards, without attendees, folders or personal notes. */
+  meetingRail(): RailRow[] {
+    const query = this.db.prepare(`SELECT m.id, ${LIST_TIME} AS list_time, m.title,
+        substr(m.gist, 1, 160) AS gist, substr(n.enhanced, 1, 160) AS preview
+      FROM meetings m LEFT JOIN notes n ON m.gist IS NULL AND n.meeting_id = m.id
+      WHERE m.trashed_at IS NULL ORDER BY list_time DESC, m.id DESC`)
+    const rows: RailRow[] = []
+    for (const r of query.iterate()) {
+      const line = r.gist == null ? previewBody(String(r.preview ?? '')) : String(r.gist)
+      const first = line.trim().split(/[\r\n]/, 1)[0]
+      const summary = first && r.gist == null ? plain(first) : first
+      rows.push({ id: String(r.id), at: Number(r.list_time), title: String(r.title), summary })
+    }
+    return rows
   }
   /** The first words of a meeting's notes as plain text (enhanced when written, else the person's own) */
   preview(meetingId: string): string {
@@ -1057,8 +1080,19 @@ export class Store {
     return (this.db.prepare('SELECT m.id FROM meetings m JOIN folder_meetings l ON l.meeting_id = m.id WHERE l.folder_id = ? AND m.trashed_at IS NULL ORDER BY m.started_at DESC, m.id DESC').all(folderId) as Row[]).map((r) => String(r.id))
   }
 
-  /** After a crash or quit mid-recording: those meetings are stopped, not still recording. */
-  markInterrupted(now = Date.now()): number {
+  /**
+   * After a crash or quit mid-recording: those meetings are stopped, not still recording. Each gets an end, which a
+   * stop by hand would have given it (#394: without one its note never offered Resume): when its audio was last
+   * written (lastHeard), else the end of its last line, else now.
+   */
+  markInterrupted(now = Date.now(), lastHeard: (id: string) => number | null = () => null): number {
+    const cut = this.db.prepare("SELECT id, started_at, (SELECT MAX(end_ms) FROM segments s WHERE s.meeting_id = meetings.id) AS last_ms FROM meetings WHERE state = 'recording' AND ended_at IS NULL").all() as Row[]
+    const end = this.db.prepare('UPDATE meetings SET ended_at = ? WHERE id = ?')
+    for (const r of cut) {
+      const started = Number(r.started_at)
+      const at = lastHeard(String(r.id)) ?? (r.last_ms == null ? now : started + Number(r.last_ms))
+      end.run(Math.min(now, Math.max(started, at)), String(r.id))
+    }
     // a transcript cut off by the quit or crash (no job of its own) is queued like any other if the meeting started in the
     // last week, so its summary waits for the whole of it and the note says Transcribing… from launch. An older
     // cut-off live transcript (lines, no job) is stopped instead, for the person to continue by hand.

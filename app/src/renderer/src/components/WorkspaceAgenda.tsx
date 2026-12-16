@@ -12,7 +12,8 @@ import { SidebarToggle } from './Icons'
 import { toasts } from './TrashToast'
 
 /** Notes start with room to read. Opening the calendar in a note leaves the library preference alone. */
-export function WorkspaceAgenda({ open, agendaJump, makeRoomForAgenda, revision = 0, offered = true, reading = false, children }: {
+export function WorkspaceAgenda({ open, prepareMotion, agendaJump, makeRoomForAgenda, revision = 0, offered = true, reading = false, children }: {
+  prepareMotion?: (animate: boolean) => void
   open: (id: string) => void; agendaJump?: { at: number }; makeRoomForAgenda?: () => () => void; revision?: number; offered?: boolean; reading?: boolean; children: ReactNode
 }) {
   const recorder = useContext(RecorderContext)
@@ -83,6 +84,7 @@ export function WorkspaceAgenda({ open, agendaJump, makeRoomForAgenda, revision 
     const resize = () => {
       if (hasAgendaRoom()) return
       if (panel.current?.contains(document.activeElement)) toggle.current?.focus({ preventScroll: true })
+      prepareMotion?.(false)
       setAgendaMotion(false); setAgendaOpen(false); releaseSidebar()
     }
     const observer = new ResizeObserver(resize)
@@ -103,12 +105,22 @@ export function WorkspaceAgenda({ open, agendaJump, makeRoomForAgenda, revision 
   }, [agendaJump])
   useEffect(() => {
     if (!agendaMotion) return
-    const timer = setTimeout(() => setAgendaMotion(false), 200)
-    return () => clearTimeout(timer)
+    // Keep an inert exit mounted until the slide actually settles.
+    let active = true
+    const waitForSlide = () => {
+      if (!active) return
+      const slide = panel.current?.getAnimations().find(a => a.id === 'workspace-slide' && a.playState === 'running')
+      if (slide) void slide.finished.then(waitForSlide, waitForSlide)
+      else setAgendaMotion(false)
+    }
+    waitForSlide()
+    return () => { active = false }
   }, [agendaOpen, agendaMotion])
   const toggleAgenda = (pointer: boolean) => {
     if (panel.current?.contains(document.activeElement)) toggle.current?.focus({ preventScroll: true })
-    setAgendaMotion(pointer && !restoreSidebar.current && hasAgendaRoom() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches)
+    const animate = pointer && !restoreSidebar.current && hasAgendaRoom() && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    prepareMotion?.(animate)
+    setAgendaMotion(animate)
     if (agendaOpen) { setAgendaOpen(false); releaseSidebar() }
     else revealAgenda()
     saveAgendaOpen(!agendaOpen, reading)

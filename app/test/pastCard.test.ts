@@ -1,4 +1,5 @@
 import { expect, it, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import type { MeetingCard } from '../src/shared/types'
@@ -34,6 +35,16 @@ it('uses the short AI line ahead of a summary and leaves a note without either o
   expect(text).not.toContain(c.preview)
   expect(render({ c: { ...c, preview: '' } }).replace(/<[^>]+>/g, '')).toContain(c.gist)
   expect(render({ c: { ...meeting, state: 'prepared' } })).not.toContain('past-note-preview')
+})
+
+it('shows the preview once the summary status clears, even before the short line is ready', () => {
+  const c = { ...meeting, preview: 'The team agreed to release this week.' }
+  for (const summaryStatus of ['waiting', 'writing'] as const) {
+    expect(render({ c: { ...c, summaryStatus } })).not.toContain('past-note-preview')
+  }
+  const done = render({ c: { ...c, summaryStatus: 'done' } })
+  expect(done.replace(/<[^>]+>/g, '')).toContain(c.preview)
+  expect(done).not.toContain('Summarizing')
 })
 
 it('shows an empty prepared note without attendees or a recording duration', () => {
@@ -113,6 +124,33 @@ it('keeps the document icon and deletion label in Trash', () => {
   expect(html).toContain('data-icon="FileText"')
   expect(html).toContain('Deletes tomorrow')
   expect(html).not.toContain('<time>')
+})
+
+it('shows a loader for queued work and a still dot when transcription is blocked', () => {
+  for (const [state, icon, label] of [
+    [{ transcriptionState: 'preparing' }, 'Loader', 'Transcribing'],
+    [{ transcriptionState: 'queued' }, 'Loader', 'Transcribing'],
+    [{ transcriptionState: 'transcribing' }, 'Loader', 'Transcribing'],
+    [{ summaryStatus: 'transcribing' }, 'Loader', 'Transcribing'],
+    [{ summaryStatus: 'waiting' }, 'Loader', 'Summarizing'],
+    [{ summaryStatus: 'writing' }, 'Loader', 'Summarizing'],
+    [{ transcriptionState: 'waiting-model' }, 'Circle', 'Waiting'],
+    [{ transcriptionState: 'waiting-recording' }, 'Circle', 'Waiting'],
+  ] as const) {
+    const html = render({ c: { ...meeting, ...state }, showFolders: false })
+    expect(html.match(/data-icon="(\w+)".*?<\/svg>([^<]+)/)?.slice(1)).toEqual([icon, label])
+    expect(html).not.toContain('chat-step')
+  }
+})
+
+it('places folders before the trailing status while keeping the meeting first in tab order', () => {
+  const folder = { id: 'studio', name: 'Studio', icon: 'folder', color: 'orange' } as const
+  for (const folders of [[], [folder]]) {
+    const html = render({ c: { ...meeting, state: 'recording', folders } })
+    expect(html).toMatch(/class="native-meeting-link"[^>]*>.*Recording.*<\/button>.*data-testid="(past-note-folder|row-suggestion)"/)
+  }
+  const css = readFileSync(new URL('../src/renderer/src/workspace.css', import.meta.url), 'utf8')
+  expect(css).toMatch(/grid-template-columns:[^;]*\[folders\][^;]*\[status\]/)
 })
 
 it.each([false, true])('keeps the start time and a preview without a duration (selected %s)', selected => {

@@ -133,7 +133,7 @@ export function hookNotes(p: {
    */
   const write = async (id: string, signal: AbortSignal, quiet = false, note?: string) => {
     const m = p.store.meeting(id)
-    if (!m || m.state === 'recording' || resuming.has(id)) return
+    if (!m || m.state === 'recording' || resuming.has(id) || (quiet && live.has(id))) return
     const was = currentNotes(id)
     const mine = was.mine
     const segments = p.store.segments(id)
@@ -239,20 +239,28 @@ export function hookNotes(p: {
     p.changed(m.id)
   }
 
+  // Keep the same promise while the queue pauses and retries a summary. Titles also use 'enhance'.
+  const writes = new Map<string, Promise<void>>()
   const queueWrite = (id: string, note?: string, allowPartial = false) => {
+    const pending = writes.get(id)
+    if (pending) return pending
     const meeting = p.store.meeting(id)
     if (meeting?.transcriptionPending && (meeting.transcriptionDeferred || meeting.transcriptionState || meeting.source==='audio-file') && !allowPartial) return Promise.resolve()
     console.info('NOTES', `queued the notes of ${id}`)
     stopped.delete(id)
     set(id, 'waiting')
-    return p.queue.enqueue((signal) => write(id, signal, false, note), 'enhance', id).catch(() => {})
+    const done = p.queue.enqueue((signal) => write(id, signal, false, note), 'enhance', id).catch(() => {}).finally(() => {
+      if (writes.get(id) === done) writes.delete(id)
+    })
+    writes.set(id, done)
+    return done
   }
 
   /** each meeting's notes after it stopped, until they are written */
   const afterStop = new Map<string, Promise<void>>()
   p.onStop((m) => {
     // The saved recording queues its notes when the full transcript is ready.
-    if (m.transcriptionDeferred || m.summaryManual) return
+    if (m.transcriptionDeferred || m.summaryManual || afterStop.has(m.id) || writes.has(m.id)) return
     stopped.delete(m.id)
     // "Transcribing…" until the summary is queued (queueWrite), then Summarizing
     set(m.id, 'waiting', '', undefined, 'transcribing')
@@ -268,6 +276,7 @@ export function hookNotes(p: {
   })
 
   const notes = {
+    writing: () => writingPeople.size > 0,
     catchUpGists: gists.catchUp,
     stopGists: gists.stop,
     view,
@@ -313,13 +322,13 @@ export function hookNotes(p: {
     },
     /** the lines changed (echo lines shown again): the window hears the notes again */
     refresh(id: string) { p.send(view(id)) },
-    /** resolves when the notes after the meeting are written (or failed); undefined when none are on the way */
     renamed(id: string, before: Meeting['attendees'], after: Meeting['attendees']) {
       const used = writingPeople.get(id)
       if (used?.stamp === stamp(before)) used.stamp = stamp(after)
       notes.applyPeople(id)
     },
-    written: (id: string): Promise<void> | undefined => afterStop.get(id),
+    /** Resolves when the summary finishes, including any wait for the transcript. */
+    written: (id: string): Promise<void> | undefined => afterStop.get(id) ?? writes.get(id),
     /**
      * People added or removed after the notes were written (by hand, or seen in the call): unedited notes are written
      * again on their own, once the changes settle, out of sight. Edited notes keep the "People changed" hint instead.
@@ -376,7 +385,7 @@ export function hookNotes(p: {
       if (resuming.has(id) || p.store.meeting(id)?.state === 'recording') return Promise.resolve()
       if (!retryDrafts(id)) return Promise.resolve()
       const s = live.get(id)?.status
-      if (s === 'waiting' || s === 'writing') return Promise.resolve()
+      if (s === 'waiting' || s === 'writing') return notes.written(id)
       return queueWrite(id, note, allowPartial)
     },
     /** at launch: meetings a quit or crash left without notes get them now, one at a time */

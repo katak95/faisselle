@@ -158,8 +158,11 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   const primary = instantSummary ? 'notes' : view === 'enhanced' && !hasEnhanced ? 'transcript' : primaryState
   const readingScroll = useScrollMemory<HTMLDivElement>(`note/${id}/${view}`, !!m && !!notes && primary === 'notes')
   useEffect(() => { if (m && notes) readingViews.set(id, { primary, view }) }, [id, m, notes, primary, view])
-  const [transcriptVisited, setTranscriptVisited] = useState(primary === 'transcript')
-  useEffect(() => { if (primary === 'transcript') setTranscriptVisited(true) }, [primary])
+  // only once the note and its meeting are both in: the render between them takes Transcript for the open tab while
+  // Summary waits for the meeting, and would build its hidden panel for the rest of the visit
+  const loaded = m?.id === id && !!notes
+  const [transcriptVisited, setTranscriptVisited] = useState(loaded && primary === 'transcript')
+  useEffect(() => { if (loaded && primary === 'transcript') setTranscriptVisited(true) }, [loaded, primary])
   const [tabPointer, setTabPointer] = useState(false)
   const primaryTabs = useRef<HTMLDivElement>(null)
   const transcriptButton = useRef<HTMLButtonElement>(null)
@@ -260,6 +263,8 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
       pickTab('notes', 'enhanced', true)
       // A delayed summary must leave an open menu or another control's focus alone.
       const active = document.activeElement
+      // a menu opened in the moment before (the record button's, from the keyboard) would close as focus left it
+      if (document.querySelector('[role="menu"]')) return
       if (active === document.body || active?.closest('#workspace-actions') || primaryTabs.current?.contains(active)) summaryButton.current?.focus({ preventScroll: true })
     }
     if (reducedMotion) { enter(); return }
@@ -540,7 +545,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
               </InlineError>
             )}
           {primary === 'notes' && shown === 'enhanced' && notes.status === 'done' && notes.peopleChanged && !rewriteOpen && (
-            <div data-testid="note-people-changed" className="pointer-events-auto mx-auto mt-3 flex w-fit max-w-[calc(100%-32px)] items-center gap-3 rounded-xl border border-line bg-float ps-4 pe-2.5 py-2 text-[13px] shadow-[var(--shadow)]">
+            <div data-testid="note-people-changed" className="note-notice pointer-events-auto flex items-center gap-3 border border-line ps-4 pe-2.5 text-[13px] shadow-[var(--shadow)]">
               <div className="flex min-w-0 flex-wrap items-center gap-3">
                 <span>{t('The attendee list has changed.')}</span>
                 <button data-testid="note-people-write-again" onClick={requestRewrite} className="workspace-button primary">{t('Regenerate summary')}</button>

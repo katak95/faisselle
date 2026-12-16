@@ -1,5 +1,5 @@
 import { openDetail, openFromCorner } from './cornerNavigation'
-import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
+import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { mkdtempSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -59,7 +59,7 @@ test('dictation is off until turned on, keeps the shortcut picked, and lists wha
     await page.keyboard.press('Escape')
     await expect(presets).toBeFocused()
     // the Globe key's own setting matters only when Fn is the shortcut
-    await expect(page.getByText('Press 🌐 key to', { exact: false })).toHaveCount(0)
+    await expect(page.getByTestId('dictation-fn-info')).toHaveCount(0)
     await presets.click()
     await page.getByRole('option', { name: 'Custom shortcut…', exact: true }).click()
     await expect(recorder).toBeFocused()
@@ -216,5 +216,76 @@ test('"Show what you\'re saying" is off until turned on, then the pill shows the
     await expect(pill.locator('.live-dots')).toHaveCSS('opacity', '1')
     await stop(2)
     await expect(pill.getByTestId('dictation-words')).toHaveCount(0)
+  } finally { await app.close() }
+})
+
+// ---- the first run's dictation page: asked once there, and never again by the sidebar ----
+
+const firstRun = (userData: string) =>
+  electron.launch({ args: [main], env: { ...process.env, YOGURT_FAKE: '1', YOGURT_FAKE_PERMISSIONS: 'granted', YOGURT_USER_DATA: userData } })
+const saved = (userData: string) => JSON.parse(readFileSync(join(userData, 'settings.json'), 'utf8'))
+const offered = (page: Page) => page.evaluate(() => window.yogurt.dictation.offer())
+const sidebarCard = (page: Page) => page.getByRole('article', { name: 'Dictate anywhere', exact: true, includeHidden: true })
+
+test('the first run asks about dictation: Turn on turns it on, and the sidebar never offers it', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'yogurt-dictation-'))
+  const app = await firstRun(userData)
+  const page = await app.firstWindow()
+  try {
+    const mac = process.platform === 'darwin'
+    await page.getByTestId('intro-next').click()
+    await expect(page.getByTestId('step-title')).toHaveText('Type with your voice')
+    // a picture of holding the key, beside Settings' own picker; nothing is recorded here
+    const art = page.getByTestId('dictation-art')
+    await expect(art).toBeVisible()
+    await expect(page.getByTestId('dictation-shortcut')).toBeEnabled()
+    await expect(page.getByTestId('dictation-shortcut')).toHaveAccessibleName(mac ? 'Shortcut: ⌘⇧ Space' : 'Shortcut: Ctrl+Shift+Space')
+    if (mac) {
+      // Switching between one key and a chord keeps the same dictation running.
+      const pill = art.getByTestId('dictation-pill')
+      const original = await pill.elementHandle()
+      const presets = page.getByTestId('dictation-shortcut-presets')
+      await presets.click()
+      await page.getByRole('option', { name: /Fn/ }).click()
+      await expect(art.locator('kbd')).toHaveText(['Fn'])
+      await presets.click()
+      await page.getByRole('option', { name: /Default/ }).click()
+      await expect(art.locator('kbd')).toHaveText(['⌘', '⇧', 'Space'])
+      expect(await pill.evaluate((current, previous) => current === previous, original)).toBe(true)
+    }
+    // a shortcut no other running test holds: one that is taken keeps this page open to pick another
+    await page.evaluate(() => window.yogurt.dictation.set({ shortcut: 'Control+Alt+Shift+F9' }))
+    await page.getByTestId('dictation-turn-on').click()
+    await expect(page.getByTestId('setup-ready')).toBeVisible()
+    expect(saved(userData).dictation).toMatchObject({ on: true, shortcut: 'Control+Alt+Shift+F9' })
+    // Back shows it on, with nothing left to answer
+    await page.getByTestId('step-back').click()
+    await expect(page.getByTestId('dictation-on')).toHaveText('On')
+    await expect(page.getByTestId('dictation-turn-on')).toHaveCount(0)
+    await page.getByTestId('dictation-continue').click()
+    await expect(page.getByTestId('setup-open')).toHaveAccessibleName('Get started')
+    await page.getByTestId('setup-open').click()
+    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    expect(await offered(page)).toBeNull()
+    // turned off again later: it was answered, so the card still never comes
+    await page.evaluate(() => window.yogurt.dictation.set({ on: false }))
+    expect(await offered(page)).toBeNull()
+    await expect(sidebarCard(page)).toHaveCount(0)
+  } finally { await app.close() }
+})
+
+test('"Not now" on the first run\'s dictation page leaves it off, and the sidebar never offers it', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'yogurt-dictation-'))
+  const app = await firstRun(userData)
+  const page = await app.firstWindow()
+  try {
+    await page.getByTestId('intro-next').click()
+    await page.getByTestId('dictation-later').click()
+    await expect(page.getByTestId('setup-ready')).toBeVisible()
+    await page.getByTestId('setup-open').click()
+    await expect(page.getByTestId('home')).toBeVisible({ timeout: 15_000 })
+    expect(saved(userData).dictation?.on).toBeFalsy()
+    expect(await offered(page)).toBeNull()
+    await expect(sidebarCard(page)).toHaveCount(0)
   } finally { await app.close() }
 })
