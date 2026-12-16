@@ -474,6 +474,7 @@
   "{app} call": "{app} 통화",
   "{a}, {b}": "{a}, {b}",
   "{count} meetings": "회의 {count}개",
+  "+{count} more": "외 {count}개",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "회의 {count}개가 노트, 녹취록, 녹음과 함께 이 Mac에서 영구 삭제돼요.",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "회의 {count}개가 노트, 녹취록, 녹음과 함께 이 컴퓨터에서 영구 삭제돼요.",
   "{count} min": "{count}분",

@@ -494,6 +494,7 @@
     "few": "{count} întâlniri",
     "other": "{count} de întâlniri"
   },
+  "+{count} more": "Încă {count}",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} întâlnire, cu notițele, transcrierea și înregistrările ei, este eliminată definitiv de pe acest Mac.",
     "few": "{count} întâlniri, cu notițele, transcrierile și înregistrările lor, sunt eliminate definitiv de pe acest Mac.",

@@ -1,6 +1,6 @@
 import { closeSettings, openDetail, openFromCorner, pressSettingsShortcut } from './cornerNavigation'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { finishFirstRun, permissionRow } from './firstRun'
@@ -315,19 +315,20 @@ test('managed Macs and notifications already asked read plainly in Settings', as
   } finally { await app.close() }
 })
 
-test('names from calls: optional, asked with the Mac\'s own prompt once, then only System Settings turns it on', async () => {
+test('names from calls are optional and stay off if you leave System Settings without granting access', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-e2e-'))
-  const app = await launch(dir, { YOGURT_FAKE_PERMISSIONS: 'granted', YOGURT_FAKE_NOTIFICATIONS: 'granted', YOGURT_FAKE_AX: 'denied' })
+  const app = await launch(dir, { YOGURT_FAKE_PERMISSIONS: 'granted', YOGURT_FAKE_AX: 'unknown' })
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
-    // asked before, so only System Settings turns it on; nothing recording needs is open, so Continue is live from the start
     const ax = permissionRow(page, 'accessibility')
     await expect(page.getByTestId('permission-group').getByRole('heading')).toHaveText(['Optional'])
-    await expect(ax.getByTestId('permission-detail')).toHaveText('Turned off before. Turn it on in System Settings.')
+    await expect(ax).toHaveAttribute('data-state', 'open')
+    await expect(ax.getByTestId('permission-detail')).toHaveText('Adds speaker names to your transcript.')
     await expect(page.getByTestId('step-continue')).toBeEnabled()
     await expect(page.getByTestId('step-later')).toHaveCount(0)
     await ax.getByTestId('permission-allow').click()
+    await expect(ax.getByTestId('permission-waiting')).toHaveText('Finish in System Settings')
     await expect(page.getByTestId('settings-guide')).toBeVisible()
     await page.getByTestId('step-continue').click()
     await finishFirstRun(page)
@@ -358,13 +359,16 @@ test('notifications asked once are not asked again', async () => {
   } finally { await app.close() }
 })
 
-test('Accessibility is rechecked on return from Settings before continuing', async () => {
+test('previously denied Accessibility is rechecked on return from Settings before continuing', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'yogurt-e2e-'))
+  writeFileSync(join(dir, 'settings.json'), JSON.stringify({ axAsked: true }))
   const app = await launch(dir, { YOGURT_FAKE_PERMISSIONS: 'granted', YOGURT_FAKE_AX: 'denied' })
   try {
     const page = await app.firstWindow()
     await page.getByTestId('intro-next').click()
     const ax = permissionRow(page, 'accessibility')
+    await expect(ax).toHaveAttribute('data-state', 'denied')
+    await expect(ax.getByTestId('permission-detail')).toHaveText('Turned off before. Turn it on in System Settings.')
     await ax.getByTestId('permission-allow').click()
     await expect(page.getByTestId('settings-guide')).toBeVisible()
     await fake(app, 'accessibility', true)

@@ -717,17 +717,35 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .meeting-folder-pill[data-opens=true] { transition:background-color var(--dur-micro) ease,color var(--dur-micro) ease,border-color var(--dur-micro) ease; }
 .meeting-folder-pill[data-opens=true]:hover, .folder-stack .meeting-folder-pill:hover { border-color:var(--control-border);background:var(--control);color:var(--ink); }
 .meeting-folder-dot { width:7px;height:7px;flex:none;border-radius:50%;background:var(--folder-ink); }
+/* Anchor the odd-sized dot by its centre so pixel snapping doesn't round it down. */
+:is(.meeting-folder-slot,.meeting-folder-proposal) .meeting-folder-dot { align-self:start;position:relative;top:50%;translate:0 -50%; }
 .meeting-folder-name { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 /* A name truncates at the same width suggested or filed, so accepting never changes the text, only drops the X and check */
-.meeting-folder-name,.meeting-folder-proposal .note-folder-name>.truncate { max-width:112px; }
+.meeting-folder-name,.note-folder-name .truncate { max-width:112px; }
+/* Centre the capitals and leave room for accents and descenders inside the ellipsis clip. */
+.meeting-folder-slot .meeting-folder-name,.note-folder-name .truncate { text-box:trim-both cap alphabetic;padding-block:.5em; }
 .meeting-folder-pill.meeting-folder-proposal { max-width:none; }
-.meeting-folder-proposal { padding-inline-end:3px;gap:3px;border-style:dashed; }
-.meeting-folder-proposal .note-folder-name { height:20px;padding:0;gap:5px;border-radius:9px;font:inherit; }
-.meeting-folder-proposal .note-folder-name:hover { background:transparent; }
-.meeting-folder-proposal .note-folder-actions { padding:0;border:0; }
-.meeting-folder-proposal .workspace-icon { width:24px;height:24px; }
-.meeting-folder-proposal button:focus-visible { outline:2px solid var(--accent);outline-offset:-2px; }
-.meeting-folder-proposal button:active { background:var(--control-pressed); }
+.meeting-folder-proposal { padding-inline-end:3px;gap:3px;border-style:dashed;transition:opacity var(--dur-base) var(--ease-out),padding var(--dur-base) var(--ease-out),gap var(--dur-base) var(--ease-out); }
+.note-folder-name { display:flex;align-items:center;min-width:0;height:100%;gap:5px;border-radius:9px;font:inherit; }
+.note-folder-name:hover,.note-folder-name[aria-expanded="true"] { color:var(--ink); }
+.note-folder-name[aria-expanded="true"]:not(:hover) { background:var(--control-hover); }
+.meeting-folder-proposal .note-folder-name:focus-visible { outline:2px solid var(--accent);outline-offset:-2px; }
+.meeting-folder-proposal .note-folder-name:active { background:var(--control-pressed); }
+.meeting-folder-proposal .note-folder-actions { width:48px;display:flex;align-items:center;flex:none;transition:width var(--dur-base) var(--ease-out),opacity var(--dur-base) var(--ease-out); }
+/* Keep the 24px targets. Paint inside the pill, concentric with its 11px end curve. */
+.meeting-folder-proposal .workspace-icon { width:24px;height:24px;position:relative;isolation:isolate;border:0; }
+.meeting-folder-proposal .workspace-icon:is(:hover,:active,:focus-visible,[data-focus-ring]) { background:none;outline:none; }
+.note-folder-actions .workspace-icon::before { content:"";position:absolute;z-index:-1;inset:4px 2px;border-radius:8px; }
+.note-folder-actions .workspace-icon:last-child::before { inset-inline:0 -1px; }
+.note-folder-actions .workspace-icon:hover:not(:disabled)::before { background:var(--control-hover); }
+.note-folder-actions .workspace-icon:active:not(:disabled)::before { background:var(--control-pressed); }
+.note-folder-actions .workspace-icon:is(:focus-visible:not([data-quiet-focus]),[data-focus-ring])::before { outline:2px solid var(--focus);outline-offset:-2px; }
+[data-phase=accepted] .note-folder-actions,[data-phase=settled] .note-folder-actions { width:0;opacity:0;overflow:hidden; }
+.meeting-folder-proposal:is([data-phase=accepted],[data-phase=settled]) { border-style:solid;padding-inline-end:7px;gap:0; }
+.meeting-folder-proposal[data-phase=dismissed] { opacity:0;pointer-events:none; }
+@media (prefers-reduced-motion:reduce) {
+  .meeting-folder-proposal,.meeting-folder-proposal .note-folder-actions { transition:opacity var(--dur-micro) var(--ease-out); }
+}
 /* Each count anchors its own panel above the clipped list or note. */
 .folder-stack { display:inline-flex;align-items:center;min-width:0;max-width:100%; }
 .folder-stack>button { display:flex;border-radius:11px; }
@@ -902,24 +920,6 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 @keyframes ask-fade { from { opacity:0; } to { opacity:1; } }
 @media (prefers-reduced-motion:reduce) { .ask-toolbar-button { transition:none; } }
 
-/* Keep the suggestion mounted while its actions collapse into the filed chip. */
-.note-folder-proposal { width:max-content;max-width:min(256px,100%); }
-.note-folder-proposal:hover { background:transparent;color:var(--muted); }
-.note-folder-name { display:flex;align-items:center;gap:6px;min-width:0;height:100%;padding:0 10px;border-radius:5px 0 0 5px; }
-[dir="rtl"] .note-folder-name { border-radius:0 5px 5px 0; }
-.note-folder-name:hover,.note-folder-name[aria-expanded="true"] { color:var(--ink);background:var(--control-hover); }
-.note-folder-name:focus-visible { outline:2px solid var(--accent);outline-offset:2px; }
-.note-folder-actions { display:flex;align-items:center;flex:none;padding:0 1px;border-inline-start:1px solid var(--line); }
-.note-folder-proposal,.meeting-folder-proposal { transition:opacity var(--dur-base) var(--ease-out),padding var(--dur-base) var(--ease-out),gap var(--dur-base) var(--ease-out); }
-.note-folder-actions { width:59px;overflow:hidden;transition:width var(--dur-base) var(--ease-out),opacity var(--dur-base) var(--ease-out),padding var(--dur-base) var(--ease-out),border-width var(--dur-base) var(--ease-out); }
-.meeting-folder-proposal .note-folder-actions { width:48px; }
-[data-phase=accepted] .note-folder-actions,[data-phase=settled] .note-folder-actions { width:0;opacity:0;padding:0;border-inline-start-width:0; }
-.meeting-folder-proposal:is([data-phase=accepted],[data-phase=settled]) { border-style:solid;padding-inline-end:7px;gap:0; }
-.note-folder-proposal[data-phase=dismissed],.meeting-folder-proposal[data-phase=dismissed] { opacity:0;pointer-events:none; }
-@media (prefers-reduced-motion:reduce) {
-  .note-folder-proposal,.meeting-folder-proposal,.note-folder-actions { transition:none; }
-}
-
 .native-library { scrollbar-gutter:stable both-edges; }
 .native-library:has(.library-empty) { display:flex;flex-direction:column; }
 .library-load,.library-load>.loading-result { display:flex;flex-direction:column;flex:1; }
@@ -996,7 +996,6 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .app-toast[data-kind=recording-deleted-toast] :is(.app-toast-title,.workspace-button) { white-space:nowrap; }
 @media (prefers-reduced-motion:reduce) {
   .app-toast { filter:none!important; }
-  .note-folder-proposal,.meeting-folder-proposal,.note-folder-actions { transition:opacity var(--dur-micro) var(--ease-out); }
 }
 
 .note-reading-frame[data-resetting=true] .note-reading-clip { visibility:hidden; }
@@ -1088,7 +1087,7 @@ pre.answer-word { display:block; }
   --month-band:34px;--month-cover:calc(var(--month-band) + 20px);
   scroll-padding-block-start:var(--month-cover);
 }
-@media (forced-colors:none) {
+@media (forced-colors:none) and (not (prefers-contrast:more)) {
   .main-window .native-home>.native-library:not([data-scrolling]) { scrollbar-color:transparent transparent; }
 }
 .native-library>.meeting-dates {
@@ -1096,6 +1095,9 @@ pre.answer-word { display:block; }
   position:sticky;top:calc(-1 * var(--top-gap));z-index:4;
   display:flex;block-size:0;margin-block:calc(-1 * var(--top-gap)) var(--top-gap);pointer-events:none;
 }
+/* Keep the nav and its one tab stop available while the whole overlay is transparent. */
+.meeting-dates[data-visible=false] { opacity:0; }
+.meeting-dates[data-visible=false] .meeting-rail-ticks { pointer-events:none; }
 .meeting-month { position:relative;inline-size:min(100%,var(--library-width));margin-inline:auto; }
 /* Cover the rows before revealing the month, even on the first frame of a fast scroll. */
 .meeting-month[data-shown=true]::before {
@@ -1118,9 +1120,9 @@ pre.answer-word { display:block; }
   background:var(--bg);box-shadow:0 -20px var(--bg);
 }
 .meeting-rail {
-  --rail-rest:.3;--rail-seen:.69;
+  --rail-rest:.3;--rail-seen:.69;--rail-gap:calc((var(--pane-height) - var(--rail-height)) / 2);
   position:absolute;inset-inline:calc(-1 * var(--column-box-inset) - var(--rail-outset));
-  top:calc((var(--pane-height) - var(--rail-height)) / 2);block-size:var(--rail-height);pointer-events:none;
+  top:var(--rail-gap);block-size:var(--rail-height);pointer-events:none;
 }
 .native-library:has([data-selecting=true]) .meeting-rail { display:none; }
 @media (prefers-color-scheme:dark) { .meeting-rail { --rail-rest:.21;--rail-seen:.62; } }
@@ -1143,22 +1145,36 @@ pre.answer-word { display:block; }
   /* Row text passes directly behind the preview during a scrub. Keep the surface opaque. */
   --floating-fill:var(--float);--floating-edge:color-mix(in srgb,var(--line) 70%,transparent);--floating-blur:0px;
   position:absolute;top:0;inset-inline-end:32px;inline-size:min(289px,100% - 48px);
+  /* Align the middle of the heading with the tick unless the card would leave the pane. */
+  transform:translateY(clamp(0px - var(--rail-gap),var(--rail-y) - 24px,var(--rail-height) + var(--rail-gap) - 100%));
 }
 .meeting-rail-card>div[data-open=true] { opacity:1; }
 .meeting-rail-card>div {
   opacity:0;padding:13px 10px 13px;border:1px solid var(--floating-edge);border-radius:11px;
-  background:var(--float);color:var(--ink);box-shadow:var(--shadow-soft),0 4px 12px color-mix(in srgb,black 8%,transparent);font-size:12px;line-height:20px;
+  background:var(--float);color:var(--muted);box-shadow:var(--shadow-soft),0 4px 12px color-mix(in srgb,black 8%,transparent);font-size:12px;line-height:20px;
 }
-.meeting-rail-card p { display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:3px; }
-.meeting-rail-card :is(strong,p>span,div>div) { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
-.meeting-rail-card strong { min-width:0;font-weight:500; }
-.meeting-rail-card p>span { flex:none;color:var(--muted);font-variant-numeric:tabular-nums; }
-.meeting-rail-card>div>div { color:var(--muted); }
+.meeting-rail-card p { display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:3px; }
+.meeting-rail-card :is(strong,p>span,.meeting-rail-lines>div) { overflow:hidden;white-space:nowrap;text-overflow:ellipsis; }
+.meeting-rail-card strong { min-width:0;font-size:13px;font-weight:600;color:var(--ink); }
+.meeting-rail-card :is(p>span,small) { flex:none;font-size:11px;color:color-mix(in srgb,var(--muted) 88%,var(--float));font-variant-numeric:tabular-nums; }
+.meeting-rail-card small { display:block; }
+.meeting-rail-lines {
+  --line-height:calc(2 * var(--rail-pitch));line-height:var(--line-height);
+  block-size:calc(var(--lines) * var(--line-height));contain:strict;overflow:clip;
+}
 @media (prefers-reduced-motion:no-preference) {
+  .meeting-dates[data-visible] { transition:opacity var(--rail-fade) ease-in-out; }
+  .meeting-dates[data-visible=true] { transition-timing-function:ease-out; }
   .meeting-rail-tick>i { transition:transform var(--dur-micro) var(--ease-out),opacity var(--dur-micro) var(--ease-out); }
   .meeting-rail-ticks[data-scrubbing=true] i,.meeting-rail-tick[data-pressed=true]>i { transition:none; }
   .meeting-rail-card>div { transition:opacity var(--dur-micro) var(--ease-out); }
-  .meeting-rail-card>div[data-open=true],.meeting-month[data-shown=true]>span { transition:opacity var(--dur-base) var(--ease-out); }
+  .meeting-rail-lines[data-resize=true] { transition:block-size var(--rail-card-ms) ease-out; }
+  .meeting-rail-lines>div { transition:opacity var(--rail-card-ms) ease-out; }
+  /* Dim the outgoing rows immediately so they don't read as part of the new date. */
+  .meeting-rail-lines>div[aria-hidden=true] { opacity:0;transition-delay:calc(var(--rail-card-ms) / -2); }
+  /* Keep some contrast as titles change in place. New rows start behind the clip. */
+  @starting-style { .meeting-rail-lines>div { opacity:.4; } }
+  .meeting-rail-card>div[data-open=true],.meeting-dates:not([data-visible]) .meeting-month[data-shown=true]>span { transition:opacity var(--dur-base) var(--ease-out); }
   .native-library[data-scrolling] .meeting-rail-card>div[data-open=false] { transition:none; }
   .native-meeting-day>h2[tabindex]:not([data-landed])::before { transition:opacity var(--dur-surface) var(--ease-out); }
   .native-library[data-landing] :is(.meeting-month>span,.meeting-rail-tick>i,.meeting-rail-card>div) { transition:none; }

@@ -489,6 +489,7 @@
     "one": "{count} toplantı",
     "other": "{count} toplantı"
   },
+  "+{count} more": "+{count} daha",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} toplantı, notları, transkripti ve kayıtlarıyla birlikte bu Mac’ten kalıcı olarak kaldırılır.",
     "other": "{count} toplantı, notları, transkriptleri ve kayıtlarıyla birlikte bu Mac’ten kalıcı olarak kaldırılır."

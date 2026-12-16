@@ -494,6 +494,7 @@
     "two": "{count} פגישות",
     "other": "{count} פגישות"
   },
+  "+{count} more": "עוד {count}",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "פגישה אחת, עם ההערות, התמלול וההקלטות שלה, תוסר מה־Mac הזה לצמיתות.",
     "two": "{count} פגישות, עם ההערות, התמלולים וההקלטות שלהן, יוסרו מה־Mac הזה לצמיתות.",

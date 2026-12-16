@@ -489,6 +489,7 @@
     "one": "{count} meeting",
     "other": "{count} na meeting"
   },
+  "+{count} more": "+{count} pa",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "Tuluyang aalisin sa Mac na ito ang {count} meeting, kasama ang mga note, transcript at recording nito.",
     "other": "Tuluyang aalisin sa Mac na ito ang {count} na meeting, kasama ang mga note, transcript at recording ng mga ito."

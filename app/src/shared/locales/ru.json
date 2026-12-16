@@ -499,6 +499,7 @@
     "many": "{count} встреч",
     "other": "{count} встречи"
   },
+  "+{count} more": "Ещё {count}",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} встреча вместе с заметками, расшифровкой и записями будет навсегда удалена с этого Mac.",
     "few": "{count} встречи вместе с заметками, расшифровками и записями будут навсегда удалены с этого Mac.",

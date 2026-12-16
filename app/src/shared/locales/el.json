@@ -489,6 +489,7 @@
     "one": "{count} σύσκεψη",
     "other": "{count} συσκέψεις"
   },
+  "+{count} more": "+{count} ακόμη",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} σύσκεψη, με τις σημειώσεις, την απομαγνητοφώνηση και τις ηχογραφήσεις της, αφαιρείται οριστικά από αυτό το Mac.",
     "other": "{count} συσκέψεις, με τις σημειώσεις, τις απομαγνητοφωνήσεις και τις ηχογραφήσεις τους, αφαιρούνται οριστικά από αυτό το Mac."

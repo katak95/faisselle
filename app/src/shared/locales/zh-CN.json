@@ -474,6 +474,7 @@
   "{app} call": "{app} 通话",
   "{a}, {b}": "{a}、{b}",
   "{count} meetings": "{count} 个会议",
+  "+{count} more": "还有 {count} 个",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "{count} 个会议及其笔记、文字记录和录音将从这台 Mac 上永久删除。",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "{count} 个会议及其笔记、文字记录和录音将从这台电脑上永久删除。",
   "{count} min": "{count} 分钟",

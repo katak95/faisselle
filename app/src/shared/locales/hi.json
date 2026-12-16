@@ -489,6 +489,7 @@
     "one": "{count} मीटिंग",
     "other": "{count} मीटिंग्स"
   },
+  "+{count} more": "+{count} और",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} मीटिंग, अपने नोट्स, ट्रांसक्रिप्ट और रिकॉर्डिंग के साथ, इस Mac से हमेशा के लिए हटा दी जाती है।",
     "other": "{count} मीटिंग्स, अपने नोट्स, ट्रांसक्रिप्ट और रिकॉर्डिंग के साथ, इस Mac से हमेशा के लिए हटा दी जाती हैं।"

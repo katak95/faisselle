@@ -474,6 +474,7 @@
   "{app} call": "Panggilan {app}",
   "{a}, {b}": "{a}, {b}",
   "{count} meetings": "{count} rapat",
+  "+{count} more": "+{count} lainnya",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "{count} rapat, beserta catatan, transkrip, dan rekamannya, dihapus dari Mac ini selamanya.",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "{count} rapat, beserta catatan, transkrip, dan rekamannya, dihapus dari komputer ini selamanya.",
   "{count} min": "{count} mnt",

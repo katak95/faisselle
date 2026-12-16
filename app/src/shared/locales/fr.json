@@ -494,6 +494,7 @@
     "many": "{count} réunions",
     "other": "{count} réunions"
   },
+  "+{count} more": "+{count} de plus",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} réunion, avec ses notes, sa transcription et ses enregistrements, est supprimée définitivement de ce Mac.",
     "many": "{count} réunions, avec leurs notes, transcriptions et enregistrements, sont supprimées définitivement de ce Mac.",

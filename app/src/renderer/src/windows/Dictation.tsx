@@ -83,6 +83,25 @@ export function DictationPill({ view, illustration = false }: { view: DictationV
     line.style.transform = `translateX(${getComputedStyle(line).direction === 'rtl' ? over : -over}px)`
     line.parentElement!.dataset.over = String(over > 0)
   }, [illustration, live?.words, live?.paused, view.state])
+  // The pill's own window passes clicks through to the app under it except on the capsule (main/dictation checks the
+  // cursor against where the capsule is), and a press on the capsule drags the window until it is let go.
+  useEffect(() => {
+    const pill = capsule.current
+    if (illustration || !pill) return
+    const tell = () => { const r = pill.getBoundingClientRect(); window.yogurt.dictation.capsule({ x: r.left, y: r.top, width: r.width, height: r.height }) }
+    const seen = new ResizeObserver(tell)
+    seen.observe(pill); tell()
+    const down = (e: PointerEvent) => {
+      if (e.button !== 0 || (e.target as Element).closest('button')) return
+      // a drag, not the start of a text selection
+      e.preventDefault()
+      window.yogurt.dictation.drag(true)
+      const up = () => { window.yogurt.dictation.drag(false); window.removeEventListener('pointerup', up); window.removeEventListener('blur', up) }
+      window.addEventListener('pointerup', up); window.addEventListener('blur', up)
+    }
+    pill.addEventListener('pointerdown', down)
+    return () => { seen.disconnect(); pill.removeEventListener('pointerdown', down) }
+  }, [illustration, view.state === 'hidden'])
   if (view.state === 'hidden') return null
   const note = view.state === 'error' ? {
     'microphone-blocked': t('Allow microphone access to dictate.'),

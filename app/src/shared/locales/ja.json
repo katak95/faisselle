@@ -474,6 +474,7 @@
   "{app} call": "{app}の通話",
   "{a}, {b}": "{a}、{b}",
   "{count} meetings": "{count}件のミーティング",
+  "+{count} more": "ほか{count}件",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "{count}件のミーティングが、メモ、文字起こし、録音ごとこのMacから完全に削除されます。",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "{count}件のミーティングが、メモ、文字起こし、録音ごとこのコンピュータから完全に削除されます。",
   "{count} min": "{count}分",

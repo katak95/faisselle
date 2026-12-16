@@ -313,9 +313,10 @@ function Dictation({ s, onChange, back, onNext }: { s?: DictationSettings; onCha
     try {
       const next = await run()
       if (next) onChange(next)
-      // a shortcut another app holds only shows once dictation is on: stay, so another can be picked
-      if (!next?.taken) onNext()
-    } catch { setFailed(true) } finally { setBusy(false) }
+      // Stay if another app holds the shortcut. Otherwise keep the buttons pending until the next page takes over.
+      if (!next?.taken) { onNext(); return }
+    } catch { setFailed(true) }
+    setBusy(false)
   }
   const changeShortcut = useCallback((shortcut: string) => window.yogurt.dictation.set({ shortcut }).then((next) => { onChange(next); return next }), [onChange])
   const refresh = useCallback(() => { void window.yogurt.dictation.settings().then(onChange, () => {}) }, [onChange])
@@ -324,7 +325,7 @@ function Dictation({ s, onChange, back, onNext }: { s?: DictationSettings; onCha
     <Page testId="onboarding-dictation" title={t('Type with your voice')} back={back}
       text={t('Works wherever you can type. Speech is processed on this computer.')}
       art={<DictationArt shortcut={shortcut} />}
-      actions={s?.on ? <>
+      actions={s?.on && !busy ? <>
         <button data-testid="dictation-continue" data-primary onClick={onNext} className="ob-button primary no-drag">{t('Continue')}</button>
         <span data-testid="dictation-on" className="ob-row-state"><Check size={14} aria-hidden="true" />{t('On')}</span>
       </> : <>

@@ -171,6 +171,10 @@ html.widget, html.widget body, html.widget #root { background: transparent; }
 html.dictation, html.dictation body, html.dictation #root { background:transparent; }
 html.dictation #root { display:grid;grid-template-columns:minmax(0,1fr);place-items:end center; }
 .dictation-stage { width:max-content;max-width:100vw;padding:4px; }
+/* The pill's own window moves by its capsule, dragged with the mouse (main/dictation). Its words are never selected,
+   so the cursor stays the normal arrow over them, not a text cursor. */
+html.dictation .dictation-capsule { touch-action:none;user-select:none;-webkit-user-select:none; }
+html.dictation .dictation-capsule, html.dictation .dictation-capsule * { cursor:default; }
 .dictation-capsule { display:flex;align-items:center;justify-content:center;gap:12px;min-height:30px;padding:5px 12px;border-radius:9999px;color:var(--pill-ink); }
 .dictation-meter { display:grid;place-items:center;color:var(--pill-accent); }
 .dictation-meter > * { grid-area:1/1; }
@@ -740,9 +744,10 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
 .note-properties { display:flex;align-items:center;gap:6px 12px;margin:var(--note-property-gap) -6px 0;font-size:13px;line-height:20px; }
 .note-properties>div { min-width:0; }
 .note-properties>div:first-child { flex:none;max-width:48%; }
-.note-properties>div:last-child { margin-inline-start:auto;flex:none;inline-size:min(164px,30%); }
+.note-properties>div:last-child { margin-inline-start:auto;flex:0 0 0;min-inline-size:min(164px,30%); }
 .note-properties>div:last-child:has(.meeting-folder-slot + .meeting-folder-slot) { flex:1 0 min(42%,320px); }
-.note-properties>div:has(.note-folder-proposal) { min-width:min(32%,145px); }
+/* Give the actions room, but keep the filed folder's space as they collapse. */
+.note-properties>div:has(.meeting-folder-proposal) { flex-basis:max-content;max-inline-size:65cqw; }
 .note-properties dt { position:absolute;width:1px;height:1px;white-space:nowrap;overflow:hidden;clip-path:inset(50%); }
 /* An alternate calendar title shares its own line with the time. */
 .note-properties:has(.note-date-chip-name:not([hidden])) { flex-wrap:wrap;row-gap:0; }
@@ -752,18 +757,18 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
   .note-properties { flex-wrap:wrap;gap:0 8px; }
   .note-properties>div:first-child { flex-basis:100%;max-width:100%; }
   .note-properties>div:nth-child(2) { flex:1; }
-  .note-properties>div:last-child { inline-size:min(164px,40cqw); }
+  .note-properties>div:last-child { min-inline-size:min(164px,50cqw); }
 }
 .note-properties .note-date-chip-time { font-weight:400;color:var(--note-secondary); }
 .note-properties dd { margin:0;min-width:0; }
 /* Hang glyphs in the gutter without taking them outside the button's hover area. */
 .note-properties .note-chip { position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;min-height:30px;height:30px;margin-inline-start:0;padding:5px 6px;padding-inline-start:26px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--note-secondary);font-size:13px;font-weight:400;line-height:20px; }
-.note-properties :is(.note-chip,.note-folder-name)>:is(.note-date-chip-icon,.note-people-icon,.folder-glyph) { position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%); }
-.note-properties .note-chip:not([data-empty]) :is(.note-date-chip-name,[data-testid=note-attendees-summary]>span,[data-testid=note-folders-summary]) { font-weight:500;color:var(--note-name); }
+.note-properties .note-chip>:is(.note-date-chip-icon,.note-people-icon,.folder-glyph) { position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%); }
+.note-properties .note-chip:not([data-empty]) :is(.note-date-chip-name,[data-testid=note-attendees-summary]>span) { font-weight:500;color:var(--note-name); }
 .note-properties .note-chip:hover { background:var(--control-hover); }
 /* The picker and label end at the divider. Let the button's padding
    extend into the same gutter as the other note controls. */
-.note-folder-control { position:relative;display:flex;justify-content:flex-end;margin-inline-end:6px; }
+.note-folder-control { position:relative;display:flex;align-items:center;justify-content:flex-end;min-height:var(--button-height);margin-inline-end:6px; }
 .note-folder-control .folder-stack { margin-inline-end:-6px;max-width:calc(100% + 6px); }
 .note-properties .folder-stack>.note-chip { position:static;padding-inline:6px; }
 .note-folder-control .folder-overflow { margin-inline-end:6px; }
@@ -775,18 +780,11 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
   .folder-stack:has(.note-folder-leaving) [data-testid=note-folders-summary]>.note-folder-value { animation:motion-fade var(--dur-base) ease-in-out both; }
   .note-folder-leaving { animation:motion-fade var(--dur-base) ease-in-out reverse both; }
 }
-.note-properties .note-folder-name>.meeting-folder-dot { position:absolute;inset-inline-start:9px;top:50%;transform:translateY(-50%); }
 .note-properties [data-testid=note-folders-summary] { display:flex;align-items:center;gap:6px;min-width:0; }
 .note-properties .note-chip[data-pills]:hover { background:transparent; }
 .note-properties .note-chip[data-empty] { color:var(--note-label); }
 .note-properties .note-chip svg { width:14px;height:14px;flex:none; }
 .note-properties .note-chip svg:not(:where(.folder-glyph *)) { color:var(--muted); }
-.note-properties .note-folder-proposal { max-width:min(256px,100%);padding:0;gap:0; }
-.note-properties .note-folder-proposal:hover { background:transparent; }
-.note-properties .note-folder-name { position:relative;padding-inline:26px 6px;font:inherit;color:inherit; }
-.note-properties .note-folder-actions { align-self:stretch;padding:0;width:57px;border:0; }
-.note-properties .note-folder-actions .workspace-icon { width:28px;height:100%;border-radius:0; }
-.note-properties .note-folder-actions .workspace-icon:last-child { border-start-end-radius:5px;border-end-end-radius:5px; }
 .note-properties :is([data-testid=note-attendees-summary],[data-testid=note-folders]) { min-width:0;max-width:100%; }
 .note-properties [data-testid=note-attendees-summary]>span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 @media (max-height:640px) {

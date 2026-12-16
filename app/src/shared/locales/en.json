@@ -90,6 +90,10 @@
     "one": "1 meeting",
     "other": "{count} meetings"
   },
+  "+{count} more": {
+    "one": "+{count} more",
+    "other": "+{count} more"
+  },
   "Meetings you remove stay in the Trash for {count} days, then they're deleted for good.": {
     "one": "Meetings you remove stay in the Trash for {count} day, then they're deleted for good.",
     "other": "Meetings you remove stay in the Trash for {count} days, then they're deleted for good."

@@ -495,7 +495,7 @@ for (const input of ['pointer', 'keyboard'] as const) test(`the suggested row na
   } finally { await app.close() }
 })
 
-for (const colorScheme of ['light', 'dark'] as const) test(`the divided suggestion chip supports long names, its picker and dismissal in ${colorScheme}`, async () => {
+for (const colorScheme of ['light', 'dark'] as const) test(`the suggested folder pill on a note supports long names, its picker and dismissal in ${colorScheme}`, async () => {
   const { app, page } = await launch()
   try {
     await page.emulateMedia({ colorScheme })
@@ -512,17 +512,17 @@ for (const colorScheme of ['light', 'dark'] as const) test(`the divided suggesti
       await window.yogurt.folders.create('Alpha')
     }, name)
     await expect(proposal).toHaveText(name)
+    await expect(proposal).toHaveCSS('border-style', 'dashed')
     await expect(proposal.locator('.meeting-folder-dot')).toHaveAttribute('data-folder-color', 'violet')
     await expect(proposal.locator('[data-folder-icon]')).toHaveCount(0)
     await expect(proposal.getByTestId('note-folders')).toHaveAccessibleName(name)
     expect(await proposal.locator('button').evaluateAll(buttons => buttons.map(button => button.dataset.testid)))
       .toEqual(['note-folders', 'folder-suggestion-cancel', 'folder-suggestion-confirm'])
-    for (const action of ['cancel', 'confirm']) {
-      await expect(proposal.getByTestId(`folder-suggestion-${action}`).locator('svg')).toHaveAttribute('width', '14')
-    }
+    const dismiss = proposal.getByRole('button', { name: 'Dismiss suggestion' })
+    await expect(dismiss).toBeVisible()
+    await expect(proposal.getByRole('button', { name: 'Add to folder' })).toBeVisible()
     const label = page.getByTestId('note-folders-summary')
     expect(await label.locator('.truncate').evaluate(el => el.scrollWidth > el.clientWidth)).toBe(true)
-    expect((await proposal.boundingBox())!.width).toBeLessThanOrEqual(256)
     await page.getByTestId('note-folders').click()
     const options = page.getByTestId('folder-chip-list').getByTestId('folder-option').filter({ hasText: 'Suggested' })
     await expect(options).toHaveText(`${name}Suggested`)
@@ -531,7 +531,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`the divided suggesti
     await expect(options).toHaveAttribute('aria-checked', 'false')
     await page.keyboard.press('Escape')
     await expect(page.getByTestId('note-folders')).toBeFocused()
-    await page.getByTestId('folder-suggestion-cancel').click()
+    await dismiss.click()
     await expect(proposal).toHaveCount(0)
     await expect(label).toHaveText('Add to folder')
     await expect(page.getByTestId('note-folders')).toBeFocused()

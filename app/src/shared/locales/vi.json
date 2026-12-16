@@ -474,6 +474,7 @@
   "{app} call": "Cuộc gọi {app}",
   "{a}, {b}": "{a}, {b}",
   "{count} meetings": "{count} cuộc họp",
+  "+{count} more": "+{count} cuộc họp nữa",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "{count} cuộc họp, cùng ghi chú, bản chép lời và bản ghi âm, sẽ bị xóa vĩnh viễn khỏi máy Mac này.",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "{count} cuộc họp, cùng ghi chú, bản chép lời và bản ghi âm, sẽ bị xóa vĩnh viễn khỏi máy tính này.",
   "{count} min": "{count} phút",

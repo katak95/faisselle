@@ -489,6 +489,7 @@
     "one": "{count} møte",
     "other": "{count} møter"
   },
+  "+{count} more": "+{count} til",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} møte, med notater, transkripsjon og opptak, fjernes fra denne Macen for godt.",
     "other": "{count} møter, med notater, transkripsjoner og opptak, fjernes fra denne Macen for godt."

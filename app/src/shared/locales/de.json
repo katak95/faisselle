@@ -489,6 +489,10 @@
     "one": "1 Meeting",
     "other": "{count} Meetings"
   },
+  "+{count} more": {
+    "one": "+{count} weiteres",
+    "other": "+{count} weitere"
+  },
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "1 Meeting wird samt Notizen, Transkript und Aufnahmen endgültig von diesem Mac entfernt.",
     "other": "{count} Meetings werden samt Notizen, Transkripten und Aufnahmen endgültig von diesem Mac entfernt."

@@ -499,6 +499,7 @@
     "many": "{count} spotkań",
     "other": "{count} spotkania"
   },
+  "+{count} more": "Jeszcze {count}",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} spotkanie wraz z notatkami, transkrypcją i nagraniami zostanie usunięte z tego Maca na zawsze.",
     "few": "{count} spotkania wraz z notatkami, transkrypcjami i nagraniami zostaną usunięte z tego Maca na zawsze.",

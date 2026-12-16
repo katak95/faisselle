@@ -474,6 +474,7 @@
   "{app} call": "สาย {app}",
   "{a}, {b}": "{a}, {b}",
   "{count} meetings": "{count} การประชุม",
+  "+{count} more": "อีก {count} รายการ",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": "{count} การประชุม พร้อมโน้ต คำถอดความ และไฟล์บันทึกเสียง จะถูกลบออกจาก Mac เครื่องนี้ถาวร",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this computer for good.": "{count} การประชุม พร้อมโน้ต คำถอดความ และไฟล์บันทึกเสียง จะถูกลบออกจากคอมพิวเตอร์เครื่องนี้ถาวร",
   "{count} min": "{count} นาที",

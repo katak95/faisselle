@@ -492,6 +492,7 @@
     "one": "{count} kokous",
     "other": "{count} kokousta"
   },
+  "+{count} more": "+{count} lisää",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} kokous poistetaan muistiinpanoineen, litterointeineen ja tallenteineen tästä Macista pysyvästi.",
     "other": "{count} kokousta poistetaan muistiinpanoineen, litterointeineen ja tallenteineen tästä Macista pysyvästi."

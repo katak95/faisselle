@@ -513,6 +513,13 @@
     "many": "{count} اجتماعًا",
     "other": "{count} اجتماع"
   },
+  "+{count} more": {
+    "one": "اجتماع إضافي",
+    "two": "اجتماعان إضافيان",
+    "few": "{count} اجتماعات إضافية",
+    "many": "{count} اجتماعًا إضافيًا",
+    "other": "{count} اجتماع إضافي"
+  },
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "zero": "لا اجتماعات ستُزال.",
     "one": "سيُزال اجتماع واحد، مع ملاحظاته ونصه وتسجيلاته، من هذا الـMac نهائيًا.",

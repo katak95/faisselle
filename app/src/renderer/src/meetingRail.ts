@@ -2,6 +2,32 @@ import { dayLabel, daysAgo, timeOf } from '../../shared/dates'
 import { language, t } from '../../shared/i18n'
 import { weekStartsOn, type MeetingRail, type RailBucket, type RailUnit } from '../../shared/meetingRail'
 
+/** Date rail fade and idle times in milliseconds. */
+export const RAIL_TIMING = { fadeIn: 140, hold: 1500, fadeOut: 350 } as const
+export const RAIL_CARD_MS = 120
+
+/** Start the idle delay after the last scroll or when the last interaction ends. */
+export function railActivity(show: (visible: boolean) => void) {
+  type Reason = 'pointer' | 'focus' | 'drag' | 'preview'
+  const active = new Set<Reason>()
+  let idle: ReturnType<typeof setTimeout> | undefined
+  const reveal = () => {
+    clearTimeout(idle)
+    show(true)
+    if (!active.size) idle = setTimeout(() => show(false), RAIL_TIMING.hold)
+  }
+  return {
+    scroll: reveal,
+    hold(reason: Reason, on: boolean) {
+      if (active.has(reason) === on) return
+      if (on) active.add(reason)
+      else active.delete(reason)
+      reveal()
+    },
+    dispose() { clearTimeout(idle); active.clear(); show(false) },
+  }
+}
+
 /** Like search, follow the device's regional week even if the person chose a different language for the app. */
 export function railWeekStart(lang: string, locale = globalThis.navigator?.language): number {
   return weekStartsOn(locale || lang)
@@ -82,18 +108,22 @@ export function periodLabel(start: number, unit: RailUnit, now = Date.now()): st
 }
 export const monthLabel = (at: number) => new Date(at).toLocaleDateString(language(), { month: 'long', year: 'numeric' })
 
-export function railCard(bucket: RailBucket, unit: RailUnit) {
+function tickDate(bucket: RailBucket, unit: RailUnit) {
   const date = periodLabel(bucket.start, unit)
-  const summary = bucket.summary.split(/[\r\n]/, 1)[0].trim()
-  if (unit === 'meeting') {
-    return { heading: bucket.title, count: undefined, detail: [date, timeOf(bucket.newest)].join(' · '), summary }
-  }
-  const count = unit === 'day' && bucket.count === 1 ? undefined : t('{count} meetings', { count: bucket.count })
-  return { heading: date, count, detail: bucket.title, summary }
+  return unit === 'meeting' ? [date, timeOf(bucket.newest)].join(' · ') : date
+}
+
+export function railCard(bucket: RailBucket, unit: RailUnit) {
+  const date = tickDate(bucket, unit)
+  const lines = bucket.titles.map(title => title.trim() || t('Untitled meeting'))
+  if (unit === 'meeting') return { heading: lines[0], lines: [date] }
+  const count = bucket.count > 1 ? t('{count} meetings', { count: bucket.count }) : undefined
+  const remaining = bucket.count - lines.length
+  const more = remaining > 0 ? t('+{count} more', { count: remaining }) : undefined
+  return { heading: date, count, lines, more }
 }
 
 export function tickName(bucket: RailBucket, unit: RailUnit): string {
-  const { heading, count, detail } = railCard(bucket, unit)
-  const parts = unit === 'meeting' ? [heading, detail] : count ? [heading, count] : [heading]
+  const parts = [tickDate(bucket, unit), t('{count} meetings', { count: bucket.count })]
   return new Intl.ListFormat(language(), { style: 'short', type: 'unit' }).format(parts)
 }

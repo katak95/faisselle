@@ -499,6 +499,11 @@
     "many": "{count} schůzky",
     "other": "{count} schůzek"
   },
+  "+{count} more": {
+    "one": "+{count} další",
+    "few": "+{count} další",
+    "other": "+{count} dalších"
+  },
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} schůzka bude i s poznámkami, přepisem a nahrávkami z tohoto Macu natrvalo odstraněna.",
     "few": "{count} schůzky budou i s poznámkami, přepisy a nahrávkami z tohoto Macu natrvalo odstraněny.",

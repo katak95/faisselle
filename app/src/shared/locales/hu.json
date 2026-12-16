@@ -489,6 +489,7 @@
     "one": "{count} megbeszélés",
     "other": "{count} megbeszélés"
   },
+  "+{count} more": "Még {count}",
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} megbeszélés a jegyzeteivel, átiratával és felvételeivel együtt végleg törlődik erről a Macről.",
     "other": "{count} megbeszélés a jegyzeteivel, átirataival és felvételeivel együtt végleg törlődik erről a Macről."

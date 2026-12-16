@@ -1,9 +1,11 @@
 /** The list in card order, including meetings whose cards have not loaded yet. */
 export type RailRow = { id: string; at: number; title: string; summary: string }
 export type RailUnit = 'meeting' | 'day' | 'week' | 'month'
-/** first is the index in the full list. The preview and jump refer to the newest meeting in the period. */
-export type RailBucket = { first: number; start: number; newest: number; id: string; title: string; summary: string; count: number }
+/** first and id locate the newest meeting in the full list. */
+export type RailBucket = { first: number; start: number; newest: number; id: string; titles: string[]; count: number }
 export type MeetingRail = { unit: RailUnit; buckets: RailBucket[]; oldest: number | null }
+
+export const RAIL_TITLE_LIMIT = 4
 
 /** Start each week on the first day used in the region, defaulting to Monday. */
 export function weekStartsOn(locale: string | undefined): number {
@@ -25,12 +27,14 @@ export function periodStart(at: number, unit: RailUnit, weekStart = 1): number {
 /** Stop as soon as this unit has too many populated periods. A week may span two months, so always group the original rows. */
 function group(rows: RailRow[], unit: RailUnit, weekStart: number, limit = Infinity): RailBucket[] {
   const buckets: RailBucket[] = []
-  for (const [first, { id, at, title, summary }] of rows.entries()) {
+  for (let first = 0; first < rows.length; first++) {
+    const { id, at, title } = rows[first]
     const last = buckets.at(-1)
     if (unit !== 'meeting' && last && at >= last.start) {
+      if (last.titles.length < RAIL_TITLE_LIMIT) last.titles.push(title)
       last.count++
     } else {
-      buckets.push({ first, start: periodStart(at, unit, weekStart), newest: at, id, title, summary, count: 1 })
+      buckets.push({ first, start: periodStart(at, unit, weekStart), newest: at, id, titles: [title], count: 1 })
       if (buckets.length > limit) break
     }
   }

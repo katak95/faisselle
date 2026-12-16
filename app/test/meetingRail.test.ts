@@ -33,13 +33,13 @@ describe('rail periods', () => {
     expect(rail.buckets.map(b => [b.id, b.first, b.count])).toEqual([['b', 0, 1], ['a', 1, 1]])
     expect(ticksOnScreen(rail, { first: 1, last: 1 })).toEqual([1, 1])
   })
-  it('counts populated days only and keeps the newest preview and row index across gaps', () => {
+  it('counts populated days only and keeps the first four titles and row index across gaps', () => {
     const rows = Array.from({ length: 98 }, (_, n) => row(at(2026, 12, 10) - n))
     const earlier = row(at(2026, 10, 1))
     const rail = railBuckets([...rows, earlier], 1)
     expect(rail).toEqual({ unit: 'day', oldest: earlier.at, buckets: [
-      { first: 0, start: at(2026, 12, 10, 0), newest: rows[0].at, count: 98, id: rows[0].id, title: rows[0].title, summary: rows[0].summary },
-      { first: 98, start: at(2026, 10, 1, 0), newest: earlier.at, count: 1, id: earlier.id, title: earlier.title, summary: earlier.summary },
+      { first: 0, start: at(2026, 12, 10, 0), newest: rows[0].at, count: 98, id: rows[0].id, titles: rows.slice(0, 4).map(r => r.title) },
+      { first: 98, start: at(2026, 10, 1, 0), newest: earlier.at, count: 1, id: earlier.id, titles: [earlier.title] },
     ] })
   })
   it('counts populated weeks only and keeps the newest meeting across a two week gap', () => {
@@ -61,7 +61,7 @@ describe('rail periods', () => {
     expect(rail.unit).toBe('month')
     expect(rail.buckets[0].count).toBe(2)
     expect(rail.buckets[1]).toEqual({
-      first: 2, start: at(2026, 11, 1, 0), newest: newest.at, count: 5, id: newest.id, title: newest.title, summary: newest.summary,
+      first: 2, start: at(2026, 11, 1, 0), newest: newest.at, count: 5, id: newest.id, titles: rows.slice(2, 6).map(r => r.title),
     })
     expect(rail.buckets.reduce((sum, b) => sum + b.count, 0)).toBe(rows.length)
     expect(rail.oldest).toBe(rows.at(-1)!.at)
@@ -103,7 +103,7 @@ describe('rail periods', () => {
 })
 
 describe('rail read', () => {
-  it('uses the short line or the first body line of the preview and excludes personal notes', () => {
+  it('returns each title with a short excerpt for the list, excluding personal notes', () => {
     const store = openStore(':memory:')
     try {
       const [a, b, c, d] = [4, 3, 2, 1].map(n => store.createMeeting({ ...base, title: `Review ${n}`, startedAt: at(2026, 12, n) }))
@@ -112,7 +112,12 @@ describe('rail read', () => {
       store.setNotes(b.id, { enhanced: '## Planning\n\n- Review **launch** dates\n- Draft invitations' })
       store.setNotes(c.id, { mine: 'Personal reminder' })
       store.setNotes(d.id, { enhanced: 'a'.repeat(500) })
-      expect(store.meetingRail().map(r => r.summary)).toEqual(['A short line', 'Review launch dates', '', 'a'.repeat(160)])
+      expect(store.meetingRail()).toEqual([
+        { id: a.id, at: a.startedAt, title: a.title, summary: 'A short line' },
+        { id: b.id, at: b.startedAt, title: b.title, summary: 'Review launch dates' },
+        { id: c.id, at: c.startedAt, title: c.title, summary: '' },
+        { id: d.id, at: d.startedAt, title: d.title, summary: 'a'.repeat(160) },
+      ])
     } finally { store.close() }
   })
   it('covers the whole list in card order, ignores trash and pages to the linked day of a far meeting', () => {
@@ -134,6 +139,7 @@ describe('rail read', () => {
       expect(resolveMeetingDate(sameTime.at, cards, true, recent, sameTime.id)).toEqual({ kind: 'page' })
       const rail = railBuckets(rows, 1)
       expect(rail.buckets.map(b => [b.newest, b.count])).toEqual([[recent, 80], [target, 1], [oldest, 1]])
+      expect(rail.buckets.map(b => b.titles)).toEqual([cards.slice(0, 4).map(c => c.title), ['Moved'], ['Research']])
       const destination = rail.buckets[1].newest
       for (let page = 1; page <= 2; page++) {
         expect(resolveMeetingDate(destination, cards, true, recent)).toEqual({ kind: 'page' })
@@ -198,7 +204,7 @@ describe('rail and the list', () => {
     expect(periodLabel(at(2025, 9, 15, 0), 'week', now)).toBe('Week of Sep 15, 2025')
     expect(periodLabel(at(2026, 9, 1, 0), 'month', now)).toBe('September 2026')
     vi.useFakeTimers(); vi.setSystemTime(now)
-    const bucket = { start: at(2026, 9, 14, 0), newest: at(2026, 9, 18), first: 0, id: 'a', title: 'Planning', summary: '' }
+    const bucket = { start: at(2026, 9, 14, 0), newest: at(2026, 9, 18), first: 0, id: 'a', titles: ['Planning'] }
     expect(tickName({ ...bucket, count: 11 }, 'week')).toBe('Week of Sep 14, 11 meetings')
     expect(tickName({ ...bucket, count: 1 }, 'week')).toBe('Week of Sep 14, 1 meeting')
   })

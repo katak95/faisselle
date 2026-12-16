@@ -28,6 +28,7 @@ import { NoteDate } from '../src/renderer/src/components/NoteDate'
 import { InlineError } from '../src/renderer/src/components/InlineError'
 import { Agenda } from '../src/renderer/src/components/Agenda'
 import { FinishSetup } from '../src/renderer/src/components/FinishSetup'
+import { Onboarding } from '../src/renderer/src/screens/Onboarding'
 
 vi.mock('react', async original => ({
   ...await original<typeof import('react')>(), useState: vi.fn(), useRef: vi.fn(), useEffect: vi.fn(), useLayoutEffect: vi.fn(),
@@ -95,6 +96,76 @@ it.each(['nav-home', 'nav-chat'])('allows Record immediately after Stop then %s,
     expect(click.stopPropagation).not.toHaveBeenCalled()
     expect(stop).toHaveBeenCalledExactlyOnceWith('first')
   } finally { cleanup?.(); clock.mockRestore() }
+})
+
+async function dictationSetup() {
+  const set = vi.fn(async () => ({ on: true, taken: false }))
+  const dismiss = vi.fn(async () => {})
+  vi.stubGlobal('window', { addEventListener() {}, yogurt: { dictation: { settings: async () => ({ on: false }), set, dismiss } } })
+  // Hold the page change so we can inspect the page the browser is about to capture.
+  const transition = vi.fn((_update: () => void) => ({ ready: Promise.resolve(), finished: Promise.resolve(), skipTransition() {} }))
+  vi.stubGlobal('document', { documentElement: { dataset: {} }, startViewTransition: transition })
+  const plan = { intro: false, steps: [], dictation: true, finish: true }
+  const screen = renderer(() => Onboarding({ plan, state: { phase: 'ready', fraction: 1 }, onDone() {} }))
+  screen()
+  for (const [effect] of vi.mocked(useEffect).mock.calls) effect()
+  await Promise.resolve()
+  // Each visit has its own local state and reads the latest settings from Onboarding.
+  function visit(name: 'Dictation' | 'Ready') {
+    let step: ReactElement<any>
+    const draw = renderer(() => {
+      const page = (step.type as Function)(step.props)
+      return page.type(page.props)
+    })
+    return () => { step = find(screen(), name); return draw() }
+  }
+  return { set, dismiss, transition, visit, draw: visit('Dictation') }
+}
+
+it('goes straight from Turn on to the last page and shows On only after Back', async () => {
+  const { set, transition, visit, draw } = await dictationSetup()
+  find(draw(), 'dictation-turn-on').props.onClick()
+  await Promise.resolve()
+  expect(set).toHaveBeenCalledExactlyOnceWith({ on: true })
+  expect(transition).toHaveBeenCalledOnce()
+  const leaving = draw()
+  expect(find(leaving, 'dictation-turn-on').props.children).toBe('Turn on')
+  expect(find(leaving, 'dictation-later').props.children).toBe('Not now')
+  expect(() => find(leaving, 'dictation-on')).toThrow('Missing dictation-on')
+  expect(() => find(leaving, 'dictation-continue')).toThrow('Missing dictation-continue')
+  transition.mock.calls[0][0]()
+  const ready = visit('Ready')()
+  find(ready, 'BackButton').props.onClick()
+  transition.mock.calls[1][0]()
+  const returned = visit('Dictation')()
+  expect(find(returned, 'dictation-continue').props.children).toBe('Continue')
+  expect(find(returned, 'dictation-on')).toBeDefined()
+})
+
+it.each(['turn-on', 'later'])('allows dictation-%s after a failed save without advancing early', async action => {
+  const { set, dismiss, transition, draw } = await dictationSetup()
+  set.mockRejectedValueOnce(new Error('save failed'))
+  find(draw(), 'dictation-turn-on').props.onClick()
+  await Promise.resolve()
+  expect(transition).not.toHaveBeenCalled()
+  const failed = draw()
+  expect(find(failed, 'dictation-turn-on').props.disabled).toBe(false)
+  expect(find(failed, 'dictation-later').props.disabled).toBe(false)
+  find(failed, 'dictation-' + action).props.onClick()
+  await Promise.resolve()
+  if (action === 'later') expect(dismiss).toHaveBeenCalledOnce()
+  else expect(set).toHaveBeenCalledTimes(2)
+  expect(transition).toHaveBeenCalledOnce()
+})
+
+it('stays on dictation to pick another shortcut when the shortcut is taken', async () => {
+  const { set, transition, draw } = await dictationSetup()
+  set.mockResolvedValueOnce({ on: true, taken: true })
+  find(draw(), 'dictation-turn-on').props.onClick()
+  await Promise.resolve()
+  expect(transition).not.toHaveBeenCalled()
+  expect(find(draw(), 'ShortcutSetting').props.s.taken).toBe(true)
+  expect(find(draw(), 'dictation-continue')).toBeDefined()
 })
 
 it.each(['en', 'ar'] as const)('shows the Rocket and updates the remaining setup count (%s)', async locale => {

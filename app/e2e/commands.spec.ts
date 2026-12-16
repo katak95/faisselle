@@ -572,30 +572,34 @@ test('shortcut help opens from the palette and its footer, is searchable, and cl
   } finally { await app.close() }
 })
 
-test('closing Settings preserves a paged meeting list and history restores its scroll position', async () => {
+test('closing Settings and going back from Ask keep your place in a long meeting list', async () => {
   const { app, page } = await launch()
   try {
-    // Every meeting has notes to preview (clean). One without gains a line when its short line is written, a few seconds
-    // in: the list then keeps its place by scrolling 16px further, and the position measured below is no longer the one to compare.
+    // Give every meeting a preview so no extra line appears above the meeting we're reading.
     await app.evaluate(() => (globalThis as unknown as { __fake__: { manyMeetings(o: { n: number; clean: boolean }): void } }).__fake__.manyMeetings({ n: 180, clean: true }))
+    await page.evaluate(async () => {
+      const meetings = await window.yogurt.meetings.rail()
+      await window.yogurt.meetings.rename(meetings[90].id, 'Quarterly planning')
+    })
     await page.reload()
     const library = page.locator('.native-library')
     await expect(page.getByTestId('past-note').first()).toBeVisible()
-    // Load beyond the first page before leaving; restoring only the offset would clamp against 40 rows.
-    await library.evaluate(el => el.scrollTop = el.scrollHeight)
-    await expect.poll(() => page.getByTestId('past-note').count()).toBeGreaterThan(40)
-    await library.evaluate(el => el.scrollTop = 2700)
+    const meeting = page.getByTestId('past-note').filter({ hasText: 'Quarterly planning' })
+    await library.evaluate(el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2)
+    await expect(meeting).toBeInViewport({ ratio: 1 })
     const homeTop = await library.evaluate(el => el.scrollTop)
     await pressSettingsShortcut(app, page)
     await expect(page.getByTestId('settings')).toBeVisible()
     await page.getByRole('link', { name: 'View on GitHub' }).scrollIntoViewIfNeeded()
     await closeSettings(page)
     await expect(page.getByTestId('home')).toBeVisible()
+    await expect(meeting).toBeInViewport({ ratio: 1 })
     await expect.poll(() => library.evaluate(el => el.scrollTop)).toBeCloseTo(homeTop, 0)
     await page.getByTestId('nav-chat').click()
     await expect(page.getByTestId('chat-page')).toBeVisible()
     await page.keyboard.press('Meta+[')
     await expect(page.getByTestId('home')).toBeVisible()
+    await expect(meeting).toBeInViewport({ ratio: 1 })
     await expect.poll(() => library.evaluate(el => el.scrollTop)).toBeCloseTo(homeTop, 0)
     await page.keyboard.press('Meta+]')
     await expect(page.getByTestId('chat-page')).toBeVisible()

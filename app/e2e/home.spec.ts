@@ -43,6 +43,43 @@ test('a new short line replaces the Meetings preview without a reload and keeps 
   } finally { await app.close() }
 })
 
+test('the date rail previews the newest titles and jumps to the selected day', async () => {
+  const userData = mkdtempSync(join(tmpdir(), 'yogurt-e2e-dates-'))
+  const store = openStore(join(userData, 'yogurt.db'))
+  try {
+    for (let day = 1; day <= 30; day++) {
+      const titles = day === 1 ? ['Roadmap', 'Budget', 'Hiring', 'Design', 'Kickoff'] : [`Standup ${day}`]
+      titles.forEach((title, i) => {
+        const startedAt = new Date(2024, 10, day, 16 - i).getTime()
+        const meeting = store.createMeeting({ title, startedAt, endedAt: startedAt + 30 * 60_000, state: 'done', attendees: [], app: null, eventId: null })
+        if (title === 'Roadmap') store.setGist(meeting.id, 'Release moved to May')
+      })
+    }
+  } finally { store.close() }
+  const { app, page } = await launch({}, userData)
+  try {
+    const win = await app.browserWindow(page)
+    await win.evaluate(w => w.setContentSize(1800, 800))
+    await page.mouse.move(0, 0)
+    const dates = page.getByRole('navigation', { name: 'Meeting dates' })
+    const preview = dates.getByRole('tooltip')
+    const busyDay = dates.getByRole('button', { name: /Nov 1, 2024, 5 meetings/ })
+    await expect(busyDay).toBeInViewport()
+    await expect(preview).toBeHidden()
+    await page.locator('.native-library').press('Tab')
+    await expect(dates.getByRole('button', { name: /Nov 30, 2024, 1 meeting/ })).toBeFocused()
+    await expect(preview).toContainText('Standup 30')
+    await busyDay.hover()
+    await expect(preview).toHaveText('Fri, Nov 1, 2024 5 meetings Roadmap Budget Hiring Design +1 more', { useInnerText: true })
+    await busyDay.click()
+    await expect(preview).toBeHidden()
+    await expect(page.getByRole('heading', { name: 'Fri, Nov 1, 2024' })).toBeFocused()
+    const row = page.getByTestId('past-note').filter({ hasText: 'Roadmap' })
+    await expect(row).toBeInViewport()
+    await expect(row.getByTestId('past-note-preview')).toHaveText('Release moved to May')
+  } finally { await app.close() }
+})
+
 // Seed a prepared note without recording from the title bar.
 async function prepareCalendarNote(page: Page, title: string) {
   const id = await page.evaluate(async (title) => {
@@ -562,7 +599,7 @@ test('calendar access turned off: the one button opens the Mac settings', async 
 })
 
 for (const theme of ['light', 'dark'] as const) {
-  test(`Go to date lands on the nearest meeting day and returns to the top for a future date in ${theme}`, async ({}, testInfo) => {
+  test(`Go to date lands on the nearest meeting day and returns to the top for a future date in ${theme}`, async () => {
     const { app, page, userData } = await launch()
     const db = new DatabaseSync(join(userData, 'yogurt.db'), { timeout: 5000 })
     try {
@@ -572,7 +609,7 @@ for (const theme of ['light', 'dark'] as const) {
       const stamp = db.prepare('UPDATE meetings SET started_at = ?, ended_at = ? WHERE id = ?')
       const today = new Date(2026, 10, 24, 12)
       await page.clock.setFixedTime(today)
-      // Nov 12 is a tie. Skipping Nov 9 makes Nov 11 the closest day to Nov 10 on the second page.
+      // Nov 12 is a tie. Skipping Nov 9 makes Nov 11 the closest day to Nov 10.
       rows.forEach(({ id }, i) => {
         const at = theme === 'light' && i < 3 ? today.getTime() - i * 60_000 : date(i === 61 ? -4 : 2 * (60 - i)).getTime()
         stamp.run(at, at + 30 * 60_000, id)
@@ -581,7 +618,9 @@ for (const theme of ['light', 'dark'] as const) {
       await page.reload()
       await page.emulateMedia({ colorScheme: theme, reducedMotion: theme === 'dark' ? 'reduce' : 'no-preference' })
       await expect(page.getByTestId('past-note').first()).toBeVisible()
-      expect(await page.getByTestId('past-note').count()).toBeLessThan(61)
+      const library = page.locator('.native-home .native-library')
+      const heading = library.locator(`[data-row-heading="${date(0).toDateString()}"]`)
+      await expect(heading).not.toBeInViewport()
       await page.getByRole('button', { name: 'Hide Agenda' }).click()
       if (theme === 'dark') await openTrash(page)
 
@@ -592,36 +631,18 @@ for (const theme of ['light', 'dark'] as const) {
         await page.keyboard.press('Enter')
         await expect(page.getByTestId('search')).toHaveCount(0)
       }
-      const library = page.locator('.native-home .native-library')
-      const trace = await page.evaluateHandle(() => ({
-        landing: new Promise<{ from: number; viewport: number }>(resolve => {
-          document.addEventListener('focusin', function onFocus(event) {
-            const heading = event.target
-            if (!(heading instanceof HTMLElement) || !heading.dataset.rowHeading) return
-            document.removeEventListener('focusin', onFocus)
-            const pane = heading.closest<HTMLElement>('.native-library')!
-            resolve({ from: pane.scrollTop, viewport: pane.clientHeight })
-          })
-        }),
-      }))
       await jump('November 12, 2024')
-      const heading = page.locator(`[data-row-heading="${date(0).toDateString()}"]`)
       await expect(heading).toBeFocused()
+      // The first readable day starts below the sticky month.
       await expect.poll(() => heading.evaluate(el => {
         const pane = el.closest<HTMLElement>('.native-library')!
-        return Math.abs(el.getBoundingClientRect().top - pane.getBoundingClientRect().top - parseFloat(getComputedStyle(pane).paddingTop))
+        return Math.abs(el.getBoundingClientRect().top - pane.getBoundingClientRect().top - parseFloat(getComputedStyle(pane).scrollPaddingTop))
       })).toBeLessThan(1)
-      const { from, viewport } = await trace.evaluate(t => t.landing)
-      const to = await library.evaluate(el => el.scrollTop)
-      expect(to).toBeGreaterThan(viewport * 2)
-      if (theme === 'light') expect(Math.abs(to - from - viewport)).toBeLessThanOrEqual(1)
-      else expect(from).toBe(0)
-      await expect(heading).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
-      await expect(heading).toHaveCSS('outline-style', 'none')
+      expect(await library.evaluate(el => el.scrollTop / el.clientHeight)).toBeGreaterThan(2)
+      await expect(library.getByTestId('past-note').locator(`[data-meeting-id="${rows[60].id}"]`)).toBeInViewport({ ratio: 1 })
       await expect(library.getByText(/^No meetings on /)).toHaveCount(0)
       const agenda = page.getByRole('complementary', { name: 'Agenda' })
       await expect(agenda.getByRole('button', { name: 'Tuesday, November 12', exact: true })).toHaveAttribute('aria-pressed', 'true')
-      await page.locator('.workspace-content').screenshot({ path: testInfo.outputPath(`meeting-date-jump-${theme}.png`) })
 
       await jump('November 10, 2024')
       await expect(heading).toBeFocused()
@@ -646,26 +667,36 @@ for (const theme of ['light', 'dark'] as const) {
   })
 }
 
-test('500 past meetings: the list opens fast, grouped by day, and loads more as you scroll', async () => {
+test('500 past meetings open quickly and scroll by day to the oldest meeting and back', async () => {
   // Short lines are written for the meetings meanwhile, and each one makes the list read itself again. At the stand-in's
   // usual speed that is twice a second, and on a busy machine no read finishes before the next; a real model takes seconds.
-  const { app, page } = await launch({ YOGURT_FAKE_LLM_MS: '1000' })
+  const { app, page, userData } = await launch({ YOGURT_FAKE_LLM_MS: '1000' })
+  const db = new DatabaseSync(join(userData, 'yogurt.db'), { timeout: 5000 })
   try {
     await fake(app, 'manyMeetings', 500)
+    // Titles repeat. Identify each meeting by its day and ID, even far from the initial view.
+    const rows = db.prepare('SELECT id, started_at, title FROM meetings ORDER BY started_at DESC').all()
+    const library = page.locator('.native-home .native-library')
+    const expectMeeting = async (index: number) => {
+      const { id, started_at, title } = rows[index]
+      const day = new Date(Number(started_at)).toDateString()
+      const group = library.locator('.native-meeting-day').filter({ has: page.locator(`[data-row-heading="${day}"]`) })
+      const meeting = group.getByTestId('past-note').locator(`[data-meeting-id="${id}"]`)
+      await expect(meeting).toBeInViewport({ ratio: 1 })
+      await expect(meeting).toContainText(String(title))
+    }
     await page.reload()
     const t0 = Date.now()
     await expect(page.getByTestId('past-note').first()).toBeVisible()
     expect(Date.now() - t0).toBeLessThan(1500)
-    const first = await page.getByTestId('past-note').count()
-    expect(first).toBeLessThan(100)
-    expect(await page.getByTestId('past-day').count()).toBeGreaterThan(3)
-    for (let i = 0; i < 30 && (await page.getByTestId('past-note').count()) < 500; i++) {
-      await page.getByTestId('past-more').scrollIntoViewIfNeeded().catch(() => {})
-      await page.waitForTimeout(100)
-    }
-    await expect(page.getByTestId('past-note')).toHaveCount(500)
-    await expect(page.getByTestId('past-more')).toHaveCount(0)
-  } finally { await app.close() }
+    await expectMeeting(0)
+    await library.evaluate(el => el.scrollTop = (el.scrollHeight - el.clientHeight) / 2)
+    await expectMeeting(250)
+    await library.evaluate(el => el.scrollTop = el.scrollHeight)
+    await expectMeeting(499)
+    await library.evaluate(el => el.scrollTop = 0)
+    await expectMeeting(0)
+  } finally { db.close(); await app.close() }
 })
 
 test('search: from any screen, as you type, arrows and Enter, Esc closes; a slow older answer never replaces a newer one', async () => {

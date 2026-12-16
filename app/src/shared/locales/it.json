@@ -497,6 +497,10 @@
     "many": "{count} riunioni",
     "other": "{count} riunioni"
   },
+  "+{count} more": {
+    "one": "+{count} altra",
+    "other": "+{count} altre"
+  },
   "{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.": {
     "one": "{count} riunione, con note, trascrizione e registrazioni, viene rimossa da questo Mac per sempre.",
     "many": "{count} riunioni, con note, trascrizioni e registrazioni, vengono rimosse da questo Mac per sempre.",

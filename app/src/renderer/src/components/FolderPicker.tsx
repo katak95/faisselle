@@ -169,14 +169,14 @@ export function FolderChip({ meetingId, onNew, suggestion: manualSuggestion, row
   }
   return (
     <div ref={root} className={row ? 'meeting-folder-suggestion' : 'note-folder-control'} onClick={row ? e => e.stopPropagation() : undefined}>
-      {proposed ? <div data-testid="folder-suggestion" role="group" aria-label={accepted ? t('Folders') : t('Suggested')} inert={held?.phase === 'dismissed'} data-phase={held?.phase} className={row ? 'meeting-folder-pill meeting-folder-proposal' : 'note-chip note-folder-proposal flex items-center rounded-md border border-line text-[13px] text-muted'}>
+      {proposed ? <div data-testid="folder-suggestion" role="group" aria-label={accepted ? t('Folders') : t('Suggested')} inert={held?.phase === 'dismissed'} data-phase={held?.phase} className="meeting-folder-pill meeting-folder-proposal">
         <button {...picker} className="note-folder-name" data-testid="note-folders" aria-label={proposed.name} title={proposed.name}>
           <span className="meeting-folder-dot" data-folder-color={proposed.color} aria-hidden="true" />
           <span data-testid="note-folders-summary" className="flex min-w-0 items-center gap-1.5"><span className="truncate">{proposed.name}</span></span>
         </button>
         <div className="note-folder-actions" inert={accepted || held?.phase === 'dismissed'}>
-          <ActionTooltip><button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')}><X size={row ? 12 : 14} aria-hidden="true" /></button></ActionTooltip>
-          <ActionTooltip><button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')}><Check size={row ? 12 : 14} aria-hidden="true" /></button></ActionTooltip>
+          <ActionTooltip><button data-testid="folder-suggestion-cancel" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void dismissSuggestion()} aria-label={t('Dismiss suggestion')}><X size={12} aria-hidden="true" /></button></ActionTooltip>
+          <ActionTooltip><button data-testid="folder-suggestion-confirm" className="ghost-btn workspace-icon" disabled={adding || !!held} onClick={() => void confirmSuggestion()} aria-label={t('Add to folder')}><Check size={12} aria-hidden="true" /></button></ActionTooltip>
         </div>
       </div> : <FolderStack {...picker} data-testid="note-folders" folders={folders ?? []} reduced={reduced} />}
       {presence.value && <PopupLayer anchor={root} align="end"><div ref={menu} data-testid="folder-menu" {...presence.props} data-anchor="end" role="menu" aria-label={t('Add to folder')} onKeyDown={key}
