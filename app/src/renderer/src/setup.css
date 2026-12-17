@@ -107,6 +107,9 @@
 .call-prompt-countdown { position:absolute;inset:0 0 auto;height:2px;background:var(--accent);transform-origin:left;pointer-events:none;animation:call-countdown 12s linear forwards;transition:opacity 150ms ease-out; }
 .call-prompt[data-paused=true] .call-prompt-countdown { animation-play-state:paused;opacity:0; }
 .call-prompt-relative { color:var(--accent);font-variant-numeric:tabular-nums; }
+/* Quiet on purpose: full ink beside a coloured icon is as loud as the purple it replaces. */
+.call-prompt[data-plain] .call-prompt-countdown { background:color-mix(in srgb,var(--muted) 45%,transparent); }
+.call-prompt[data-plain] .call-prompt-relative { color:var(--muted);font-weight:500; }
 @keyframes call-countdown { to { transform:scaleX(0); } }
 @media (prefers-reduced-motion:reduce) { .call-prompt-countdown { animation:none;display:none; } }
 .call-prompt button:focus-visible { outline:2px solid var(--focus);outline-offset:2px; }

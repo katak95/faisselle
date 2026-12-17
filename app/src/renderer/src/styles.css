@@ -823,10 +823,10 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
   .note-header .note-title-type { font-size:23px; }
 }
 .note-primary-tabs [role=tab]:hover { color:var(--note-name); }
-/* The label stays at its reserved width. Only the working tab takes another 20px. */
+/* The label stays at its reserved width. Only the working tab takes another 17px. */
 .note-tab-loader { display:flex;align-items:center;flex:0 0 0px;min-width:0;opacity:0;color:var(--accent);pointer-events:none; }
 .note-tab-loader svg { flex:none;margin-inline-start:5px; }
-.note-primary-tabs [data-working] .note-tab-loader { flex-basis:20px;opacity:1; }
+.note-primary-tabs [data-working] .note-tab-loader { flex-basis:17px;opacity:1; }
 .note-primary-tabs [role=tab]:not([data-working]) .note-tab-loader svg { animation-play-state:paused; }
 @media (prefers-reduced-motion:no-preference) {
   .note-tab-loader { transition:flex-basis var(--dur-base) var(--ease-out),opacity var(--dur-base) var(--ease-out); }

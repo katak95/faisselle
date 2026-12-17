@@ -2,14 +2,14 @@ import { ActionTooltip } from '../components/ActionTooltip'
 import { InlineError } from '../components/InlineError'
 import { Folder as FolderIcon, Plus } from '../components/Icons'
 import { LoadingContent } from '../components/LoadingContent'
-import { LibraryEmpty, MeetingListLoading } from './Home'
-import { useRef, useState } from 'react'
+import { LibraryEmpty, MeetingListLoading, onMeetingsTop, PastNotes, usePastNotes } from './Home'
+import { useEffect, useRef, useState } from 'react'
 import { FolderGlyph } from '../components/FolderAppearance'
 import { FolderAppearanceDialog } from '../components/FolderDialogs'
 import type { Folder as FolderRow } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { useDay } from '../dates'
-import { PastNotes, usePastNotes } from './Home'
+import { landOnTop } from '../meetingDateJump'
 import { AddMeetingsDialog } from '../components/AddMeetingsDialog'
 import { keys, onMac } from '../keys'
 import { toasts } from '../components/TrashToast'
@@ -40,6 +40,8 @@ export function Folder({ folder, open, onUploaded }: { folder: FolderRow; open: 
     finally { createPending.current = false; setCreating(false) }
   }
   const past = usePastNotes(folder.id)
+  const { root } = past
+  useEffect(() => root ? onMeetingsTop(() => landOnTop(root)) : undefined, [root])
   const day = useDay()
   return <div data-testid="folder-page" className="native-folder">
     <StartRecording folderId={folder.id} onUploaded={onUploaded} emptyActions={emptyActions} />

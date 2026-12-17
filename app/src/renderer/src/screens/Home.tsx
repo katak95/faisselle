@@ -30,6 +30,15 @@ import { useMeetingWindow, type MeetingWindow } from '../useMeetingWindow'
 
 const PAGE = 40
 const loadedRanges = new Map<string, MeetingRange>()
+// The last list read stays for this app session. Coming back shows it at once, where it was left, and the read that follows updates it in place.
+const lastLists = new Map<string, { cards: MeetingCard[]; rows?: RailRow[]; more: boolean }>()
+
+export function onMeetingsTop(jump: () => void | (() => void)) {
+  let stop: void | (() => void)
+  const top = () => { stop?.(); stop = jump() }
+  window.addEventListener('yogurt:meetings-top', top)
+  return () => { window.removeEventListener('yogurt:meetings-top', top); stop?.() }
+}
 
 /** The saved meetings list; the workspace owns the calendar beside it. */
 export function Home({ open, openSearch, openFolder, agendaJump, searching, onCalendarGone }: {
@@ -42,12 +51,8 @@ export function Home({ open, openSearch, openFolder, agendaJump, searching, onCa
   const [railJump, setRailJump] = useState<{ at: number; id?: string; direct?: true; after: typeof agendaJump }>()
   // A new command supersedes the last rail jump.
   if (railJump && railJump.after !== agendaJump) setRailJump(undefined)
-  useEffect(() => {
-    // A date after today lands on the top of the list.
-    const top = () => setRailJump({ at: Date.now() + 2 * 86_400_000, after: agendaJump })
-    window.addEventListener('yogurt:meetings-top', top)
-    return () => window.removeEventListener('yogurt:meetings-top', top)
-  }, [agendaJump])
+  // A date after today lands on the top of the list.
+  useEffect(() => onMeetingsTop(() => setRailJump({ at: Date.now() + 2 * 86_400_000, after: agendaJump })), [agendaJump])
   const history = useMeetingWindow(past, day)
   useMeetingDateJump(railJump ?? agendaJump, history, listReady && !searching)
   return <div data-testid="home" className="native-home">
@@ -95,13 +100,15 @@ export function LibraryEmpty({ testId, icon, title, description, retry, children
  * provides the whole scroll range, independently of any card request in flight.
  * Folders keep their ordinary next-page control and scroll memory. */
 export function usePastNotes(folder?: string, enabled = true) {
-  const [cards, setCards] = useState<MeetingCard[]>()
-  const [rows, setRows] = useState<RailRow[]>()
-  const [more, setMore] = useState(false)
+  const memoryKey = folder ? `folder/${folder}` : 'meetings'
+  const last = lastLists.get(memoryKey)
+  const [cards, setCards] = useState(last?.cards)
+  const [rows, setRows] = useState(last?.rows)
+  const [more, setMore] = useState(last?.more ?? false)
   const [failed, setFailed] = useState(false)
   const [root, setRoot] = useState<HTMLDivElement | null>(null)
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
-  const memoryKey = folder ? `folder/${folder}` : 'meetings'
+  useEffect(() => { if (cards) lastLists.set(memoryKey, { cards, rows, more }) }, [memoryKey, cards, rows, more])
   const scroll = useScrollMemory<HTMLDivElement>(memoryKey, !!cards)
   const animateRows = useMeetingRowMotion(scroll, memoryKey)
   const attachRoot = useCallback((el: HTMLDivElement | null) => { scroll.current = el; setRoot(el) }, [scroll])
@@ -357,9 +364,9 @@ export function PastCard({ c, onOpen, openFolder, openFolders, when, fixed, me, 
       {!loading && (when || status) && <span className="meeting-meta row-swap-meta">
         {when ? <span className="whitespace-nowrap">{when}</span> : recording ? <span className="meeting-live-label">
           <span className="meeting-live" data-kind="recording" aria-hidden={!!c.paused}><Circle size={6} fill="currentColor" />{t('Recording')}</span>
-          <span className="meeting-live" data-kind="paused" aria-hidden={!c.paused}><Pause size={12} fill="currentColor" />{t('Paused')}</span>
-        </span> : status && <span className="meeting-live" data-kind={status.kind}>
-          {status.kind === 'working' && (status.active ? <Loader size={15} /> : <Circle size={6} fill="currentColor" />)}
+          <span className="meeting-live" data-kind="paused" aria-hidden={!c.paused}><Pause size={10} fill="currentColor" strokeWidth={0} />{t('Paused')}</span>
+        </span> : status && <span className="meeting-live" data-kind={status.kind} title={status.reason}>
+          {status.kind === 'working' && (status.active ? <Loader size={12} /> : <Circle size={6} fill="currentColor" />)}
           {status.label}
         </span>}
       </span>}

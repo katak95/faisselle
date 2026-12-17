@@ -741,6 +741,7 @@
   "Transcribing…": "Se transcrie…",
   "Waiting for the speech model": "Se așteaptă modelul vocal",
   "Waiting for recording to stop": "Se așteaptă oprirea înregistrării",
+  "Waiting for dictation to finish": "Se așteaptă terminarea dictării",
   "This audio format is not supported.": "Acest format audio nu este acceptat.",
   "Faisselle couldn't read this audio file.": "Faisselle nu a putut citi acest fișier audio.",
   "Faisselle couldn't transcribe this file.": "Faisselle nu a putut transcrie acest fișier.",
@@ -1279,5 +1280,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "În {settings}, alegeți „Nicio acțiune” pentru tasta Glob.",
   "Keyboard settings": "configurările tastaturii",
   "Turn on Faisselle": "Activați Faisselle",
-  "If it’s missing, drag the icon into the list.": "Dacă lipsește, trageți pictograma în listă."
+  "If it’s missing, drag the icon into the list.": "Dacă lipsește, trageți pictograma în listă.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Dacă iPhone-ul tău nu găsește acest computer, setează acest Wi-Fi ca rețea privată în setările Windows și permite Faisselle în Windows Firewall."
 }

@@ -25,6 +25,11 @@ export function summaryActivityLabel(activity: ReturnType<typeof summaryActivity
   }
 }
 
+/** Why a waiting note stands still for now, for its hover text. Nothing once its work goes on. */
+export function summaryHold(notes?: Pick<NoteView, 'status' | 'held'>): string | undefined {
+  return notes?.status === 'waiting' && notes.held === 'dictation' ? t('Waiting for dictation to finish') : undefined
+}
+
 /** A saved result stays on screen until the replacement starts writing. */
 export function summaryPresentation(notes: Pick<NoteView, 'status' | 'enhanced' | 'draft'>, transcribing = false) {
   if (transcribing) return notes.enhanced?.trim() ? 'saved' : 'hidden'

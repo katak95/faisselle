@@ -6,7 +6,7 @@ import type { DictationView } from '../shared/dictation'
 import type { WidgetLayout } from '../shared/widgetMorph'
 import { contextBridge, ipcRenderer } from 'electron'
 import { capabilities, platformOf } from '../shared/platform'
-import { phoneCompanionOn, type CompanionStatus } from '../shared/companion'
+import type { CompanionStatus } from '../shared/companion'
 import type { AutoExportState, ChatView, ConversationSummary, ConversationView, NoteView, PromptAction, PromptView, SetupState, UpdateStatus, WidgetView, YogurtApi } from '../shared/types'
 
 function onLevel(channel: 'widget:level' | 'dictation:level', cb: (packet: MeterPacket) => void) {
@@ -21,7 +21,6 @@ const api: YogurtApi = {
   os: platformOf(process.platform, process.env),
   capabilities: capabilities(platformOf(process.platform, process.env)),
   fake: process.env.YOGURT_FAKE === '1',
-  phone: phoneCompanionOn(process.env),
   models: {
     list: () => ipcRenderer.invoke('models:list'),
     remove: id => ipcRenderer.invoke('models:remove', id),
@@ -402,6 +401,7 @@ const api: YogurtApi = {
       return () => { ipcRenderer.off('settings:notch-available', on) }
     },
     setAppIcon: value => ipcRenderer.invoke('settings:app-icon', value),
+    onAppIcon: cb => { const f = (_e: unknown, value: import('../shared/appIcon').AppIcon) => cb(value); ipcRenderer.on('settings:app-icon', f); return () => { ipcRenderer.off('settings:app-icon', f) } },
     setAppVisibility: (choice) => ipcRenderer.invoke('settings:visibility', choice),
     setOpenAtLogin: (on) => ipcRenderer.invoke('settings:login', on),
     setName: (name) => ipcRenderer.invoke('settings:name', name),

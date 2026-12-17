@@ -48,3 +48,27 @@ it('omits the trailing status on normal, prepared, empty and stopped-summary row
     expect(status({ state, summaryStatus, transcriptionState: 'done' })).toBeUndefined()
   }
 })
+
+// The person is dictating, and the meeting's speakers or summary wait for that: the row stands still and says why on hover.
+it('shows a summary or an after-stop pass held by a dictation as Waiting, with the reason', () => {
+  const held = { kind: 'working', label: 'Waiting', reason: 'Waiting for dictation to finish' }
+  for (const transcriptionState of [undefined, 'done', 'manual', 'stopped', 'error'] as const) {
+    expect(status({ transcriptionState, summaryStatus: 'waiting', summaryHeld: 'dictation' })).toEqual(held)
+    expect(status({ transcriptionState, summaryStatus: 'transcribing', summaryHeld: 'dictation' })).toEqual(held)
+  }
+  expect(status({ summaryStatus: 'waiting' })).toEqual({ kind: 'working', label: 'Summarizing', active: true })
+  expect(status({ summaryStatus: 'transcribing' })).toEqual({ kind: 'working', label: 'Transcribing', active: true })
+})
+
+it('keeps every other status as it is while a dictation holds something', () => {
+  for (const summaryStatus of summaries) {
+    for (const transcriptionState of states) {
+      if (transcriptionState === 'done' || transcriptionState === 'manual' || transcriptionState === 'stopped' || transcriptionState === 'error') continue
+      expect(status({ transcriptionState, summaryStatus, summaryHeld: 'dictation' })).toEqual(status({ transcriptionState, summaryStatus }))
+    }
+    expect(status({ state: 'recording', summaryStatus, summaryHeld: 'dictation' })).toEqual({ kind: 'live', label: 'Recording' })
+    if (summaryStatus !== 'waiting' && summaryStatus !== 'transcribing') expect(status({ summaryStatus, summaryHeld: 'dictation' })).toEqual(status({ summaryStatus }))
+  }
+  // waiting for the speech model or a recording has no reason of its own to give
+  expect(status({ transcriptionState: 'waiting-model', summaryStatus: 'waiting', summaryHeld: 'dictation' })).toEqual({ kind: 'working', label: 'Waiting' })
+})

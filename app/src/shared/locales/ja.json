@@ -682,6 +682,7 @@
   "Transcribing…": "文字起こし中…",
   "Waiting for the speech model": "音声モデルを待機中",
   "Waiting for recording to stop": "録音の停止を待っています",
+  "Waiting for dictation to finish": "音声入力の完了を待っています",
   "This audio format is not supported.": "この音声形式はサポートされていません。",
   "Faisselle couldn't read this audio file.": "Faisselleはこの音声ファイルを読み取れませんでした。",
   "Faisselle couldn't transcribe this file.": "Faisselleはこのファイルを文字起こしできませんでした。",
@@ -1175,5 +1176,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "{settings}で地球儀キーを「何もしない」に設定してください。",
   "Keyboard settings": "キーボード設定",
   "Turn on Faisselle": "Faisselleをオンにする",
-  "If it’s missing, drag the icon into the list.": "表示されない場合は、アイコンをリストにドラッグしてください。"
+  "If it’s missing, drag the icon into the list.": "表示されない場合は、アイコンをリストにドラッグしてください。",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "iPhoneがこのコンピュータを見つけられない場合は、Windowsの設定でこのWi-Fiをプライベートネットワークにし、WindowsファイアウォールでFaisselleを許可してください。"
 }

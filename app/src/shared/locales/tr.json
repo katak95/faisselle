@@ -709,6 +709,7 @@
   "Transcribing…": "Yazıya dökülüyor…",
   "Waiting for the speech model": "Konuşma modeli bekleniyor",
   "Waiting for recording to stop": "Kaydın durması bekleniyor",
+  "Waiting for dictation to finish": "Diktenin bitmesi bekleniyor",
   "This audio format is not supported.": "Bu ses biçimi desteklenmiyor.",
   "Faisselle couldn't read this audio file.": "Faisselle bu ses dosyasını okuyamadı.",
   "Faisselle couldn't transcribe this file.": "Faisselle bu dosyayı yazıya dökemedi.",
@@ -1205,5 +1206,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "{settings} Dünya tuşu için “Hiçbir Şey Yapma”yı seçin.",
   "Keyboard settings": "Klavye ayarlarında",
   "Turn on Faisselle": "Faisselle’u açın",
-  "If it’s missing, drag the icon into the list.": "Listede yoksa simgeyi listeye sürükleyin."
+  "If it’s missing, drag the icon into the list.": "Listede yoksa simgeyi listeye sürükleyin.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "iPhone’un bu bilgisayarı bulamazsa Windows ayarlarında bu Wi-Fi’ı özel ağ yap ve Windows Güvenlik Duvarı’nda Faisselle’a izin ver."
 }

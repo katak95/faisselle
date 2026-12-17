@@ -152,6 +152,32 @@ it('pairs transcription progress with Stop and keeps Cancel during upload prepar
   expect(onStop).toHaveBeenCalledOnce()
  }
 })
+it('says Waiting, still, with the reason on hover while the work is held, and keeps Stop as it was',()=>{
+ const reason='Waiting for dictation to finish'
+ for(const summarizing of [true,false]) {
+  const onStop=vi.fn()
+  const tip=TranscriptionControl({state:summarizing?undefined:'transcribing',summarizing,onStop,waiting:reason})
+  expect(tip.props.label).toBe(reason)
+  const control=tip.props.children
+  expect(control.props['aria-label']).toBe(summarizing?'Stop summarizing':'Stop transcription')
+  expect(control.props['aria-description']).toBe(reason)
+  expect(control.props['data-testid']).toBe(summarizing?'summary-stop':'transcription-stop')
+  const html=renderToStaticMarkup(control)
+  expect(html).toContain('>Waiting<')
+  expect(html).toContain('>Stop<')
+  expect(html).not.toMatch(/>(Summarizing|Transcribing)</)
+  expect(html).not.toContain('data-icon="Loader"')
+  control.props.onClick()
+  expect(onStop).toHaveBeenCalledOnce()
+  const running=TranscriptionControl({state:summarizing?undefined:'transcribing',summarizing,onStop})
+  expect(running.props.label).toBeUndefined()
+  expect(running.props.children.props['aria-description']).toBeUndefined()
+  const busy=renderToStaticMarkup(running.props.children)
+  expect(busy).toContain(summarizing?'>Summarizing<':'>Transcribing<')
+  expect(busy).toContain('data-icon="Loader"')
+  expect(busy).not.toContain('>Waiting<')
+ }
+})
 it('steps minutes and hours without changing the chosen date, including midnight',()=>{
  const at=+new Date(2026,10,17,23,59)
  expect(new Date(stepUploadClock(at,1))).toEqual(new Date(2026,10,17,0,0))

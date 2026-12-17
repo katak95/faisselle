@@ -827,3 +827,64 @@ it('shows active transcription ahead of stale model-wait state on every summary 
   expect(find(tree, 'note-transcript-toggle')!.props['data-working']).toBe(true)
   expect(find(tree, 'ShareMenu')!.props.summaryLabel).toBe('Transcribing…')
 })
+
+// Model work waits while the person dictates: the note stands still and says why, and is as it was once the work goes on.
+it('says Waiting with the reason on every summary surface while a dictation holds the summary, then Summarizing again', async () => {
+  const reason = 'Waiting for dictation to finish'
+  notes = { ...notes, status: 'waiting', enhanced: 'Previous version' }
+  await render(); await render()
+  const summarizing = () => {
+    expect(find(tree, TranscriptionControl)!.props).toMatchObject({ summarizing: true })
+    expect(find(tree, TranscriptionControl)!.props.waiting).toBeUndefined()
+    expect(find(tree, 'note-summary-tab')!.props['data-working']).toBe(true)
+    expect(find(tree, 'note-summary-phase')!.props.children).toBe('Summarizing…')
+    expect(find(tree, 'ShareMenu')!.props.summaryLabel).toBe('Summarizing…')
+    expect(find(tree, NoteMenu)!.props.generation).toMatchObject({ reason: 'Summarizing…' })
+  }
+  summarizing()
+  notesChanged({ ...notes, held: 'dictation' }); await render(); await render()
+  expect(find(tree, TranscriptionControl)!.props).toMatchObject({ summarizing: true, waiting: reason })
+  expect(find(tree, 'note-summary-tab')!.props['data-working']).toBeUndefined()
+  expect(find(tree, 'note-summary-phase')!.props.children).toBe(reason)
+  expect(find(tree, 'ShareMenu')!.props.summaryLabel).toBe(reason)
+  expect(find(tree, NoteMenu)!.props.generation).toMatchObject({ reason })
+  // Stop is what it was
+  ;(find(tree, TranscriptionControl)!.props.onStop as () => void)()
+  expect(stopSummary).toHaveBeenCalledExactlyOnceWith(meeting.id)
+  expect(stopTranscription).not.toHaveBeenCalled()
+  notesChanged({ ...notes }); await render(); await render()
+  summarizing()
+})
+
+it('says Waiting while a dictation holds the pass after Stop, then Transcribing again, and leaves a transcription of its own alone', async () => {
+  const reason = 'Waiting for dictation to finish'
+  notes = { ...notes, status: 'waiting', step: 'transcribing', mine: 'My notes.' }
+  await render(); await render()
+  const transcribing = () => {
+    expect(find(tree, TranscriptionControl)!.props).toMatchObject({ state: 'transcribing', summarizing: false })
+    expect(find(tree, TranscriptionControl)!.props.waiting).toBeUndefined()
+    expect(find(tree, 'note-transcript-toggle')!.props['data-working']).toBe(true)
+    expect(find(tree, 'note-transcript-phase')!.props.children).toBe('Transcribing…')
+    expect(find(tree, NoteMenu)!.props.generation).toMatchObject({ reason: 'Transcribing…' })
+    expect((find(tree, NoteMenu)!.props.transcription as { reason?: string }).reason).toBe('Transcribing…')
+  }
+  transcribing()
+  notesChanged({ ...notes, held: 'dictation' }); await render(); await render()
+  expect(find(tree, TranscriptionControl)!.props).toMatchObject({ state: 'transcribing', summarizing: false, waiting: reason })
+  expect(find(tree, 'note-transcript-toggle')!.props['data-working']).toBeUndefined()
+  expect(find(tree, 'note-transcript-phase')!.props.children).toBe(reason)
+  expect(find(tree, NoteMenu)!.props.generation).toMatchObject({ reason })
+  expect((find(tree, NoteMenu)!.props.transcription as { reason?: string }).reason).toBe(reason)
+  // Stop is what it was
+  ;(find(tree, TranscriptionControl)!.props.onStop as () => void)()
+  expect(stopSummary).toHaveBeenCalledExactlyOnceWith(meeting.id)
+  expect(stopTranscription).not.toHaveBeenCalled()
+  // a saved recording being transcribed is work of its own: it is shown as it always was
+  meeting = { ...meeting, transcriptionState: 'transcribing' }; meetingChanged(); await render(); await render()
+  expect(find(tree, TranscriptionControl)!.props.waiting).toBeUndefined()
+  expect(find(tree, 'note-transcript-toggle')!.props['data-working']).toBe(true)
+  expect(find(tree, 'note-transcript-phase')!.props.children).toBe('Transcribing…')
+  meeting = { ...meeting, transcriptionState: undefined }; meetingChanged()
+  notesChanged({ ...notes }); await render(); await render()
+  transcribing()
+})

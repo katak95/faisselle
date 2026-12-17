@@ -256,4 +256,4 @@ Deine Meetingdaten bleiben auf deinem Rechner, sofern du keine Notiz teilst, und
 
 ---
 
-Entwickelt von [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), veröffentlicht unter der [MIT-Lizenz](LICENSE).
+Entwickelt von [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), veröffentlicht unter der [MIT-Lizenz](LICENSE). Yogurt und das Logo sind [Marken](TRADEMARKS.md) von Frigade Inc.

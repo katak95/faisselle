@@ -682,6 +682,7 @@
   "Transcribing…": "Đang chép lời…",
   "Waiting for the speech model": "Đang chờ mô hình nhận dạng giọng nói",
   "Waiting for recording to stop": "Đang chờ dừng ghi âm",
+  "Waiting for dictation to finish": "Đang chờ đọc chính tả xong",
   "This audio format is not supported.": "Định dạng âm thanh này không được hỗ trợ.",
   "Faisselle couldn't read this audio file.": "Faisselle không thể đọc tệp âm thanh này.",
   "Faisselle couldn't transcribe this file.": "Faisselle không thể chép lời tệp này.",
@@ -1175,5 +1176,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Trong {settings}, chọn “Không làm gì” cho phím Địa cầu.",
   "Keyboard settings": "cài đặt bàn phím",
   "Turn on Faisselle": "Bật Faisselle",
-  "If it’s missing, drag the icon into the list.": "Nếu không thấy, hãy kéo biểu tượng vào danh sách."
+  "If it’s missing, drag the icon into the list.": "Nếu không thấy, hãy kéo biểu tượng vào danh sách.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Nếu iPhone không tìm thấy máy tính này, hãy đặt Wi-Fi này thành mạng riêng trong cài đặt Windows và cho phép Faisselle qua Tường lửa Windows."
 }

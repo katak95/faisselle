@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { RAIL_TIMING, railActivity } from '../src/renderer/src/meetingRail'
+import { RAIL_TIMING, railActivity, railMovement } from '../src/renderer/src/meetingRail'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
@@ -19,6 +19,22 @@ it('starts hidden and waits a full pause after the last scroll', () => {
   expect(shown()).toBe(true)
   expect(shown(hold - 1)).toBe(true)
   rail.scroll()
+  expect(shown(hold - 1)).toBe(true)
+  expect(shown(1)).toBe(false)
+})
+
+it('stays hidden when the list comes back at the place it was left, and shows on the first real scroll', () => {
+  const { rail, shown } = setup()
+  // The list was put back at 1200 before the rail listened; the event that follows reports the same place.
+  const moved = railMovement(1200)
+  const scrolledTo = (top: number) => { if (moved(top)) rail.scroll() }
+  scrolledTo(1200)
+  expect(shown(hold)).toBe(false)
+  scrolledTo(1260)
+  expect(shown()).toBe(true)
+  scrolledTo(1260)
+  expect(shown(hold - 1)).toBe(true)
+  scrolledTo(1200)
   expect(shown(hold - 1)).toBe(true)
   expect(shown(1)).toBe(false)
 })

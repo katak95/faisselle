@@ -5,6 +5,8 @@ import type { PromptAction, PromptView } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { eventTimeRange } from '../../../shared/dates'
 import { AppIcon } from '../components/Logo'
+import { colouredAppIcon } from '../../../shared/appIcon'
+import { useAppIcon } from '../appIcon'
 import { reportRendererError } from '../rendererErrors'
 
 /** The small card stays mounted when a calendar reminder becomes a live-call offer. */
@@ -81,8 +83,10 @@ export function PromptCard({ view, onAction, ref }: { view: PromptView; onAction
   }, [reminderKey])
 
   const name = view.title || (start && view.app ? t('{app} call', { app: view.app }) : t('Meeting'))
+  // Beside a green or red icon the purple countdown and time read as a second, stray colour: they go neutral.
+  const plain = colouredAppIcon(useAppIcon())
   return (
-    <div ref={ref} data-testid="prompt" data-kind={view.kind} data-from-reminder={fromReminder} data-paused={pinned} className="call-prompt"
+    <div ref={ref} data-testid="prompt" data-kind={view.kind} data-from-reminder={fromReminder} data-paused={pinned} data-plain={plain || undefined} className="call-prompt"
       onPointerEnter={pin} onFocusCapture={pin}>
       {start && <span data-testid="prompt-countdown" className="call-prompt-countdown" aria-hidden="true" />}
       <div className="call-prompt-heading">

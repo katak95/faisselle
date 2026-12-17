@@ -255,4 +255,4 @@ I dati delle riunioni restano sul tuo computer a meno che tu non condivida un ap
 
 ---
 
-Realizzato da [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [licenza MIT](LICENSE).
+Realizzato da [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [licenza MIT](LICENSE). Yogurt e il suo logo sono [marchi](TRADEMARKS.md) di Frigade Inc.

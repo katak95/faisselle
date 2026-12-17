@@ -22,6 +22,8 @@ import { AskConversation } from '../src/renderer/src/components/AskConversation'
 import type { ConversationView, Folder, MeetingSearch as SearchRequest, MeetingSearchPage, MissingPermission, SearchResult, WidgetView } from '../src/shared/types'
 import { Workspace } from '../src/renderer/src/components/Workspace'
 import { FoldersNav } from '../src/renderer/src/components/FoldersNav'
+import { Folder as FolderPage } from '../src/renderer/src/screens/Folder'
+import { forgetScroll, rememberScrollPositions, useScrollMemory } from '../src/renderer/src/useScrollMemory'
 import { SettingsToggle } from '../src/renderer/src/components/SettingsToggle'
 import { toasts, TrashToast, setToastDialog } from '../src/renderer/src/components/TrashToast'
 import { NoteDate } from '../src/renderer/src/components/NoteDate'
@@ -919,6 +921,77 @@ it.each([
   expect(find(row, 'command-label').props.children[0]).toBe('Go to ' + target.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))
   find(tree, 'search').props.onKeyDown({ key: 'Enter', nativeEvent: {}, preventDefault() {} })
   expect(onNavigate).toHaveBeenCalledExactlyOnceWith('', target.getTime())
+})
+
+const sidebarFolders = [folder, { ...folder, id: 'child', name: 'Planning / Reviews' }]
+
+function folderSidebar(route: string, collapsed = false) {
+  const go = vi.fn()
+  const draw = renderer(() => Workspace({ route, folders: sidebarFolders, go, search() {}, shortcuts() {}, dismissDialogs() {}, collapsed, sidebarMotion: false, toggleSidebar() {}, children: null }))
+  const row = (index: number) => {
+    const nav = find(draw(), 'FoldersNav')
+    const tree = renderer(() => FoldersNav(nav.props))()
+    const item = find(tree, 'folder-reorder-list').props.children[index]
+    return find(renderer(() => item.type(item.props))(), 'sidebar-folder-open')
+  }
+  return { draw, go, row }
+}
+
+it.each([
+  ['click', false, 0], ['Enter', false, 1], ['Space', true, 0], ['click', true, 1],
+] as const)('returns the open folder to the top on %s (peeked %s)', (action, collapsed, index) => {
+  vi.stubGlobal('window', new EventTarget())
+  vi.stubGlobal('document', { activeElement: null })
+  const current = sidebarFolders[index]
+  const focus = vi.fn()
+  const root = Object.assign(new EventTarget(), { scrollTop: 1, querySelector: (selector: string) => selector === 'h1' ? { focus } : null })
+  const page = renderer(() => FolderPage({ folder: current, open() {}, onUploaded() {} }))
+  find(page(), 'native-library').props.ref(root)
+  page()
+  const cleanup = vi.mocked(useEffect).mock.calls.find(([, deps]) => deps?.length === 1 && deps[0] === root)![0]()
+  const { draw, go, row } = folderSidebar(`/folder/${current.id}`, collapsed)
+  if (collapsed) find(draw(), 'sidebar-expand').props.onKeyDown({ key: 'ArrowDown', preventDefault() {} })
+  expect(find(draw(), 'workspace-sidebar').props.inert).toBe(false)
+  const button = row(index)
+  expect(button.type).toBe('button')
+  if (action !== 'click') {
+    const preventDefault = vi.fn()
+    button.props.onKeyDown({ key: action === 'Space' ? ' ' : action, preventDefault })
+    expect(preventDefault).not.toHaveBeenCalled()
+  }
+  // Native buttons emit a click with detail zero for Enter and Space.
+  button.props.onClick({ detail: action === 'click' ? 1 : 0 })
+  expect(root.scrollTop).toBe(0)
+  expect(focus).toHaveBeenCalledExactlyOnceWith({ preventScroll: true })
+  expect(find(draw(), 'workspace-sidebar').props.inert).toBe(collapsed)
+  if (!collapsed) row(index).props.onClick({ detail: 1 })
+  expect(go).not.toHaveBeenCalled()
+  expect(focus).toHaveBeenCalledOnce()
+  cleanup?.()
+})
+
+it.each(['/folder/child', '/note/meeting'])('opens a folder from %s at its saved position', route => {
+  vi.stubGlobal('window', new EventTarget())
+  const top = vi.fn()
+  window.addEventListener('yogurt:meetings-top', top)
+  const root = Object.assign(new EventTarget(), { scrollTop: 0, clientHeight: 1 })
+  const mount = () => {
+    renderer(() => { useScrollMemory('folder/f', true, { current: root as unknown as HTMLElement }); return null })()
+    return vi.mocked(useLayoutEffect).mock.calls[0][0]()
+  }
+  const leave = mount()
+  root.scrollTop = 1
+  rememberScrollPositions()
+  leave?.()
+  root.scrollTop = 0
+  const { go, row } = folderSidebar(route)
+  row(0).props.onClick({ detail: 1 })
+  expect(go).toHaveBeenCalledExactlyOnceWith('/folder/f')
+  expect(top).not.toHaveBeenCalled()
+  const cleanup = mount()
+  expect(root.scrollTop).toBe(1)
+  cleanup?.()
+  forgetScroll('folder/f')
 })
 
 it.each([0, 3200])('returns a scrolled list to zero and leaves focus alone if already there (scrollTop %s)', scrollTop => {
@@ -2094,14 +2167,17 @@ it('collapses expanded results for a new search and each new button opening', as
 })
 
 
-it.each([false, true])('uses a ghost scope button only for All meetings (panel: %s)', panel => {
+it.each([false, true])('shows the scope button with and without a selection, and Clear only with one (panel: %s)', panel => {
   const c = mentionComposer(panel)
   const scope = () => find(c.render(), 'ask-scope').props
-  expect(scope().className.split(' ')).not.toContain('ghost-btn')
+  // one selection: the same name for assistive technology, and its full title on hover since the label may be cut short
+  expect(scope()).toMatchObject({ 'data-testid': 'ask-scope', 'aria-label': 'Choose meetings or folders', title: 'Already attached' })
   expect(find(c.render(), 'ask-scope-clear').props['aria-label']).toBe('Clear meetings')
+  c.initial.chips = [...c.initial.chips, { kind: 'folder', id: 'folder', title: 'Planning' }]
+  expect(scope()).toMatchObject({ 'aria-label': 'Choose meetings or folders · Already attached and 1 more', title: 'Already attached\nPlanning' })
   c.initial.chips = []
-  expect(scope()['aria-label']).toBe('Choose meetings or folders')
-  expect(scope().className.split(' ')).toContain('ghost-btn')
+  expect(scope()).toMatchObject({ 'data-testid': 'ask-scope', 'aria-label': 'Choose meetings or folders', title: 'Choose meetings or folders' })
+  expect(() => find(c.render(), 'ask-scope-clear')).toThrow('Missing')
 })
 
 it.each([0, 1, 2, 5])('labels a scope of %s items without truncating its count', count => {
@@ -2110,7 +2186,8 @@ it.each([0, 1, 2, 5])('labels a scope of %s items without truncating its count',
   expect(label.name).toBe(count ? chips[0].title.trim() : 'All meetings')
   expect(label.others).toBe(count > 1 ? `and ${count - 1} more` : '')
   const contents = AskContext({ chips })
-  expect(find(contents, 'ask-scope-name').props.children).toBe(label.name)
+  // a title written the other way from the interface still loses its end, not its start, when it is cut short
+  expect(find(contents, 'ask-scope-name').props).toMatchObject({ dir: 'auto', children: label.name })
   if (count > 1) expect(find(contents, 'ask-scope-others').props.children[1].props).toMatchObject({ dir: 'ltr', children: `+${count - 1}` })
 })
 
@@ -3160,6 +3237,28 @@ it('only labels a responsive button while its text is hidden and preserves its a
   cleanup?.(); expect(disconnect).toHaveBeenCalledOnce()
 })
 
+it('says why a control stands still in place of its name, also while its text shows, and preserves its action', () => {
+  let measure!: () => void, visible = true
+  const click = vi.fn(), child = createElement('button', { 'aria-label': 'Stop summarizing', onClick: click }, createElement('span', null, 'Waiting'))
+  vi.stubGlobal('ResizeObserver', class {
+    constructor(callback: () => void) { measure = callback }
+    observe() {}
+    disconnect() {}
+  })
+  const draw = renderer(() => ActionTooltip({ children: child, visibleText: 'span', label: 'Waiting for dictation to finish' }))
+  const tree = draw() as ReactElement<any>
+  tree.props.children[0].props.ref({ querySelector: () => ({ getBoundingClientRect: () => ({ width: visible ? 60 : 1, height: visible ? 20 : 1 }) }) })
+  const cleanup = vi.mocked(useLayoutEffect).mock.calls[0][0]()
+  for (const shown of [true, false]) {
+    visible = shown; measure()
+    expect((draw() as ReactElement<any>).props.disabled).toBe(false)
+    expect(find(draw(), 'ActionTooltipPopup').props.label).toBe('Waiting for dictation to finish')
+  }
+  ;(draw() as ReactElement<any>).props.children[0].props.render.props.onClick()
+  expect(click).toHaveBeenCalledOnce()
+  cleanup?.()
+})
+
 it('uses the default tooltip portal outside a native dialog and keeps dialog labels inside it', () => {
   const draw = renderer(() => ActionTooltip({ children: createElement('button', { 'aria-label': 'Close' }) }))
   expect(find(draw(), 'ActionTooltipPopup').props.container).toBeUndefined()
@@ -3235,7 +3334,7 @@ it('opens every detail page in its owning section and keeps existing deep links 
   const { Settings } = await import('../src/renderer/src/screens/Settings')
   const { settingsDetails, settingsDetailRoute, isAppRoute } = await import('../src/shared/routes')
   const { sectionFor, detailFor } = await import('../src/renderer/src/settingsSections')
-  vi.stubGlobal('window', { yogurt: { capabilities: { calendar: true }, os: 'darwin', phone: true, nav: { go: vi.fn() } } })
+  vi.stubGlobal('window', { yogurt: { capabilities: { calendar: true }, os: 'darwin', nav: { go: vi.fn() } } })
   for (const [detail, owners] of Object.entries(settingsDetails)) for (const owner of owners) {
     const route = settingsDetailRoute(owner, detail as import('../src/shared/routes').SettingsDetail)
     const focus = route.slice('/settings/'.length)
@@ -3448,7 +3547,7 @@ it('keeps replacement edit actions visible and leaves resting row actions keyboa
 
 it('keeps inline phone settings hidden when the companion service is unavailable', async () => {
   const { PhoneSettings } = await import('../src/renderer/src/components/PhoneSettings')
-  vi.stubGlobal('window', { yogurt: { phone: true, companion: { status: async () => null, onStatus: () => () => {} } } })
+  vi.stubGlobal('window', { yogurt: { companion: { status: async () => null, onStatus: () => () => {} } } })
   const link = PhoneSettings() as ReactElement<any>
   const draw = renderer(() => (link.type as Function)(link.props))
   expect(find(draw(), 'phone-pair').props.disabled).toBe(true)

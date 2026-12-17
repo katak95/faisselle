@@ -201,3 +201,21 @@ it.each([1, 2, 3, 9])('links the first two folders and counts only the rest (%i 
 it('keeps statuses out of loading placeholders', () => {
   expect(render({ loading: true, c: { ...meeting, transcriptionState: 'manual' } })).not.toContain('Not transcribed')
 })
+
+it('says Waiting, with the reason on hover, while a dictation holds the summary, and Summarizing again after', () => {
+  const c = { ...meeting, preview: 'The team agreed to release this week.', summaryStatus: 'waiting' as const }
+  const held = render({ c: { ...c, summaryHeld: 'dictation' } })
+  expect(held).toContain('title="Waiting for dictation to finish"')
+  expect(held.replace(/<[^>]+>/g, '')).toContain('Waiting')
+  expect(held).not.toContain('Summarizing')
+  expect(held).not.toContain('data-icon="Loader"')
+  expect(held).not.toContain('past-note-preview')
+  const stopped = render({ c: { ...c, summaryStatus: 'transcribing', summaryHeld: 'dictation' } })
+  expect(stopped).toContain('title="Waiting for dictation to finish"')
+  expect(stopped).not.toContain('Transcribing')
+  const running = render({ c })
+  expect(running).toContain('Summarizing')
+  expect(running).toContain('data-icon="Loader"')
+  expect(running).not.toContain('Waiting')
+  expect(running).not.toContain('title="Waiting for dictation to finish"')
+})

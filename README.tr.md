@@ -256,4 +256,4 @@ Bir notu paylaşmadığınız sürece toplantı verileri bilgisayarınızda kal�
 
 ---
 
-[Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) tarafından geliştirildi. [MIT lisansı](LICENSE).
+[Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) tarafından geliştirildi. [MIT lisansı](LICENSE). Yogurt ve logosu Frigade Inc.’in [ticari markalarıdır](TRADEMARKS.md).

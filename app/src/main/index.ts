@@ -19,7 +19,7 @@ import { hookAudioUploads } from './audioUploadIpc'
 import { uploadedAudio } from './audioUpload'
 import { hookRendererErrors } from './rendererErrors'
 import { hookSearch } from './searchIpc'
-import { searchThread } from './searchThread'
+import { askThread, searchThread } from './searchThread'
 import { resolvePeople } from './people'
 import { createFolderSuggestions } from './folderSuggestions'
 import { speakerColor } from '../shared/speakerColors'
@@ -27,7 +27,7 @@ import { createNotificationPermission } from './notificationPermission'
 import { createRecordingReminder } from './recordingReminder'
 import { closeAction, keepMainWindow, sendTo } from './mainWindow'
 import { setDockVisible } from './dock'
-import { hookRecordingIcon } from './recordingIcon'
+import { hookAppIcon } from './appIcon'
 import { titleBarOverlay, windowChrome } from './windowChrome'
 import { x11Relaunch } from './display'
 import { isAppRoute } from '../shared/routes'
@@ -102,6 +102,7 @@ import { createNotesModel } from './notes/model'
 import { FakeEngine } from './notes/fake'
 import { hookNotes } from './notes'
 import { hookVoices } from './voices'
+import { touchedMeetings } from './voices/touched'
 import { voiceModel } from './voices/model'
 import { hookPrecompute } from './voices/precompute'
 import { passedMeetings } from './voices/passed'
@@ -211,8 +212,6 @@ function openExternally(url: string) {
 }
 
 let updateWidgetVisibility = () => {}
-let updateRecordingIcon = () => {}
-let recordingIndicator: RecordingIndicator = 'pill'
 /** the recording pill: whether it would show in the background, and its window (set once it exists) */
 let pillInBackground = () => false
 let isPillWindow = (_w: BrowserWindow) => false
@@ -280,7 +279,7 @@ function createWindow() {
   })
   if (process.env.ELECTRON_RENDERER_URL) win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else win.loadFile(join(__dirname, '../renderer/index.html'))
-  const visibilityChanged = () => { updateWidgetVisibility(); updateMainMenu(); updateRecordingIcon() }
+  const visibilityChanged = () => { updateWidgetVisibility(); updateMainMenu() }
   win.on('focus', visibilityChanged)
   win.on('blur', visibilityChanged)
   win.on('show', visibilityChanged)
@@ -525,13 +524,14 @@ function startDetection(refreshCalendarLinks: () => void, mics: ReturnType<typeo
     os: process.platform,
   })
   const presence = createPreCallPresence(!caps.callNames ? () => ({ stop() {} }) : isFake() ? fakeCallWatch : helperWatch(helperPath), now,
-    () => [loadSettings(join(userDataDir(), 'settings.json')).myName ?? '', macName()])
+    () => [loadSettings(join(userDataDir(), 'settings.json')).myName ?? '', macName()], state => preCallLog('presence', state))
   let suspended = false, locked = !isFake() && powerMonitor.getSystemIdleState(1) === 'locked'
   const preCall = createPreCall({
     now,
     enabled: () => meetingRemindersSetting(loadSettings(join(userDataDir(), 'settings.json'))) === 'before-calendar',
     ready: () => BACKGROUND ? 'background' : suspended ? 'suspended' : locked ? 'locked' : onboardingShowing() ? 'onboarding' : activeMeeting() ? 'recording' : true,
     diagnose: (event, gate) => preCallLog('gate', `state=${gate}`, event.id),
+    held: (event, why) => preCallLog('start', `state=${why}`, event.id),
     read: () => signals.read(now()),
     freshEvents: async () => {
       refreshCalendarLinks(); signals.invalidateCalendar()
@@ -599,7 +599,7 @@ function startDetection(refreshCalendarLinks: () => void, mics: ReturnType<typeo
   detectionChanged(detectsMeetings(preferences))
   if (!isFake() && process.platform === 'darwin' && meetingRemindersSetting(preferences) === 'before-calendar') void notificationPermission.status()
   const visibility = visibilityOf(preferences, platform)
-  recordingIndicator = visibility.recordingIndicator
+  let recordingIndicator = visibility.recordingIndicator
   const widget = createWidget({
     recordingIndicator: () => recordingIndicator,
     notch: () => displayNotch,
@@ -735,7 +735,6 @@ function startDetection(refreshCalendarLinks: () => void, mics: ReturnType<typeo
   tray.stepAside(hiddenWhenSharing())
   recordingIndicatorChanged = (value) => {
     recordingIndicator = value
-    updateRecordingIcon()
     widget.visibilityChanged()
     tray.refresh()
   }
@@ -793,9 +792,8 @@ app.whenReady().then(() => {
   // Apply the saved icon before startup work or any window can show the bundle icon.
   const iconSettings = loadSettings(join(userDataDir(), 'settings.json'))
   let appIcon = appIconOf(iconSettings.appIcon)
-  recordingIndicator = visibilityOf(iconSettings, platform).recordingIndicator
-  updateRecordingIcon = hookRecordingIcon({ show: !BACKGROUND, appIcon: () => appIcon, indicator: () => recordingIndicator, window: () => win, os: process.platform })
-  appIconChanged = value => { appIcon = value; updateRecordingIcon() }
+  const updateAppIcon = hookAppIcon({ show: !BACKGROUND, appIcon: () => appIcon, os: process.platform })
+  appIconChanged = value => { appIcon = value; updateAppIcon() }
   console.info('APP', `trusting ${systemCerts} certificates from the system on top of the built-in ones`)
   // #147: which start this was (login, an AI app, an update, the person), so a log says what opened Faisselle
   const started = startReason({ argv: process.argv, env: process.env, parent: parentName(), openedAtLogin: openedAtLogin() })
@@ -1009,7 +1007,7 @@ app.whenReady().then(() => {
   ipcMain.handle('transcript:restore', (_e, id: unknown, ids: unknown) => {
     if (!isId(id)) return
     store.showSegments(id, Array.isArray(ids) ? ids.filter((x): x is number => Number.isInteger(x)) : undefined)
-    void indexer.schedule()
+    void indexer.changed(id)
     win?.webContents.send('transcript:speakers', id)
     sendWidgetTranscript('transcript:speakers', id)
     notes.refresh(id)
@@ -1070,7 +1068,7 @@ app.whenReady().then(() => {
   const library = new Library(store.db)
   const indexer = createIndexer({ store, library, embedder, queue })
   indexerRef = indexer
-  // found on disk at every launch: the catch-up's pass covers that (one pass, not two: each reads every transcript line)
+  // found on disk at every launch: the catch-up's pass covers that (one pass over the library, not two)
   let launchIndexed = false
   setup.onEmbedModel(() => { if (launchIndexed) void indexer.schedule() })
   onMeetingStop(() => queue.recordingChanged())
@@ -1121,7 +1119,7 @@ app.whenReady().then(() => {
     store, queue, on: speakersApart, model: voicesModel.path, myNames: () => [me(), macName()], off: isFake() && process.env.YOGURT_FAKE_VOICES !== '1', fake: isFake(),
     trackFile: (id, track) => trackFile(meetingDir(id), track, audioKinds),
     passed: passedMeetings(join(userDataDir(), 'voices-passed.json')),
-    meetings: () => store.meetings({ limit: 1000 }).filter(m => m.state === 'stopped' || m.state === 'done').map(m => m.id),
+    meetings: () => store.finishedIds(1000), touched: touchedMeetings(store.db),
     helper: audioHelperPath, tellApart: voicesProcess(join(__dirname, 'voices.js')),
     changed: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id); win?.webContents.send('meetings:changed'); notes.applyPeople(id) },
     after: (id) => callNames.fill(id),
@@ -1134,6 +1132,8 @@ app.whenReady().then(() => {
   })
   const notes = hookNotes({
     voiced: (id) => voices.forSummary(id),
+    // a dictation began or stopped holding a meeting's summary: its row says so, and nothing of the meeting changed
+    heldChanged: () => win?.webContents.send('meetings:changed'),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
     // Windows and Linux: a note waiting while the model loads says so (a Mac shows what it always did)
     showLoading: platform !== 'darwin',
@@ -1141,8 +1141,8 @@ app.whenReady().then(() => {
     store, queue, model, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => readAhead.parts(id), me,
     transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
     send: (v) => win?.webContents.send('notes:changed', v),
-    // the notes are written: the meeting goes into the library for chat across meetings
-    changed: () => { win?.webContents.send('meetings:changed'); void indexer.schedule() },
+    // the notes are written: the meeting goes into the library for chat across meetings (it alone is looked at, never the library)
+    changed: (id) => { win?.webContents.send('meetings:changed'); void indexer.changed(id) },
   })
   if (!isFake() && process.env.NODE_ENV !== 'test') {
     const stalls = watchMainThread(() => `recording=${!!activeMeeting()} writing=${notes.writing()} dictating=${dictating}`)
@@ -1175,7 +1175,7 @@ app.whenReady().then(() => {
     },
     draft:id=>win?.webContents.send('transcript:draft',id),
     changed: (id,replaced) => {
-      win?.webContents.send('meetings:changed');if(replaced){win?.webContents.send('transcript:replaced',id);void indexer.schedule()}
+      win?.webContents.send('meetings:changed');if(replaced){win?.webContents.send('transcript:replaced',id);void indexer.changed(id)}
       // read again with the bigger whisper: notes nobody edited were written from the small one's transcript, so they are written again
       if(replaced&&!store.meeting(id)?.summaryManual&&rereads?.reread(id)&&store.notes(id).enhanced?.trim()&&!store.notes(id).edited)void notes.writeAgain(id)
     },
@@ -1274,6 +1274,7 @@ app.whenReady().then(() => {
   }
   // Both Ask surfaces share saved conversations and the same recording-first model queue.
   const conversations = hookConversations({
+    search: askThread(join(userDataDir(), 'yogurt.db')),
     betaEnabled: () => true,
     locale: () => localeTag(app.getSystemLocale()),
     // test mode's stand-in model makes no tool calls: it answers the one-shot way
@@ -1376,7 +1377,7 @@ app.whenReady().then(() => {
     settings: () => preferences.read(),
     changed: (what) => { if (what === 'folders') foldersChanged(); else win?.webContents.send('meetings:changed') },
     // a meeting from another notes app: on home, in the library for Ask, and offered a folder like any other
-    imported: (id) => { win?.webContents.send('meetings:changed'); void indexer.schedule(); folderSuggestions.schedule(id) },
+    imported: (id) => { win?.webContents.send('meetings:changed'); void indexer.changed(id); folderSuggestions.schedule(id) },
     rename: (id, title) => !!renameMeeting(id, title),
     setAttendees: (id, people) => setPeople(id, people),
     linkEvent: (id, eventId, day) => linkMeetingEvent(id, eventId, day).catch(() => false),
@@ -1557,7 +1558,8 @@ app.whenReady().then(() => {
   onMeetingStart(reminder.started)
   onMeetingStop(reminder.stopped)
   ipcMain.handle('meetings:take-recording-reminder', () => reminder.take())
-  onMeetingChange(() => win?.webContents.send('meetings:changed'))
+  // a new title or other people change what the library holds of the meeting: it alone is looked at
+  onMeetingChange((m) => { win?.webContents.send('meetings:changed'); void indexer.changed(m.id) })
   ipcMain.handle('meetings:get', (_e, id: unknown) => {
     const m = isId(id) ? getMeeting(id) : undefined
     if (m) store.noteOpened(m.id)
@@ -1670,6 +1672,8 @@ app.whenReady().then(() => {
   const companionReady = !companionOn ? Promise.resolve(undefined) : createCompanion({
     store, userDataDir: userDataDir(), seal: sealSecret, open: openSecret, appVersion: app.getVersion(),
     deviceName: companionDeviceName, recording: () => !!activeMeeting(),
+    // a test's companion stays on this computer: no firewall or Local Network prompt, nothing on the Wi-Fi
+    ...(isFake() ? { host: '127.0.0.1', advertiser: { publish: () => {}, stop: () => {} } } : {}),
     log: (...parts) => console.info(...parts),
     // the phone's question asked like one in Ask (it is kept there too), answered once it's written
     ask: async (question, scope) => {
@@ -1709,7 +1713,7 @@ app.whenReady().then(() => {
     if (cursors.length > 1 || cursors.some(c => !Number.isFinite(c?.at) || !isId(c?.id))) return []
     const page = o?.before ? { before: o.before } : o?.after ? { after: o.after } : o?.from ? { from: o.from } : {}
     return store.meetingCards({ limit, folder: o?.folder, ...page })
-      .map((m) => ({ ...withStopState(m), summaryStatus: notes.status(m.id), ...(recordingPaused(m.id) ? { paused: true } : {}) }))
+      .map((m) => ({ ...withStopState(m), summaryStatus: notes.status(m.id), ...(notes.held(m.id) ? { summaryHeld: notes.held(m.id) } : {}), ...(recordingPaused(m.id) ? { paused: true } : {}) }))
   })
   ipcMain.handle('meetings:rail', () => store.meetingRail())
   const calendarList = async () => {

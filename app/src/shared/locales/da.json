@@ -724,6 +724,7 @@
   "Transcribing…": "Transskriberer…",
   "Waiting for the speech model": "Venter på talemodellen",
   "Waiting for recording to stop": "Venter på, at optagelsen stopper",
+  "Waiting for dictation to finish": "Venter på, at dikteringen er færdig",
   "This audio format is not supported.": "Dette lydformat understøttes ikke.",
   "Faisselle couldn't read this audio file.": "Faisselle kunne ikke læse denne lydfil.",
   "Faisselle couldn't transcribe this file.": "Faisselle kunne ikke transskribere denne fil.",
@@ -1250,5 +1251,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Vælg “Gør intet” for globustasten i {settings}.",
   "Keyboard settings": "tastaturindstillingerne",
   "Turn on Faisselle": "Slå Faisselle til",
-  "If it’s missing, drag the icon into the list.": "Hvis Faisselle mangler, så træk ikonet ind på listen."
+  "If it’s missing, drag the icon into the list.": "Hvis Faisselle mangler, så træk ikonet ind på listen.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Hvis din iPhone ikke finder denne computer, så gør dette Wi-Fi til et privat netværk i Windows-indstillinger, og tillad Faisselle gennem Windows Firewall."
 }

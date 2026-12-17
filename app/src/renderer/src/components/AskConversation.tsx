@@ -77,6 +77,8 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   const chips = chat ? attachContext(chat.chips, chat.draftChips) : []
   const chooseScope = t('Choose meetings or folders')
   const scopeName = chips.length > 1 ? `${chooseScope} · ${chipTitle(chips[0])} ${moreItems(chips.length - 1)}` : chooseScope
+  // the label may be cut short; hovering it gives every title in full
+  const scopeTitle = chips.length ? chips.map(chipTitle).join('\n') : chooseScope
   const inScope = (c: ContextTarget) => chips.some(x => x.kind === c.kind && x.id === c.id)
   const items = (targetResults?.items ?? []).filter(c => query ? true : !inScope(c))
   const meetings = items.filter(c => c.kind === 'meeting')
@@ -383,7 +385,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
             setSelector(open ? { query: '' } : undefined)
           }}>
             <span className="ask-scope-group">
-              <Popover.Trigger type="button" className={chips.length ? 'ask-scope ask-scope-selected' : 'ask-scope ghost-btn'} data-testid="ask-scope" onPointerEnter={prefetch} onFocus={prefetch} disabled={busy} aria-label={scopeName} title={chooseScope}><AskContext chips={chips} /></Popover.Trigger>
+              <Popover.Trigger type="button" className="ask-scope" data-testid="ask-scope" onPointerEnter={prefetch} onFocus={prefetch} disabled={busy} aria-label={scopeName} title={scopeTitle}><AskContext chips={chips} /></Popover.Trigger>
               {!!chips.length && <ActionTooltip><button type="button" className="ask-scope-clear" data-testid="ask-scope-clear" disabled={busy} aria-label={t('Clear meetings')}
                 onClick={() => { void remove(chips); input.current?.focus({ preventScroll: true }) }}><X size={12} aria-hidden="true" /></button></ActionTooltip>}
             </span>

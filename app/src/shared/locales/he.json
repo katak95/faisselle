@@ -733,6 +733,7 @@
   "Transcribing…": "מתמלל…",
   "Waiting for the speech model": "ממתין למודל הדיבור",
   "Waiting for recording to stop": "בהמתנה לעצירת ההקלטה",
+  "Waiting for dictation to finish": "בהמתנה לסיום ההכתבה",
   "This audio format is not supported.": "פורמט השמע הזה אינו נתמך.",
   "Faisselle couldn't read this audio file.": "Faisselle לא הצליח לקרוא את קובץ השמע הזה.",
   "Faisselle couldn't transcribe this file.": "Faisselle לא הצליח לתמלל את הקובץ הזה.",
@@ -1265,5 +1266,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "ב{settings}, יש לבחור ״ללא פעולה״ עבור מקש הגלובוס.",
   "Keyboard settings": "הגדרות המקלדת",
   "Turn on Faisselle": "הפעלת Faisselle",
-  "If it’s missing, drag the icon into the list.": "אם Faisselle חסר, יש לגרור את הסמל לרשימה."
+  "If it’s missing, drag the icon into the list.": "אם Faisselle חסר, יש לגרור את הסמל לרשימה.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "אם ה-iPhone לא מוצא את המחשב הזה, הגדירו את ה-Wi-Fi הזה כרשת פרטית בהגדרות Windows, ואפשרו ל-Faisselle לעבור דרך חומת האש של Windows."
 }

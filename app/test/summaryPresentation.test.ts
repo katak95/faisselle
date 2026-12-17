@@ -51,3 +51,11 @@ it('uses model availability for queued summaries and respects transcript and wri
   expect(summaryActivityLabel('model-error')).toBe('AI download stopped')
   expect(summaryActivityLabel('summarizing')).toBe('Summarizing…')
 })
+
+it('gives the reason only for a waiting note that a dictation holds', async () => {
+  const { summaryHold } = await import('../src/renderer/src/summaryPresentation')
+  expect(summaryHold({ status: 'waiting', held: 'dictation' })).toBe('Waiting for dictation to finish')
+  expect(summaryHold({ status: 'waiting' })).toBeUndefined()
+  for (const status of ['writing', 'done', 'idle', 'failed', 'stopped', 'empty'] as const) expect(summaryHold({ status, held: 'dictation' })).toBeUndefined()
+  expect(summaryHold()).toBeUndefined()
+})

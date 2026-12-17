@@ -11,6 +11,38 @@ public func dbfs(rms samples: UnsafeBufferPointer<Float>) -> Double {
 
 public func dbfs(rms samples: [Float]) -> Double { samples.withUnsafeBufferPointer { dbfs(rms: $0) } }
 
+/// Follows the microphone from −60 to 0 dBFS, including changes within a single stretch of speech.
+public struct InputEnvelope: Sendable {
+    private static let attack = 0.045, release = 0.14, hold = 0.3
+    private var start = 0.0, target = 0.0, at = 0.0
+
+    public init() {}
+
+    public mutating func hear(_ sample: SpeechWave.Sample) {
+        guard sample.at.isFinite, sample.at > at else { return }
+        start = level(at: sample.at)
+        at = sample.at
+        // Give changes at speaking levels more range than those near silence or clipping.
+        let drive = sample.db.isFinite ? min(1, max(0, (sample.db + 60) / 60)) : 0
+        target = drive * drive * (3 - 2 * drive)
+    }
+
+    /// Project from the capture time so repeated reads never prolong a stale packet.
+    public func level(at now: TimeInterval) -> Double {
+        let elapsed = max(0, now - at)
+        let active = min(elapsed, Self.hold)
+        let time = target > start ? Self.attack : Self.release
+        let value = start + (target - start) * (1 - exp(-active / time))
+        return value * exp(-(elapsed - active) / Self.release)
+    }
+
+    public mutating func pause(at now: TimeInterval) {
+        start = 0
+        target = 0
+        at = now
+    }
+}
+
 /// Desktop's speech gate and travelling wave (app/src/shared/speechWave.ts), in seconds and raw dBFS.
 public struct SpeechWave: Sendable {
     static let rise = 0.3, fall = 0.52, period = 0.9, hold = 0.3

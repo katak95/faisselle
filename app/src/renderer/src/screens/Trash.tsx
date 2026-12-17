@@ -19,6 +19,9 @@ import { PastCard } from './Home'
 import { useMyName } from '../components/People'
 import { retryToast, toasts, useLiveLinks } from '../components/TrashToast'
 
+// The last list read stays for this app session, as on Meetings.
+let lastCards: MeetingCard[] | undefined
+
 /**
  * The Trash: most recently deleted first. Each can be restored (back in its folders) or deleted for good;
  * Empty Trash deletes them all. Main deletes one by itself once it has been here TRASH_DAYS days.
@@ -26,7 +29,8 @@ import { retryToast, toasts, useLiveLinks } from '../components/TrashToast'
 export function Trash({ open }: { open: (id: string) => void }) {
   const me = useMyName()
   const [failed, setFailed] = useState(false)
-  const [cards, setCards] = useState<MeetingCard[]>()
+  const [cards, setCards] = useState(lastCards)
+  useEffect(() => { lastCards = cards }, [cards])
   const now = useBoundaryTime(cards?.reduce<number | undefined>((soonest, c) => {
     const next = c.trashedAt == null ? undefined : nextTrashChange(c.trashedAt)
     return next == null ? soonest : Math.min(soonest ?? next, next)

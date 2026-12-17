@@ -682,6 +682,7 @@
   "Transcribing…": "Mentranskripsikan…",
   "Waiting for the speech model": "Menunggu model ucapan",
   "Waiting for recording to stop": "Menunggu rekaman berhenti",
+  "Waiting for dictation to finish": "Menunggu dikte selesai",
   "This audio format is not supported.": "Format audio ini tidak didukung.",
   "Faisselle couldn't read this audio file.": "Faisselle tidak dapat membaca file audio ini.",
   "Faisselle couldn't transcribe this file.": "Faisselle tidak dapat mentranskripsikan file ini.",
@@ -1175,5 +1176,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Di {settings}, pilih “Jangan Lakukan Apa Pun” untuk tombol Globe.",
   "Keyboard settings": "pengaturan papan ketik",
   "Turn on Faisselle": "Aktifkan Faisselle",
-  "If it’s missing, drag the icon into the list.": "Jika belum ada, seret ikon ke daftar."
+  "If it’s missing, drag the icon into the list.": "Jika belum ada, seret ikon ke daftar.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Kalau iPhone kamu tidak menemukan komputer ini, jadikan Wi-Fi ini jaringan pribadi di pengaturan Windows, lalu izinkan Faisselle melewati Windows Firewall."
 }

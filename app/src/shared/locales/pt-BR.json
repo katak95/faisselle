@@ -739,6 +739,7 @@
   "Transcribing…": "Transcrevendo…",
   "Waiting for the speech model": "Aguardando o modelo de voz",
   "Waiting for recording to stop": "Aguardando a gravação parar",
+  "Waiting for dictation to finish": "Aguardando o ditado terminar",
   "This audio format is not supported.": "Este formato de áudio não é compatível.",
   "Faisselle couldn't read this audio file.": "O Faisselle não conseguiu ler este arquivo de áudio.",
   "Faisselle couldn't transcribe this file.": "O Faisselle não conseguiu transcrever este arquivo.",
@@ -1271,5 +1272,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Nos {settings}, selecione “Não fazer nada” para a tecla Globo.",
   "Keyboard settings": "ajustes do teclado",
   "Turn on Faisselle": "Ative o Faisselle",
-  "If it’s missing, drag the icon into the list.": "Se não aparecer, arraste o ícone para a lista."
+  "If it’s missing, drag the icon into the list.": "Se não aparecer, arraste o ícone para a lista.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Se o seu iPhone não encontrar este computador, defina este Wi-Fi como rede privada nas configurações do Windows e permita o Faisselle no Firewall do Windows."
 }

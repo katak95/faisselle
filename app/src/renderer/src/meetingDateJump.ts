@@ -77,6 +77,13 @@ export function landOnHeading(root: HTMLElement, heading: HTMLElement, top: numb
   return interrupt
 }
 
+export function landOnTop(root: HTMLElement, reveal?: MeetingWindow['reveal']) {
+  if (!root.scrollTop) return
+  reveal?.(0)
+  const heading = root.querySelector<HTMLElement>('h1')
+  if (heading) return landOnHeading(root, heading, 0)
+}
+
 /** Resolve against the full order. Mount a distant target in the same layout
  * pass, so the first frame at the new position already contains its heading. */
 export function useMeetingDateJump(request: { at: number; id?: string; direct?: boolean } | undefined, history: MeetingWindow, ready: boolean) {
@@ -91,10 +98,7 @@ export function useMeetingDateJump(request: { at: number; id?: string; direct?: 
     if (kind === 'empty' || kind === 'page') return
     if (kind === 'top') {
       handled.current = request
-      if (!root.scrollTop) return
-      reveal(0)
-      const heading = root.querySelector<HTMLElement>('h1')
-      if (heading) cleanup.current = landOnHeading(root, heading, 0)
+      cleanup.current = landOnTop(root, reveal)
       return
     }
     const section = root.querySelector<HTMLElement>('.meeting-history')

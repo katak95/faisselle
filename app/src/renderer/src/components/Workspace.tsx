@@ -50,9 +50,11 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
   const sidebarVisible = !collapsed || peek.open
   const sidebarLabel = collapsed ? t('Show sidebar') : t('Hide sidebar')
   const navigate = (next: string) => { if (peek.open) peek.dismiss(); go(next) }
-  // Choosing Meetings again while it's open returns the list to the newest meetings, like a tab bar.
+  // Only reselecting the visible list returns it to the newest meetings.
   const reselect = (next: string) => {
-    if (next !== '' || (route !== '' && route !== '/meetings')) return navigate(next)
+    const meetings = next === '' && (route === '' || route === '/meetings')
+    const sameFolder = next.startsWith('/folder/') && next === route
+    if (!meetings && !sameFolder) return navigate(next)
     if (peek.open) peek.dismiss()
     window.dispatchEvent(new Event('yogurt:meetings-top'))
   }
@@ -127,7 +129,7 @@ export function Workspace({ agendaJump, makeRoomForAgenda, calendarRevision, rou
           <div className="workspace-sidebar-body">
             <button className="workspace-search no-drag" data-testid="search-open" aria-label={t('Search')} title={`${t('Search')} (${keys('⌘K')})`} onClick={search}><Search className="flex-none" size={16} aria-hidden="true" /><span>{t('Search')}</span><kbd>{keys('⌘K')}</kbd></button>
             <nav aria-label={t('Workspace')}>{links.map(nav)}</nav>
-            <FoldersNav folders={folders} route={route} go={navigate} />
+            <FoldersNav folders={folders} route={route} go={reselect} />
           </div>
           <div className="workspace-sidebar-footer">
             <Announcements covered={setupOpen || recording?.kind === 'recording'} />

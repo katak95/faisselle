@@ -41,7 +41,8 @@ test('first reads have skeletons; a loaded transcript stays mounted across tabs'
     await expect(page.getByTestId('trash-none')).toHaveCount(0)
     await expect(page.getByTestId('trash-none')).toBeVisible()
     await page.getByTestId('nav-home').click()
-    await expect(page.getByTestId('meetings-loading')).toBeVisible()
+    // Meetings was read at launch: it comes back as it was left, with no skeleton while the slowed read is on its way.
+    expect(await page.getByTestId('meetings-loading').count()).toBe(0)
     await expect(page.getByTestId('new-note')).toBeVisible()
     await expect(heading).toBeVisible()
     const loadingHeading = await heading.elementHandle()

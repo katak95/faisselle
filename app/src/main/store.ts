@@ -118,6 +118,8 @@ const notTrashed = (col: string) => ` AND ${col} NOT IN (SELECT id FROM meetings
 const LIST_TIME = 'CASE WHEN event_id IS NOT NULL AND event_started_at IS NOT NULL THEN event_started_at ELSE started_at END'
 const FOLDER_COLS = `sp.*, (SELECT count(*) FROM folder_meetings x WHERE x.folder_id = sp.id${notTrashed('x.meeting_id')}) AS count,
   (SELECT max(m.started_at) FROM folder_meetings x JOIN meetings m ON m.id = x.meeting_id WHERE x.folder_id = sp.id AND m.trashed_at IS NULL) AS latest_at`
+/** the order folders are listed in: the chosen one, or by name until the first reorder */
+const FOLDER_ORDER = 'sp.position IS NULL, sp.position, sp.name COLLATE NOCASE, sp.created_at'
 /** a folder name: one line, trimmed, at most 200 characters; blank is no name */
 const folderName = (name: string) => name.replace(/\s+/g, ' ').trim().slice(0, 200)
 
@@ -183,6 +185,8 @@ function partsOf(snippet: string): SnippetPart[] {
 }
 const hitOf = (meetingId: string, parts: SnippetPart[]): SearchHit => ({ meetingId, parts, snippet: parts.map((p) => p.text).join('') })
 
+const segmentWords = (question: string) => [...new Set(question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || CJK.test(w)))]
+
 /** pairs of characters in each run (one character alone when that is all there is) */
 const pairsOf = (runs: string[]) => [...new Set(runs.flatMap((r) => (r.length < 2 ? [r] : Array.from({ length: r.length - 1 }, (_, i) => r.slice(i, i + 2)))))]
 
@@ -215,12 +219,15 @@ const COMPANION_SOURCES: Array<{ table: string; entity: string; id: string; upda
   { table: 'meetings', entity: 'meeting', id: 'id', update: 'title, started_at, ended_at, attendees, app, trashed_at, language' },
   { table: 'notes', entity: 'notes', id: 'meeting_id', update: 'mine, enhanced' },
   { table: 'segments', entity: 'segments', id: 'meeting_id', update: 'start_ms, end_ms, text, speaker, hidden' },
-  { table: 'folders', entity: 'folder', id: 'id', update: 'name' },
+  { table: 'folders', entity: 'folder', id: 'id', update: 'name, icon, color, position' },
   { table: 'folder_meetings', entity: 'folderMembers', id: 'folder_id', update: 'folder_id, meeting_id' },
   { table: 'people', entity: 'people', id: 'email', update: 'display_name' },
 ]
 /** Raise when the triggers change: a database with an older set gets them made again. */
-const COMPANION_TRIGGERS = 1
+const COMPANION_TRIGGERS = 2
+/** Every folder there is, logged again */
+const LOG_ALL_FOLDERS = `DELETE FROM companion_changes WHERE entity = 'folder' AND entity_id IN (SELECT id FROM folders);
+  INSERT INTO companion_changes (entity, entity_id, at) SELECT 'folder', id, CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM folders;`
 function companionTables(db: DatabaseSync) {
   // one transaction: a crash between making the log and filling it would leave old history out for good
   db.exec('BEGIN')
@@ -243,6 +250,13 @@ function companionTables(db: DatabaseSync) {
           CREATE TRIGGER companion_${s.table}_ad AFTER DELETE ON ${s.table} BEGIN ${log(s.entity, `old.${s.id}`)} END;
           CREATE TRIGGER companion_${s.table}_au AFTER UPDATE OF ${s.update} ON ${s.table} BEGIN ${log(s.entity, `old.${s.id}`)} ${log(s.entity, `new.${s.id}`)} END;`)
       }
+      // a folder's record says where it comes in the list, and one made, renamed or deleted moves the others: they all
+      // go out again, so a phone never holds two at one place (a reorder writes every folder's place itself)
+      db.exec(`CREATE TRIGGER companion_folders_order_ai AFTER INSERT ON folders BEGIN ${LOG_ALL_FOLDERS} END;
+        CREATE TRIGGER companion_folders_order_ad AFTER DELETE ON folders BEGIN ${LOG_ALL_FOLDERS} END;
+        CREATE TRIGGER companion_folders_order_au AFTER UPDATE OF name ON folders BEGIN ${LOG_ALL_FOLDERS} END;`)
+      // the first triggers logged a folder's name only: the folders already here go out once with their look and place
+      if (!fresh && !(Number(version) >= 2)) db.exec(LOG_ALL_FOLDERS)
       db.prepare("INSERT OR REPLACE INTO companion_meta (key, value) VALUES ('triggers', ?)").run(String(COMPANION_TRIGGERS))
     }
     // a database from before the log: everything in it is new to a phone
@@ -332,6 +346,11 @@ export class Store {
     if (!folderCols.includes('icon')) this.db.exec("ALTER TABLE folders ADD COLUMN icon TEXT NOT NULL DEFAULT 'folder'")
     if (!folderCols.includes('color')) this.db.exec("ALTER TABLE folders ADD COLUMN color TEXT NOT NULL DEFAULT 'default'")
     if (!folderCols.includes('position')) this.db.exec('ALTER TABLE folders ADD COLUMN position INTEGER')
+    // when its name, and its look (icon and colour), were last changed: what settles an edit made on a phone as well.
+    // A folder from before these were kept has had both since it was made, as far as anyone can tell
+    for (const name of ['name_changed_at', 'appearance_changed_at']) {
+      if (!folderCols.includes(name)) this.db.exec(`ALTER TABLE folders ADD COLUMN ${name} INTEGER; UPDATE folders SET ${name} = created_at`)
+    }
     // notes tables made before "edited" existed (the developers' own copies) get it added
     const cols = (this.db.prepare('PRAGMA table_info(notes)').all() as Row[]).map((r) => String(r.name))
     if (!cols.includes('edited')) this.db.exec('ALTER TABLE notes ADD COLUMN edited INTEGER NOT NULL DEFAULT 0')
@@ -363,6 +382,8 @@ export class Store {
     if (!meetingCols.includes('duration_ms')) this.db.exec('ALTER TABLE meetings ADD COLUMN duration_ms INTEGER')
     if (!meetingCols.includes('language')) this.db.exec('ALTER TABLE meetings ADD COLUMN language TEXT')
     if (!meetingCols.includes('trashed_at')) this.db.exec('ALTER TABLE meetings ADD COLUMN trashed_at INTEGER')
+    // Folder counts can read the ids in Trash without scanning every meeting.
+    this.db.exec('CREATE INDEX IF NOT EXISTS meetings_trashed ON meetings(trashed_at, id) WHERE trashed_at IS NOT NULL')
     // Existing notes and older backups have no attendee edit history, including lists cleared by hand.
     if (!meetingCols.includes('keep_attendees')) this.db.exec('ALTER TABLE meetings ADD COLUMN keep_attendees INTEGER NOT NULL DEFAULT 1')
     if (!meetingCols.includes('title_source')) {
@@ -611,6 +632,11 @@ export class Store {
   meetingForEvent(eventId: string): Meeting | undefined {
     const r = this.db.prepare('SELECT * FROM meetings WHERE event_id = ? AND trashed_at IS NULL ORDER BY started_at DESC, rowid DESC LIMIT 1').get(eventId) as Row | undefined
     return r ? this.readMeeting(r) : undefined
+  }
+  /** the finished ones among the newest meetings not in the Trash, newest first: their ids, and nothing else is read of them */
+  finishedIds(limit: number): string[] {
+    return (this.db.prepare(`SELECT id FROM (SELECT id, state, started_at, rowid AS n FROM meetings WHERE trashed_at IS NULL ORDER BY started_at DESC, rowid DESC LIMIT ?)
+      WHERE state IN ('stopped', 'done') ORDER BY started_at DESC, n DESC`).all(limit) as Row[]).map(r => String(r.id))
   }
   meetings({ before, limit }: { before?: number; limit: number }): Meeting[] {
     const rows = before == null
@@ -900,6 +926,14 @@ export class Store {
         .all(...args, limit, options.offset ?? 0)
       return { hits: rows.map(r => hitOf(String(r.id), [])), total }
     }
+    const matches = this.searchMatches(q, options, folder)
+    const start = options.offset ?? 0
+    return { hits: matches.slice(start, start + limit).map(m => m.read()), total: matches.length }
+  }
+
+  /** Ranked meetings. Only read a snippet if the caller actually needs to show it. */
+  searchMatches(q: string, options: SearchOptions & Omit<MeetingSearch, 'text'>, folder?: string) {
+    const folders = options.folders?.length ? options.folders : folder ? [folder] : []
     const { meetingCounts, resolve } = searchPeopleIndex(this.db)
     const parsedPeople = options.field ? { text: q, matches: [] } : matchSearchPeople(q, [...meetingCounts.keys()], options.people, options)
     const people = [...(options.people ?? []), ...parsedPeople.matches.map(m => m.person)].map(resolve)
@@ -910,7 +944,7 @@ export class Store {
     const date = options.date && parsed.date
       ? { start: Math.max(options.date.start, parsed.date.start), end: Math.min(options.date.end, parsed.date.end) }
       : options.date ?? parsed.date
-    if (!words.length && !date && !people.length && !options.companies?.length) return { hits: [], total: 0 }
+    if (!words.length && !date && !people.length && !options.companies?.length) return []
     const inScope = (col: string) => notTrashed(col)
       + (!folders.length ? '' : ` AND ${col} IN (SELECT meeting_id FROM folder_meetings WHERE folder_id IN (SELECT value FROM json_each(?)))`)
       + (date ? ` AND ${col} IN (SELECT id FROM meetings WHERE ${LIST_TIME} >= ? AND ${LIST_TIME} < ?)` : '')
@@ -977,8 +1011,7 @@ export class Store {
     const matches = [...found].filter(([, hit]) => hit.scores.every(s => s > 0))
     // The metadata scan supplies newest first (then ID) within each stable tier.
     if (!options.newest) matches.sort((a, b) => a[1].tier - b[1].tier)
-    const start = options.offset ?? 0
-    const hits = matches.slice(start, start + limit).map(([id, { scores, passage }]) => {
+    const read = ([id, { scores, passage }]: typeof matches[number]): SearchHit => {
       let parts: SnippetPart[] = []
       if (passage) {
         const { source, term, pairs } = passage
@@ -989,8 +1022,8 @@ export class Store {
         if (row) parts = pairs ? around(String(row.snippet), pairs) : partsOf(String(row.snippet))
       }
       return { ...hitOf(id, parts), confident: scores.every(s => s >= 29), snippetField: passage?.source.field }
-    })
-    return { hits, total: matches.length }
+    }
+    return matches.map(m => ({ meetingId: m[0], read: () => read(m) }))
   }
 
   /**
@@ -1000,7 +1033,7 @@ export class Store {
    * characters come after, most pairs first.
    */
   segmentHits(meetingId: string, question: string, limit = 200, speakers: string[] = []): number[] {
-    const words = [...new Set(question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || CJK.test(w)))]
+    const words = segmentWords(question)
     const bySpeaker = speakers.length ? ` AND s.speaker IN (${speakers.map(() => '?').join(',')})` : ''
     if (!words.length) return speakers.length ? (this.db.prepare(`SELECT s.id FROM segments s WHERE s.meeting_id = ? AND s.hidden = 0${bySpeaker} ORDER BY s.start_ms, s.id LIMIT ?`).all(meetingId, ...speakers, limit) as Row[]).map(r => Number(r.id)) : []
     const found = (this.db.prepare(`SELECT s.id AS id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
@@ -1014,6 +1047,40 @@ export class Store {
       .map((r) => ({ id: Number(r.id), n: pairs.filter((p) => String(r.text).includes(p)).length }))
       .filter((x) => x.n && !seen.has(x.id)).sort((a, b) => b.n - a.n)
     return [...found, ...scored.map((x) => x.id)].slice(0, limit)
+  }
+
+  /** Rank the question once across the candidate meetings. Keep the best lines of each in transcript order. */
+  searchLines(ids: string[], question: string, speakers: string[], limit: number) {
+    const lines = new Map<string, Segment[]>()
+    const words = segmentWords(question)
+    if (!ids.length || !words.length && !speakers.length) return lines
+    // Speaker-only reads and character pairs have their own ordering in segmentHits.
+    if (!words.length || CJK.test(question)) {
+      let count = 0
+      for (const id of ids) {
+        const hits = new Set(this.segmentHits(id, question, limit, speakers))
+        if (hits.size) lines.set(id, this.segments(id).filter(s => hits.has(s.id)))
+        count += hits.size
+        if (speakers.length && count >= limit) break
+      }
+      return lines
+    }
+    const bySpeaker = speakers.length ? ' AND s.speaker IN (SELECT value FROM json_each(?))' : ''
+    const ranked = this.db.prepare(`SELECT s.* FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
+      WHERE segments_fts MATCH ? AND s.hidden = 0 AND s.meeting_id IN (SELECT value FROM json_each(?))${bySpeaker}
+      ORDER BY segments_fts.rank`)
+    const match = words.map(w => `"${w}"`).join(' OR ')
+    let full = 0
+    for (const r of ranked.iterate(match, JSON.stringify(ids), ...(speakers.length ? [JSON.stringify(speakers)] : []))) {
+      const id = String(r.meeting_id), kept = lines.get(id) ?? []
+      if (kept.length === limit) continue
+      kept.push(toSegment(r))
+      lines.set(id, kept)
+      if (kept.length === limit) full++
+      if (full === ids.length) break
+    }
+    for (const kept of lines.values()) kept.sort((a, b) => a.startMs - b.startMs || a.id - b.id)
+    return lines
   }
 
   /** A meeting's chat: each question and its answer, oldest first; stopped: the person stopped it partway */
@@ -1030,7 +1097,16 @@ export class Store {
 
   /** The chosen order, or alphabetical until the first reorder. */
   folders(): Folder[] {
-    return (this.db.prepare(`SELECT ${FOLDER_COLS} FROM folders sp ORDER BY sp.position IS NULL, sp.position, sp.name COLLATE NOCASE, sp.created_at`).all() as Row[]).map(toFolder)
+    return (this.db.prepare(`SELECT ${FOLDER_COLS} FROM folders sp ORDER BY ${FOLDER_ORDER}`).all() as Row[]).map(toFolder)
+  }
+  /** where a folder comes in that order, from 0 (-1: no such folder) */
+  folderPosition(id: string): number {
+    return (this.db.prepare(`SELECT sp.id FROM folders sp ORDER BY ${FOLDER_ORDER}`).all() as Row[]).findIndex((r) => r.id === id)
+  }
+  /** when its name and its look were last changed (when it was made, for a row that never had them written) */
+  folderChangedAt(id: string): { name: number; appearance: number } | undefined {
+    const r = this.db.prepare('SELECT COALESCE(name_changed_at, created_at) AS name, COALESCE(appearance_changed_at, created_at) AS appearance FROM folders WHERE id = ?').get(id) as Row | undefined
+    return r && { name: Number(r.name), appearance: Number(r.appearance) }
   }
   reorderFolders(ids: string[]): boolean {
     const current = this.folders().map(f => f.id)
@@ -1048,18 +1124,21 @@ export class Store {
     const r = this.db.prepare(`SELECT ${FOLDER_COLS} FROM folders sp WHERE sp.id = ?`).get(id) as Row | undefined
     return r ? toFolder(r) : undefined
   }
-  createFolder(name: string, appearance: FolderAppearance = DEFAULT_FOLDER_APPEARANCE): Folder {
-    const s = { id: randomUUID(), name: folderName(name), createdAt: Date.now(), count: 0, icon: appearance.icon, color: appearance.color }
-    this.db.prepare('INSERT INTO folders (id, name, created_at, icon, color, position) VALUES (?, ?, ?, ?, ?, (SELECT MAX(position) + 1 FROM folders))').run(s.id, s.name, s.createdAt, s.icon, s.color)
+  /** made: a folder that was made elsewhere (a phone), with the id it has there and when it was made */
+  createFolder(name: string, appearance: FolderAppearance = DEFAULT_FOLDER_APPEARANCE, made?: { id: string; at: number }): Folder {
+    const s = { id: made?.id ?? randomUUID(), name: folderName(name), createdAt: made?.at ?? Date.now(), count: 0, icon: appearance.icon, color: appearance.color }
+    this.db.prepare(`INSERT INTO folders (id, name, created_at, icon, color, position, name_changed_at, appearance_changed_at)
+      VALUES (?, ?, ?, ?, ?, (SELECT MAX(position) + 1 FROM folders), ?, ?)`).run(s.id, s.name, s.createdAt, s.icon, s.color, s.createdAt, s.createdAt)
     return s
   }
-  setFolderAppearance(id: string, appearance: FolderAppearance) {
-    this.db.prepare('UPDATE folders SET icon = ?, color = ? WHERE id = ?').run(appearance.icon, appearance.color, id)
+  /** at: when the person chose it (now, unless it was chosen on a phone earlier); the look it already has is no change */
+  setFolderAppearance(id: string, appearance: FolderAppearance, at: number = Date.now()) {
+    this.db.prepare('UPDATE folders SET icon = ?, color = ?, appearance_changed_at = ? WHERE id = ? AND (icon <> ? OR color <> ?)').run(appearance.icon, appearance.color, at, id, appearance.icon, appearance.color)
   }
-  /** a blank name keeps the one it had */
-  renameFolder(id: string, name: string) {
+  /** a blank name keeps the one it had; at: as for the look, and the name it already has is no change */
+  renameFolder(id: string, name: string, at: number = Date.now()) {
     const n = folderName(name)
-    if (n) this.db.prepare('UPDATE folders SET name = ? WHERE id = ?').run(n, id)
+    if (n) this.db.prepare('UPDATE folders SET name = ?, name_changed_at = ? WHERE id = ? AND name <> ?').run(n, at, id, n)
   }
   /** The folder goes; its meetings stay where they are (only the links go, by ON DELETE CASCADE) */
   deleteFolder(id: string) { this.db.prepare('DELETE FROM folders WHERE id = ?').run(id) }

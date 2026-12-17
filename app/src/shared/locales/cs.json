@@ -759,6 +759,7 @@
   "Transcribing…": "Přepisování…",
   "Waiting for the speech model": "Čekání na model řeči",
   "Waiting for recording to stop": "Čeká se na zastavení nahrávání",
+  "Waiting for dictation to finish": "Čeká se na dokončení diktování",
   "This audio format is not supported.": "Tento zvukový formát není podporován.",
   "Faisselle couldn't read this audio file.": "Faisselle nemohl přečíst tento zvukový soubor.",
   "Faisselle couldn't transcribe this file.": "Faisselle nemohl přepsat tento soubor.",
@@ -1312,5 +1313,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "V {settings} vyberte pro klávesu glóbu „Nedělat nic“.",
   "Keyboard settings": "nastavení klávesnice",
   "Turn on Faisselle": "Zapněte Faisselle",
-  "If it’s missing, drag the icon into the list.": "Pokud v seznamu chybí, přetáhněte do něj ikonu."
+  "If it’s missing, drag the icon into the list.": "Pokud v seznamu chybí, přetáhněte do něj ikonu.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Pokud váš iPhone tento počítač nenajde, nastavte v nastavení Windows tuto Wi-Fi jako soukromou síť a povolte Faisselle v bráně Windows Firewall."
 }

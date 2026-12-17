@@ -200,6 +200,22 @@ it.each(['', 'cobalt'])('requires all picked people, agrees with the palette and
   expect(call('search:page', { text: '', folders: [first.id, second.id] })).toMatchObject({ total: 4 })
 })
 
+it('counts meetings for people at personal mail providers without offering those domains as companies', () => {
+  const guest = { name: 'Guest One', email: 'one@GmAiL.com' }
+  const other = { name: 'Guest Two', email: 'two@Mail.Yahoo.Co.Uk' }
+  const work = { name: 'Guest Three', email: 'three@studio.example' }
+  const meetings = [[guest], [guest, other], [guest, work], [work]]
+  meetings.forEach((attendees, i) => store.updateMeeting(make(i).id, { attendees }))
+  expect(call('search:companies')).toEqual([{ domain: 'studio.example', count: 2 }])
+  const person = { ...guest, email: 'one@gmail.com' }
+  expect(call('search:people-with-counts')).toContainEqual({ ...person, count: 3 })
+  expect(call('search:page', { text: '', people: [person] })).toMatchObject({ total: 3 })
+  expect(call('search:page', { text: '', companies: ['studio.example'] })).toMatchObject({ total: 2 })
+  for (const domain of ['gmail.com', 'mail.yahoo.co.uk']) {
+    expect(call('search:page', { text: '', companies: [domain] })).toEqual({ total: 0, results: [] })
+  }
+})
+
 it('orders company domains by distinct live meetings, then alphabetically', () => {
   const a = { name: 'Avery', email: 'avery@alpha.example' }, b = { name: 'Blair', email: 'blair@beta.example' }
   const add = (at: number, attendees: { name: string; email: string | null }[]) => { const m = make(at); store.updateMeeting(m.id, { attendees }); return m }

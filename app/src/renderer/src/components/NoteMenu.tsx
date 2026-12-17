@@ -67,7 +67,7 @@ export function NoteMenu({ recordingActions, transcription, recording, savePendi
       {presence.value === 'rewrite' ? (
         <PopupLayer anchor={button}>
         <div ref={mountMenu} key="rewrite" role="dialog" data-testid="note-regenerate" aria-label={hasSummary ? t('Regenerate summary') : t('Generate summary')}
-          aria-describedby={edited ? 'note-rewrite-description' : undefined} {...presence.props} data-anchor="end"
+          {...presence.props} data-anchor="end"
           className="menu-entry summary-regenerate" onKeyDown={(e) => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close() } }}>
           <RegenerateForm active={rewriteOpen} hasSummary={hasSummary} edited={edited} disabled={!generation || !!generation.reason}
             onClose={close} onSubmit={(note) => { if (!generation || generation.reason) return; close(); onWriteAgain(note) }} />

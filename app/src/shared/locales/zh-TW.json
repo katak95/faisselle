@@ -682,6 +682,7 @@
   "Transcribing…": "正在轉錄…",
   "Waiting for the speech model": "正在等待語音模型",
   "Waiting for recording to stop": "正在等待錄音停止",
+  "Waiting for dictation to finish": "正在等待聽寫完成",
   "This audio format is not supported.": "不支援此音訊格式。",
   "Faisselle couldn't read this audio file.": "Faisselle 無法讀取此音訊檔案。",
   "Faisselle couldn't transcribe this file.": "Faisselle 無法轉錄此檔案。",
@@ -1175,5 +1176,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "在{settings}中，將地球儀鍵設為「不執行任何動作」。",
   "Keyboard settings": "鍵盤設定",
   "Turn on Faisselle": "開啟 Faisselle",
-  "If it’s missing, drag the icon into the list.": "若列表中沒有 Faisselle，請將圖像拖入列表。"
+  "If it’s missing, drag the icon into the list.": "若列表中沒有 Faisselle，請將圖像拖入列表。",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "如果你的 iPhone 找不到這台電腦，請在 Windows 設定中把這個 Wi-Fi 設為私人網路，並在 Windows 防火牆中允許 Faisselle。"
 }

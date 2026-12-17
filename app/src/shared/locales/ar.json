@@ -785,6 +785,7 @@
   "Transcribing…": "جارٍ نسخ الصوت…",
   "Waiting for the speech model": "بانتظار نموذج الكلام",
   "Waiting for recording to stop": "بانتظار توقف التسجيل",
+  "Waiting for dictation to finish": "بانتظار انتهاء الإملاء",
   "This audio format is not supported.": "صيغة الصوت هذه غير مدعومة.",
   "Faisselle couldn't read this audio file.": "تعذّر على Faisselle قراءة ملف الصوت هذا.",
   "Faisselle couldn't transcribe this file.": "تعذّر على Faisselle نسخ هذا الملف.",
@@ -1334,5 +1335,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "في {settings}، اضبط مفتاح الكرة الأرضية على «عدم القيام بأي شيء».",
   "Keyboard settings": "إعدادات لوحة المفاتيح",
   "Turn on Faisselle": "فعّل Faisselle",
-  "If it’s missing, drag the icon into the list.": "إذا لم يظهر، فاسحب الأيقونة إلى القائمة."
+  "If it’s missing, drag the icon into the list.": "إذا لم يظهر، فاسحب الأيقونة إلى القائمة.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "إذا لم يجد iPhone هذا الكمبيوتر، فاجعل شبكة Wi-Fi هذه شبكة خاصة في إعدادات Windows، واسمح لـ Faisselle بالمرور عبر جدار حماية Windows."
 }

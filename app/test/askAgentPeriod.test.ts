@@ -19,7 +19,7 @@ function rig(n: number, long = false) {
   }
   const ids = Array.from({ length: n }, (_, i) => add(`Workshop ${i}`, stamp(23 + i % 3), `Workshop ${i} approved a paper guide. ` + (long ? 'The team checked the draft. '.repeat(500) : '') + (i === 5 ? '\nQuestion from the meeting: What is the delivery checklist badge code?' : '')))
   const outside = [add('Sunday night', stamp(22, 23, 59), 'Do not include this.'), add('Next Monday', stamp(30, 0), 'Do not include this.')]
-  const tools = createAskTools({ store, library: new Library(store.db), indexer: { ensure() {}, vectors: vi.fn() }, embedder: { ready: () => false, query: vi.fn() } }, { now, locale: 'en-GB' })
+  const tools = createAskTools({ store, library: new Library(store.db), indexer: { async ensure() {}, vectors: vi.fn() }, embedder: { ready: () => false, query: vi.fn() } }, { now, locale: 'en-GB' })
   return { store, ids, outside, tools }
 }
 const initial = (history: Parameters<AgentModel['turn']>[0]['history']) => JSON.parse((history.find(h => h.type === 'user') as { text: string }).text.split('<initial_sources>\n')[1].split('\n</initial_sources>')[0])

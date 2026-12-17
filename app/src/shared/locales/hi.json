@@ -712,6 +712,7 @@
   "Transcribing…": "लिप्यंतरण हो रहा है…",
   "Waiting for the speech model": "स्पीच मॉडल की प्रतीक्षा में",
   "Waiting for recording to stop": "रिकॉर्डिंग रुकने का इंतज़ार है",
+  "Waiting for dictation to finish": "डिक्टेशन पूरा होने का इंतज़ार है",
   "This audio format is not supported.": "यह ऑडियो फ़ॉर्मैट समर्थित नहीं है।",
   "Faisselle couldn't read this audio file.": "Faisselle इस ऑडियो फ़ाइल को पढ़ नहीं सका।",
   "Faisselle couldn't transcribe this file.": "Faisselle इस फ़ाइल का लिप्यंतरण नहीं कर सका।",
@@ -1226,5 +1227,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "{settings} में ग्लोब कुंजी के लिए “कुछ न करें” चुनें।",
   "Keyboard settings": "कीबोर्ड सेटिंग्ज़",
   "Turn on Faisselle": "Faisselle चालू करें",
-  "If it’s missing, drag the icon into the list.": "अगर यह नहीं दिखता, तो आइकन को खींचकर सूची में डालें।"
+  "If it’s missing, drag the icon into the list.": "अगर यह नहीं दिखता, तो आइकन को खींचकर सूची में डालें।",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "अगर आपका iPhone इस कंप्यूटर को नहीं ढूंढ पा रहा, तो Windows सेटिंग में इस Wi-Fi को निजी नेटवर्क बनाएं और Windows फ़ायरवॉल में Faisselle को अनुमति दें।"
 }

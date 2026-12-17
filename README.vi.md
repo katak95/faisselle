@@ -256,4 +256,4 @@ Dữ liệu cuộc họp được giữ trên máy trừ khi bạn chia sẻ ghi
 
 ---
 
-Do [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) phát triển theo [giấy phép MIT](LICENSE).
+Do [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) phát triển theo [giấy phép MIT](LICENSE). Yogurt và logo của Yogurt là [nhãn hiệu](TRADEMARKS.md) của Frigade Inc.

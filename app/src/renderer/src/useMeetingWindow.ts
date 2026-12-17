@@ -15,11 +15,13 @@ type Source = {
 
 // Remember a row as well as the native offset. A recording can arrive while a note is open.
 let saved: ReadingPosition | undefined
+// The column is as wide when the list comes back, so its first layout is the one that was left.
+let lastWidth = 0
 
 /** The scrolling element owns one continuous document. Only its visible controls
  * and a buffer on either side need to be mounted. */
 export function useMeetingWindow({ root, rows, cards, failed, fetchAround }: Source, day: string) {
-  const [width, setWidth] = useState(0)
+  const [width, setWidth] = useState(lastWidth)
   const [span, setSpan] = useState<MeetingSpan>({ start: 0, end: 30 })
   const layout = useMemo(() => meetingLayout(rows ?? [], width), [rows, width, day])
   const { slots } = layout
@@ -50,7 +52,7 @@ export function useMeetingWindow({ root, rows, cards, failed, fetchAround }: Sou
     const measure = () => {
       const style = getComputedStyle(root)
       const space = root.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight)
-      setWidth(space < 360 ? 0 : space < 500 ? 360 : 500)
+      setWidth(lastWidth = space < 360 ? 0 : space < 500 ? 360 : 500)
     }
     measure()
     const resize = new ResizeObserver(measure)

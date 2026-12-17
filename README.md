@@ -255,4 +255,4 @@ Meeting data stays local unless you share a note; Faisselle goes online for mode
 
 ---
 
-Made by [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [MIT license](LICENSE).
+Made by [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [MIT license](LICENSE). Yogurt and its logo are [trademarks](TRADEMARKS.md) of Frigade Inc.

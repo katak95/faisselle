@@ -256,4 +256,4 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 ---
 
-開発は [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt)、ライセンスは [MIT ライセンス](LICENSE)です。
+開発は [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt)、ライセンスは [MIT ライセンス](LICENSE)です。Yogurt とそのロゴは Frigade Inc. の[商標](TRADEMARKS.md)です。

@@ -277,6 +277,7 @@
   "Transcribing…": "Transcribing…",
   "Waiting for the speech model": "Waiting for the speech model",
   "Waiting for recording to stop": "Waiting for recording to stop",
+  "Waiting for dictation to finish": "Waiting for dictation to finish",
   "Stop the recording first": "Stop the recording first",
   "This audio format is not supported.": "This audio format is not supported.",
   "Faisselle couldn't read this audio file.": "Faisselle couldn't read this audio file.",

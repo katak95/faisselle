@@ -255,4 +255,4 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 ---
 
-Yogurt створила команда [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [ліцензія MIT](LICENSE).
+Yogurt створила команда [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), [ліцензія MIT](LICENSE). Yogurt і його логотип — [торговельні марки](TRADEMARKS.md) Frigade Inc.

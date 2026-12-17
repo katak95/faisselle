@@ -431,3 +431,16 @@ it('translates the calendar lead countdown and provider action in all locales', 
     if (id !== 'en') expect(load(id)[key]).not.toBe(key)
   }
 })
+
+it('translates the reason a meeting waits for a dictation in every locale', () => {
+  const key = 'Waiting for dictation to finish'
+  expect(keys).toContain(key)
+  for (const { id } of LOCALES) {
+    const value = load(id)[key]
+    expect(value).toBeTypeOf('string')
+    expect(value).not.toBe('')
+    if (id !== 'en') expect(value).not.toBe(key)
+    // not the wording of another wait
+    for (const other of ['Waiting', 'Waiting for recording to stop', 'Waiting for the speech model', 'Waiting for the summary…']) expect(value).not.toBe(load(id)[other])
+  }
+})

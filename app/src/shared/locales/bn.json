@@ -709,6 +709,7 @@
   "Transcribing…": "লিখিত রূপ তৈরি হচ্ছে…",
   "Waiting for the speech model": "স্পিচ মডেলের অপেক্ষায়",
   "Waiting for recording to stop": "রেকর্ডিং থামার অপেক্ষায়",
+  "Waiting for dictation to finish": "ডিকটেশন শেষ হওয়ার অপেক্ষায়",
   "This audio format is not supported.": "এই অডিও ফরম্যাট সমর্থিত নয়।",
   "Faisselle couldn't read this audio file.": "Faisselle এই অডিও ফাইলটি পড়তে পারেনি।",
   "Faisselle couldn't transcribe this file.": "Faisselle এই ফাইলের লিখিত রূপ তৈরি করতে পারেনি।",
@@ -1211,5 +1212,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "{settings} গ্লোব কী-এর জন্য «কিছুই করবেন না» বেছে নিন।",
   "Keyboard settings": "কীবোর্ড সেটিংসে",
   "Turn on Faisselle": "Faisselle চালু করুন",
-  "If it’s missing, drag the icon into the list.": "তালিকায় না থাকলে আইকনটি টেনে সেখানে রাখুন।"
+  "If it’s missing, drag the icon into the list.": "তালিকায় না থাকলে আইকনটি টেনে সেখানে রাখুন।",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "আপনার iPhone যদি এই কম্পিউটারটি খুঁজে না পায়, তাহলে Windows সেটিংসে এই Wi-Fi-কে প্রাইভেট নেটওয়ার্ক করুন এবং Windows ফায়ারওয়ালে Faisselle-কে অনুমতি দিন।"
 }

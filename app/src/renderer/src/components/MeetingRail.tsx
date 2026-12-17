@@ -6,7 +6,7 @@ import { railBuckets, railStart, type MeetingRail as Rail } from '../../../share
 import { visibleFocus } from '../focusNavigation'
 import { useLanguage } from '../i18n'
 import { useReducedMotion } from '../motion'
-import { fullTicks, monthLabel, RAIL_CARD_MS, RAIL_TIMING, railActivity, railCard, railKey, railVisible, railWindow, TICK_PITCH, tickName, ticksOnScreen, tickStep, railWeekStart } from '../meetingRail'
+import { fullTicks, monthLabel, RAIL_CARD_MS, RAIL_TIMING, railActivity, railCard, railMovement, railKey, railVisible, railWindow, TICK_PITCH, tickName, ticksOnScreen, tickStep, railWeekStart } from '../meetingRail'
 
 type ListDays = { month: number; labelled: boolean; first: number; last: number; top: number; bottom: number; listHeight: number; screen: number; outset: number }
 type RailProps = {
@@ -191,7 +191,8 @@ function MeetingRail({ rail, weekStart, days, root, day, failed, onJump, activit
     const reset = () => { activity.hold('pointer', false); release(); close() }
     const listeners = new AbortController()
     const options = { passive: true, signal: listeners.signal }
-    root.addEventListener('scroll', () => { activity.scroll(); scrolled() }, options)
+    const moved = railMovement(root.scrollTop)
+    root.addEventListener('scroll', () => { if (moved(root.scrollTop)) { activity.scroll(); scrolled() } }, options)
     root.addEventListener('meetingjump', scrolled, options)
     column.addEventListener('wheel', scrolled, options)
     root.addEventListener('pointerenter', trackPointer, options)

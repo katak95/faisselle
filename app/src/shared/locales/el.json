@@ -727,6 +727,7 @@
   "Transcribing…": "Απομαγνητοφώνηση…",
   "Waiting for the speech model": "Αναμονή για το μοντέλο ομιλίας",
   "Waiting for recording to stop": "Αναμονή για διακοπή της ηχογράφησης",
+  "Waiting for dictation to finish": "Αναμονή για ολοκλήρωση της υπαγόρευσης",
   "This audio format is not supported.": "Αυτή η μορφή ήχου δεν υποστηρίζεται.",
   "Faisselle couldn't read this audio file.": "Το Faisselle δεν μπόρεσε να διαβάσει αυτό το αρχείο ήχου.",
   "Faisselle couldn't transcribe this file.": "Το Faisselle δεν μπόρεσε να απομαγνητοφωνήσει αυτό το αρχείο.",
@@ -1256,5 +1257,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Στις {settings}, επιλέξτε «Καμία ενέργεια» για το πλήκτρο υδρογείου.",
   "Keyboard settings": "ρυθμίσεις πληκτρολογίου",
   "Turn on Faisselle": "Ενεργοποιήστε το Faisselle",
-  "If it’s missing, drag the icon into the list.": "Αν λείπει, σύρετε το εικονίδιο στη λίστα."
+  "If it’s missing, drag the icon into the list.": "Αν λείπει, σύρετε το εικονίδιο στη λίστα.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Αν το iPhone σου δεν βρίσκει αυτόν τον υπολογιστή, κάνε αυτό το Wi-Fi ιδιωτικό δίκτυο στις ρυθμίσεις των Windows και επίτρεψε το Faisselle στο Τείχος προστασίας των Windows."
 }

@@ -256,4 +256,4 @@ Les données de vos réunions restent sur votre ordinateur, sauf si vous partage
 
 ---
 
-Développé par [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), sous [licence MIT](LICENSE).
+Développé par [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), sous [licence MIT](LICENSE). Yogurt et son logo sont des [marques](TRADEMARKS.md) de Frigade Inc.

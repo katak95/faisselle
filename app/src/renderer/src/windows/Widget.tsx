@@ -159,9 +159,8 @@ export function RecordingNotch({ view, time, layout }: RecordingProps) {
     '--compact-height': pill.height + 'px',
     '--open-height': height + 'px', '--compact-sx': pill.width / open.width, '--compact-sy': pill.height / height,
   } as CSSProperties
-  return <section className="recording-notch" style={vars} data-open={hover.open} data-testid="recording-notch"
+  const panel = <section className="recording-notch" style={vars} data-open={hover.open} data-testid="recording-notch"
     data-state={stopping ? 'stopping' : view.paused ? 'paused' : muted ? 'muted' : 'recording'} aria-label={t('Recording {title}', { title: view.title })}
-    onMouseMove={e => hover.pointer(e.clientX, e.clientY)} onMouseLeave={() => hover.pointer(-1, -1)}
     onFocus={e => { if (e.target.matches(':focus-visible')) hover.focus(true) }}
     onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) hover.focus(false) }}>
     <div ref={card} className="notch-shape" aria-hidden="true" />
@@ -192,6 +191,10 @@ export function RecordingNotch({ view, time, layout }: RecordingProps) {
       </div>}
     </div>}
   </section>
+  // Forwarded movement in the transparent window wakes hit testing before the pointer reaches the clip.
+  return <div className="h-full" onMouseMove={e => hover.pointer(e.clientX, e.clientY)} onMouseLeave={() => hover.pointer(-1, -1)}>
+    {panel}
+  </div>
 }
 
 const RECENT_LINES = 80

@@ -98,12 +98,11 @@ export class Debounce {
 }
 
 type Entry = { name: string; stem: string; hash: string; audio?: AudioCopies; folders?: string[] }
-type Index = { folder?: string; cursor: number; files: Record<string, Entry> }
+/** names: each folder's name as the files last had it, by folder id */
+type Index = { folder?: string; cursor: number; files: Record<string, Entry>; names: Record<string, string> }
 export type AutoExportStatus = { failed: boolean }
 
 const ENTITIES = new Set(['meeting', 'notes', 'segments'])
-/** logged under the folder's id: a new name, or a meeting put in or taken out */
-const FOLDER_ENTITIES = new Set(['folder', 'folderMembers'])
 
 export function createAutoExporter(d: {
   store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'foldersOf' | 'folderMeetingIds'> & { db: DatabaseSync }
@@ -130,11 +129,14 @@ export function createAutoExporter(d: {
   let failed = false
   let running: Promise<unknown> = Promise.resolve()
 
+  /** every folder's name as it is now: where turning this on starts from */
+  const folderNames = (): Record<string, string> => Object.fromEntries(d.store.db.prepare('SELECT id, name FROM folders').all().map((r) => [String(r.id), String(r.name)]))
   const load = (): Index => {
     try {
       const j = JSON.parse(readFileSync(d.indexFile, 'utf8'))
-      return { folder: typeof j.folder === 'string' ? j.folder : undefined, cursor: Number(j.cursor) || 0, files: j.files && typeof j.files === 'object' ? j.files : {} }
-    } catch { return { cursor: 0, files: {} } }
+      return { folder: typeof j.folder === 'string' ? j.folder : undefined, cursor: Number(j.cursor) || 0, files: j.files && typeof j.files === 'object' ? j.files : {},
+        names: j.names && typeof j.names === 'object' ? j.names : {} }
+    } catch { return { cursor: 0, files: {}, names: {} } }
   }
   let index = load()
   const save = () => {
@@ -149,7 +151,24 @@ export function createAutoExporter(d: {
   }
   /** a new folder starts with no files of ours */
   const forFolder = (folder: string) => {
-    if (index.folder !== folder) { index = { folder, cursor: index.cursor, files: {} }; save() }
+    if (index.folder !== folder) { index = { folder, cursor: index.cursor, files: {}, names: index.names }; save() }
+  }
+  /** the meetings in a folder now, and those whose file still names it */
+  const ofFolder = (id: string) => [...d.store.folderMeetingIds(id), ...Object.keys(index.files).filter((k) => index.files[k].folders?.includes(id))]
+  /**
+   * The meetings a logged folder reaches. It is logged for more than its name: its icon, colour and place in the list,
+   * and every folder again when one is made, renamed or deleted. The files carry only the names, so a folder whose
+   * name is the one last seen reaches none; a new name, or a folder that is gone, reaches them all.
+   */
+  const ofLoggedFolder = (id: string): string[] => {
+    const name = d.store.db.prepare('SELECT name FROM folders WHERE id = ?').get(id)?.name
+    const was = index.names[id]
+    if (name === undefined) delete index.names[id]
+    else index.names[id] = String(name)
+    if (name !== undefined && was === name) return []
+    // no name kept for it (an index from before they were kept, or a folder just made): its name may be new, and only
+    // a file already written can hold an old one, so those are looked at once and no other meeting is written for it
+    return name !== undefined && was === undefined ? ofFolder(id).filter((m) => index.files[m]) : ofFolder(id)
   }
 
   /** whose file this is: undefined when there is none, null when it isn't one of ours (or can't be read) */
@@ -277,6 +296,7 @@ export function createAutoExporter(d: {
       if (!folder) return
       forFolder(folder)
       index.cursor = head()
+      index.names = folderNames()
       waiting.clear(); retry.clear()
       save()
       setFailed(false)
@@ -294,9 +314,8 @@ export function createAutoExporter(d: {
         const rows = d.store.db.prepare('SELECT entity, entity_id FROM companion_changes WHERE seq > ? AND seq <= ?').all(index.cursor, top)
         for (const r of rows) {
           const entity = String(r.entity), id = String(r.entity_id)
-          // a folder's change reaches the meetings in it now, and those whose file still names it
-          const ids = ENTITIES.has(entity) ? [id] : !FOLDER_ENTITIES.has(entity) ? []
-            : [...d.store.folderMeetingIds(id), ...Object.keys(index.files).filter((k) => index.files[k].folders?.includes(id))]
+          // a meeting put into a folder or taken out reaches the folder's meetings; the folder itself only with a new name
+          const ids = ENTITIES.has(entity) ? [id] : entity === 'folderMembers' ? ofFolder(id) : entity === 'folder' ? ofLoggedFolder(id) : []
           for (const m of ids) { debounce.touch(m, now()); moved = true }
         }
         index.cursor = top

@@ -424,6 +424,97 @@ describe('createAutoExporter', () => {
     expect(head()).toContain('folders: []')
   })
 
+  describe('folder changes that are not a new name', () => {
+    const text = (title: string) => readFileSync(join(folder, `2026-03-07 0905 ${title}.md`), 'utf8')
+    /** two folders with a meeting each, both written */
+    const two = async (x: ReturnType<typeof make>) => {
+      const a = store.createFolder('Acme'), b = store.createFolder('Board')
+      const m1 = add('Plan'), m2 = add('Review')
+      store.addToFolder(a.id, m1.id); store.addToFolder(b.id, m2.id)
+      await settle(x)
+      return { a, b, m1, m2 }
+    }
+    /** the meetings looked at again from here on */
+    const looked = () => { const spy = vi.spyOn(store, 'meeting'); return () => [...new Set(spy.mock.calls.map((c) => c[0]))] }
+
+    it('a new colour or icon, and a new order, look at no meeting and write nothing', async () => {
+      const x = make(); x.start()
+      const { a, b } = await two(x)
+      const before = [text('Plan'), text('Review')], written = statSync(join(folder, '2026-03-07 0905 Plan.md')).mtimeMs
+      const seen = looked()
+      store.setFolderAppearance(a.id, { icon: 'rocket', color: 'teal' }); await settle(x)
+      store.reorderFolders([b.id, a.id]); await settle(x)
+      expect(seen()).toEqual([])
+      expect([text('Plan'), text('Review')]).toEqual(before)
+      expect(statSync(join(folder, '2026-03-07 0905 Plan.md')).mtimeMs).toBe(written)
+    })
+
+    it('a new name looks at that folder\'s meetings only, though every folder is logged again', async () => {
+      const x = make(); x.start()
+      const { a, m1 } = await two(x)
+      const review = text('Review')
+      const seen = looked()
+      store.renameFolder(a.id, 'Zenith'); await settle(x)
+      expect(seen()).toEqual([m1.id])
+      expect(text('Plan')).toContain('folders:\n  - Zenith')
+      expect(text('Review')).toBe(review)
+      // the same name again is no new name
+      store.setFolderAppearance(a.id, { icon: 'star', color: 'amber' }); await settle(x)
+      expect(seen()).toEqual([m1.id])
+    })
+
+    it('a new folder with no meetings looks at none, and a deleted one only at the meetings it held', async () => {
+      const x = make(); x.start()
+      const { b, m2 } = await two(x)
+      const seen = looked()
+      store.createFolder('Aardvark'); await settle(x)
+      expect(seen()).toEqual([])
+      store.deleteFolder(b.id); await settle(x)
+      expect(seen()).toEqual([m2.id])
+      expect(text('Review')).toContain('folders: []')
+      expect(text('Plan')).toContain('folders:\n  - Acme')
+    })
+
+    it('an index from before names were kept looks once at the files it wrote, rewrites only one whose folder was renamed, then stays quiet', async () => {
+      const file = join(root, 'yogurt.db')
+      store = openStore(file)
+      const a = store.createFolder('Acme'), b = store.createFolder('Board')
+      // in a folder since before this was turned on, and never written
+      const early = add('Early'), m1 = add('Plan'), m2 = add('Review')
+      store.addToFolder(a.id, early.id); store.addToFolder(a.id, m1.id); store.addToFolder(b.id, m2.id)
+      let x = make(); x.start()
+      store.setNotes(m1.id, { mine: 'plan' }); store.setNotes(m2.id, { mine: 'review' }); await settle(x)
+      expect(text('Plan')).toContain('folders:\n  - Acme')
+      const indexFile = join(root, 'auto-export.json')
+      const { names, ...old } = JSON.parse(readFileSync(indexFile, 'utf8'))
+      expect(names).toEqual({ [a.id]: 'Acme', [b.id]: 'Board' })
+      writeFileSync(indexFile, JSON.stringify(old))
+      // renamed just before quitting, so the earlier version never wrote it out
+      store.renameFolder(a.id, 'Zenith')
+      const review = text('Review'), written = statSync(join(folder, '2026-03-07 0905 Review.md')).mtimeMs
+      // as that version left the database: opening it logs every folder again
+      store.db.prepare("UPDATE companion_meta SET value = '1' WHERE key = 'triggers'").run()
+      store.close()
+      store = openStore(file)
+      x = make()
+      const spy = vi.spyOn(store, 'meeting')
+      await settle(x)
+      expect(spy.mock.calls.map((c) => c[0]).sort()).toEqual([m1.id, m2.id].sort())
+      expect(text('Plan')).toContain('folders:\n  - Zenith')
+      expect(text('Review')).toBe(review)
+      expect(statSync(join(folder, '2026-03-07 0905 Review.md')).mtimeMs).toBe(written)
+      expect(files()).toEqual(['2026-03-07 0905 Plan.md', '2026-03-07 0905 Review.md'])
+      // the names are kept now: a new colour and a new order look at nothing
+      store.setFolderAppearance(a.id, { icon: 'rocket', color: 'teal' }); await settle(x)
+      store.reorderFolders(store.folders().map((f) => f.id).reverse()); await settle(x)
+      expect(spy.mock.calls).toHaveLength(2)
+      x = make()
+      store.setFolderAppearance(a.id, { icon: 'star', color: 'amber' }); await settle(x)
+      expect(spy.mock.calls).toHaveLength(2)
+      store.close()
+    })
+  })
+
   describe('with recordings saved too', () => {
     const note = (name: string) => readFileSync(join(folder, name), 'utf8')
     beforeEach(() => { recordings = join(root, 'meetings') })

@@ -28,6 +28,11 @@ export function railActivity(show: (visible: boolean) => void) {
   }
 }
 
+/** A list comes back at the place it was left before the rail can listen. The scroll event that reports that place is not movement. */
+export function railMovement(top: number) {
+  return (next: number) => next !== top && (top = next, true)
+}
+
 /** Like search, follow the device's regional week even if the person chose a different language for the app. */
 export function railWeekStart(lang: string, locale = globalThis.navigator?.language): number {
   return weekStartsOn(locale || lang)

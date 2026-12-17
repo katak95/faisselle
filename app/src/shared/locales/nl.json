@@ -724,6 +724,7 @@
   "Transcribing…": "Transcriberen…",
   "Waiting for the speech model": "Wachten op het spraakmodel",
   "Waiting for recording to stop": "Wachten tot de opname stopt",
+  "Waiting for dictation to finish": "Wachten tot het dicteren klaar is",
   "This audio format is not supported.": "Dit audioformaat wordt niet ondersteund.",
   "Faisselle couldn't read this audio file.": "Faisselle kon dit audiobestand niet lezen.",
   "Faisselle couldn't transcribe this file.": "Faisselle kon dit bestand niet transcriberen.",
@@ -1253,5 +1254,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "Kies in de {settings} ‘Doe niets’ voor de wereldboltoets.",
   "Keyboard settings": "toetsenbordinstellingen",
   "Turn on Faisselle": "Schakel Faisselle in",
-  "If it’s missing, drag the icon into the list.": "Ontbreekt Faisselle? Sleep het pictogram naar de lijst."
+  "If it’s missing, drag the icon into the list.": "Ontbreekt Faisselle? Sleep het pictogram naar de lijst.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Vindt je iPhone deze computer niet? Maak dit wifi-netwerk een privénetwerk in de Windows-instellingen en laat Faisselle door Windows Firewall."
 }

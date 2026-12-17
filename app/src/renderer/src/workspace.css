@@ -18,6 +18,8 @@
   --titlebar-icon-top:calc(var(--titlebar-center) - var(--icon-button-size) / 2);
 }
 .workspace-sidebar-toggle { position:absolute;left:88px;top:var(--titlebar-icon-top);-webkit-app-region:no-drag; }
+/* Match the 31px from the last light to the toggle and keep the window bar clear of Back. */
+:root:not([data-chrome=overlay],[data-fullscreen]) .workspace:dir(ltr).sidebar-collapsed { --window-bar-min:119px; }
 .workspace:dir(rtl) .workspace-window-bar { width:var(--window-bar-min); }
 .workspace:dir(rtl).sidebar-collapsed .workspace-toolbar { left:0;right:0;padding-left:var(--window-bar-min);padding-right:24px; }
 .workspace [hidden] { display:none!important; }
@@ -280,6 +282,8 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 /* Both faces size the same cell, including when the translated action is longer. */
 .meeting-status { display:inline-grid;place-items:center; }
 .meeting-status > span { grid-area:1/1;display:inline-flex;align-items:center;gap:inherit; }
+/* a still dot in the spinner's place: the label stays where it was */
+.meeting-waiting-dot { display:inline-flex;flex:none;width:14px;height:14px;align-items:center;justify-content:center; }
 .meeting-status:is(:hover,:focus) .meeting-progress,
 .meeting-status:not(:hover,:focus) .meeting-progress + .meeting-stop { visibility:hidden; }
 .workspace-toolbar .meeting-status { transition:opacity var(--dur-surface) var(--ease-out); }
@@ -538,25 +542,34 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 }
 .chat-panel:not([aria-modal=true]) .app-toast-viewport { z-index:0; }
 [data-beside-ask] .app-toast-viewport { inset-inline-end:calc(anchor(--docked-ask start) + 12px);bottom:anchor(--docked-ask bottom); }
-.app-toast { position:absolute;inset-block-end:0;inset-inline-end:0;width:364px;max-width:100%;height:var(--toast-frontmost-height,var(--toast-height));border:1px solid var(--line);border-radius:12px;background:var(--float);color:var(--ink);box-shadow:var(--shadow);pointer-events:auto;outline:none;--gap:12px;z-index:calc(100 - var(--toast-index,0)); }
+/* A toast is one row, as wide as what it says and no wider than the stack: status, text, the action, close. */
+.app-toast { position:absolute;inset-block-end:0;inset-inline-end:0;width:max-content;max-width:100%;height:var(--toast-frontmost-height,var(--toast-height));border:1px solid var(--line);border-radius:12px;background:var(--float);color:var(--ink);box-shadow:var(--shadow);pointer-events:auto;outline:none;--gap:12px;z-index:calc(100 - var(--toast-index,0)); }
 .app-toast[data-expanded] { height:var(--toast-height); }
 /* The space under an open toast belongs to it, down to the toast below: the pointer never leaves the stack on its way
    across, so the stack stays open. The front toast has none, and nothing covers the controls under the stack. */
 .app-toast::after { content:"";position:absolute;inset-inline:-1px;top:100%;height:calc(min(var(--toast-index,0),1) * (.75rem + 2px)); }
 .app-toast[data-limited] { opacity:0; }
-/* The icon adds 24px to the short card; descriptions get enough width for long locale titles. */
-.app-toast:has(.app-toast-description) { width:420px; }
-.app-toast-content { display:flex;flex-wrap:wrap;align-items:center;column-gap:12px;row-gap:8px;min-height:54px;padding-block:12px;padding-inline:40px 50px;overflow:hidden; }
+/* Behind the front toast the others take its width, so a closed stack is one neat deck whatever each one says. They
+   wait until their own text has faded, so it is never seen wrapping to the new width. */
+.app-toast:not(:has(>[data-behind])) { anchor-name:--toast-front; }
+.app-toast:has(>[data-behind]):not([data-expanded]) { animation:toast-deck 0s var(--dur-micro) forwards; }
+@keyframes toast-deck { to { width:anchor-size(--toast-front width);min-width:0; } }
+/* Two lines of text get room to sit beside the controls. A title that wraps is already as wide as the stack. */
+.app-toast:has(.app-toast-description) { min-width:min(320px,100%); }
+/* One line of text is as tall as the controls, and every part is centred on it. Longer text wraps under itself. Text
+   ends up 12px from the edges above and below it, the controls on the first line 8px. */
+.app-toast-content { --toast-line:28px;display:flex;align-items:flex-start;padding:8px;padding-inline-start:14px;overflow:hidden; }
 .app-toast-content[data-behind]:not([data-expanded]) { opacity:0; }
-/* Intrinsic text width moves the action below a wrapped message without measuring the card. */
-.app-toast-message { min-width:0;flex:1 1 auto;width:max-content;max-width:100%; }
-.app-toast-message:has(.app-toast-description) { flex-basis:100%; }
-.app-toast-title { min-width:0;font-size:13px;line-height:19px;font-weight:500;overflow-wrap:anywhere; }
-.app-toast-description { margin-block-start:4px;font-size:13px;line-height:19px;font-weight:400;color:var(--muted);overflow-wrap:anywhere; }
-.app-toast-status { position:absolute;inset-inline-start:16px;inset-block-start:19px;color:var(--ink); }
-.app-toast-content:has(.app-toast-description)>.app-toast-status { inset-block-start:14px; }
-.app-toast-content>.workspace-button { flex:none;margin-inline-start:auto; }
-.app-toast-content>.workspace-icon { position:absolute;inset-block-start:12px;inset-inline-end:10px; }
+.app-toast-status { flex:none;margin-block:calc((var(--toast-line) - 16px) / 2);margin-inline-end:8px;color:var(--ink); }
+.app-toast-message { flex:1 1 auto;min-width:0;padding-block:calc((var(--toast-line) - 20px) / 2); }
+.app-toast-title { font-size:13px;line-height:20px;font-weight:500;overflow-wrap:anywhere;text-wrap:pretty; }
+.app-toast-description { font-size:13px;line-height:20px;font-weight:400;color:var(--muted);overflow-wrap:anywhere;text-wrap:pretty; }
+.app-toast-content>.workspace-button { height:var(--toast-line);margin-inline-start:12px;padding-inline:10px; }
+.app-toast-content>.workspace-icon { width:var(--toast-line);height:var(--toast-line);margin-inline-start:4px; }
+.app-toast-message+.workspace-icon { margin-inline-start:8px; }
+/* Beside more than one line of text, the action and its close sit together at the middle of the notice. Close on its
+   own keeps the first line. */
+.app-toast-content>.workspace-button,.app-toast-content>.workspace-button+.workspace-icon { align-self:center; }
 .app-toast button:focus-visible { outline:2px solid var(--focus);outline-offset:2px; }
 
 /* The cited passage remains selectable text and keeps the same line boxes in every state. */
@@ -853,21 +866,30 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .ask-stop { background:var(--control);color:var(--ink); }
 .ask-stop:hover:not(:disabled) { background:var(--control-hover);color:var(--ink); }
 .ask-stop:active:not(:disabled) { background:var(--control-pressed); }
-.ask-scope-group { display:flex;align-items:center;min-width:0;max-width:calc(100% - 40px); }
-.ask-scope { display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px;padding:0 8px;border:0;border-radius:14px;color:var(--muted);font-size:12px;white-space:nowrap; }
-.ask-scope-group:has(.ask-scope-clear) { border-radius:14px;background:var(--control-hover); }
-.ask-scope-group:has(.ask-scope-selected:is(:hover,[aria-expanded=true]):not(:disabled)) { background:var(--control-pressed); }
-.ask-scope-selected { padding-inline-end:2px;color:var(--ink); }
-.ask-scope-selected [data-icon=FileText] { color:var(--accent); }
-.ask-scope-selected [data-icon=ChevronDown] { color:var(--muted); }
-.ask-scope-clear { flex:none;display:flex;align-items:center;justify-content:center;width:26px;height:28px;border-radius:14px;color:var(--muted); }
-.ask-scope-clear:is(:hover,:focus-visible):not(:disabled) { color:var(--ink); }
-.ask-scope-selected:disabled,.ask-scope-clear:disabled { opacity:.45; }
+/* What a question covers is a quiet label on the composer's own surface, set on the edge the text starts from; its fill, and Clear, come with the pointer, the keyboard or the open picker. */
+.ask-scope-group { display:flex;align-items:center;gap:2px;min-width:0;max-width:calc(100% - 34px);margin-inline-start:-6px; }
+.ask-scope { display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;height:28px;padding:0 6px;border-radius:8px;color:var(--muted);font-size:12px;font-weight:500;line-height:18px;white-space:nowrap;transition:background-color var(--dur-micro) ease,color var(--dur-micro) ease; }
+.ask-scope:is(:hover,:focus-visible,[data-focus-ring],[aria-expanded=true]):not(:disabled) { background:var(--control);color:var(--ink); }
+.ask-scope:active:not(:disabled) { background:var(--control-hover); }
+.ask-scope:disabled { opacity:.45; }
+.ask-scope>svg { flex:none; }
+/* the page glyph is drawn inside its box: pulled out so its edge meets the text above */
+.ask-scope [data-icon=FileText] { margin-inline-start:-2px; }
+.ask-scope [data-icon=ChevronDown] { margin-inline-start:-2px;opacity:.7; }
+.ask-scope .ask-scope-name { max-width:280px; }
+/* out of sight, Clear takes no clicks either: a tap can't empty the scope through a button nobody saw */
+.ask-scope-clear { flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:var(--muted);opacity:0;pointer-events:none;transition:opacity var(--dur-micro) ease,background-color var(--dur-micro) ease,color var(--dur-micro) ease; }
+.ask-scope-group:is(:hover,:focus-within,:has([aria-expanded=true])) .ask-scope-clear:not(:disabled) { opacity:1;pointer-events:auto; }
+.ask-scope-clear:is(:hover,:focus-visible,[data-focus-ring]):not(:disabled) { background:var(--control);color:var(--ink); }
+.ask-scope-clear:active:not(:disabled) { background:var(--control-hover); }
+.ask-conversation :is(.ask-scope,.ask-scope-clear):focus-visible { outline-offset:0; }
+/* nothing hovers, or a finger may be what taps: Clear stays out */
+@media (hover:none),(any-pointer:coarse) { .ask-scope-clear:not(:disabled) { opacity:1;pointer-events:auto; } }
+@media (prefers-reduced-motion:reduce) { .ask-scope,.ask-scope-clear { transition:none; } }
 .ask-picker h3:has(.text-action) { display:flex;align-items:center;justify-content:space-between; }
 .ask-scope-label { display:flex;min-width:0; }
 .ask-scope-name { min-width:0;overflow:hidden;text-overflow:ellipsis; }
 .ask-scope-others { flex:none;white-space:pre; }
-.ask-scope>svg { flex:none; }
 .ask-starters { display:flex;flex-direction:column;align-items:flex-end;gap:8px;min-width:0; }
 .ask-starters button { max-width:80%;border:0;border-radius:12px;padding:8px 12px;font-size:12px;line-height:20px;color:var(--muted);text-align:start;background:color-mix(in srgb,var(--control) 50%,transparent); }
 .ask-home-starters { opacity:1;visibility:visible;transition:opacity var(--dur-micro) var(--ease-out),visibility 0s;flex-direction:row;flex-wrap:wrap;justify-content:center;align-items:center;margin-top:12px; }
@@ -992,7 +1014,7 @@ button.workspace-search:active,.workspace-folder-toggle:active { background:var(
 .meeting-drag-count { border-radius:5px;padding:2px 6px;background:var(--primary);color:var(--primary-ink);font-size:11px; }
 
 /* This confirmation and its Settings shortcut stay on one line. */
-.app-toast[data-kind=recording-deleted-toast] { inset-inline-start:auto;width:max-content;max-width:calc(100vw - 40px); }
+.app-toast[data-kind=recording-deleted-toast] { max-width:calc(100vw - 40px); }
 .app-toast[data-kind=recording-deleted-toast] :is(.app-toast-title,.workspace-button) { white-space:nowrap; }
 @media (prefers-reduced-motion:reduce) {
   .app-toast { filter:none!important; }

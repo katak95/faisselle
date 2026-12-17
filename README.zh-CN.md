@@ -256,4 +256,4 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 ---
 
-由 [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) 开发，采用 [MIT 许可证](LICENSE)。
+由 [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) 开发，采用 [MIT 许可证](LICENSE)。Yogurt 及其标志是 Frigade Inc. 的[商标](TRADEMARKS.md)。

@@ -709,6 +709,7 @@
   "Transcribing…": "Átírás…",
   "Waiting for the speech model": "Várakozás a beszédmodellre",
   "Waiting for recording to stop": "Várakozás a felvétel leállítására",
+  "Waiting for dictation to finish": "Várakozás a diktálás befejezésére",
   "This audio format is not supported.": "Ez a hangformátum nem támogatott.",
   "Faisselle couldn't read this audio file.": "A Faisselle nem tudta beolvasni ezt a hangfájlt.",
   "Faisselle couldn't transcribe this file.": "A Faisselle nem tudta átírni ezt a fájlt.",
@@ -1205,5 +1206,6 @@
   "In {settings}, set the Globe key to “Do Nothing”.": "A {settings} állítsd a Földgömb gombot „Semmittevés” értékre.",
   "Keyboard settings": "billentyűzet beállításaiban",
   "Turn on Faisselle": "Kapcsold be a Yogurtot",
-  "If it’s missing, drag the icon into the list.": "Ha hiányzik, húzd az ikont a listába."
+  "If it’s missing, drag the icon into the list.": "Ha hiányzik, húzd az ikont a listába.",
+  "If your iPhone doesn't find this computer, make this Wi-Fi a private network in Windows settings, and allow Faisselle through Windows Firewall.": "Ha az iPhone-od nem találja ezt a számítógépet, a Windows beállításaiban állítsd ezt a Wi-Fit magánhálózatra, és engedélyezd a Yogurtot a Windows tűzfalában."
 }

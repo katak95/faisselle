@@ -256,4 +256,4 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 
 ---
 
-طوّرته [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) بموجب [ترخيص MIT](LICENSE).
+طوّرته [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) بموجب [ترخيص MIT](LICENSE). Yogurt وشعاره [علامتان تجاريتان](TRADEMARKS.md) لشركة Frigade Inc.
