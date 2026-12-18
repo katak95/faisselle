@@ -702,7 +702,6 @@
   "Add a note, like shorter or in Spanish": "Adaugă o notă, precum mai scurt sau în spaniolă",
   "Waiting for Faisselle AI to download": "Se așteaptă descărcarea Faisselle AI",
   "Stop summarizing": "Oprește rezumarea",
-  "No summary yet.": "Încă nu există un rezumat.",
   "This window couldn't be displayed.": "Această fereastră nu a putut fi afișată.",
   "{current} of {count}": {
     "one": "{current} din {count}",
@@ -927,6 +926,9 @@
   "Which {title} meeting do you mean, {dates}?": "La care întâlnire {title} vă referiți, {dates}?",
   "another date": "altă dată",
   "Read part of the transcript of {title}.": "A fost citită o parte din transcrierea întâlnirii {title}.",
+  "Renaming meeting\u2026": "Se redenumește întâlnirea…",
+  "Renamed meeting.": "Întâlnirea a fost redenumită.",
+  "Rename undone.": "Redenumirea a fost anulată.",
   "Read the summary of {title}.": "A fost citit rezumatul întâlnirii {title}.",
   "Found {count} meetings.": {
     "one": "A fost găsită {count} întâlnire.",

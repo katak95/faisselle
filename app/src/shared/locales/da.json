@@ -685,7 +685,6 @@
   "Add a note, like shorter or in Spanish": "Tilføj en note, som kortere eller på spansk",
   "Waiting for Faisselle AI to download": "Venter på download af Faisselle AI",
   "Stop summarizing": "Stop opsummeringen",
-  "No summary yet.": "Ingen opsummering endnu.",
   "This window couldn't be displayed.": "Dette vindue kunne ikke vises.",
   "{current} of {count}": {
     "one": "{current} af {count}",
@@ -908,6 +907,9 @@
   "Which {title} meeting do you mean, {dates}?": "Hvilket {title}-møde mener du, {dates}?",
   "another date": "en anden dato",
   "Read part of the transcript of {title}.": "Læste en del af udskriften af {title}.",
+  "Renaming meeting\u2026": "Omdøber mødet…",
+  "Renamed meeting.": "Mødet er omdøbt.",
+  "Rename undone.": "Omdøbning fortrudt.",
   "Read the summary of {title}.": "Læste resuméet af {title}.",
   "Found {count} meetings.": {
     "one": "Fandt {count} møde.",

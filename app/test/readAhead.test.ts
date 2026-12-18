@@ -192,6 +192,15 @@ describe('hookReadAhead', () => {
     await s.stop()
     expect(s.read.at(-1)).toBe(readAheadText(transcriptText(s.store.segments(s.m.id)).split('\n')))
   })
+  it('a meeting the person stopped as it ended is not read any further: no last read of its transcript', async () => {
+    const s = setup()
+    const segs = talk(12)
+    await s.at(6, segs); await s.at(9, segs); await s.at(12, segs)
+    const read = [...s.read]
+    s.store.updateMeeting(s.m.id, { transcriptionPending: true, transcriptionState: 'stopped' })
+    await s.stop()
+    expect(s.read).toEqual(read)
+  })
   it('one read at a time: checks while one is still going add no second', async () => {
     let open!: () => void
     const s = setup({ gate: new Promise<void>((r) => { open = r }) })

@@ -226,8 +226,12 @@ export function createQueue(o: {
       for (const e of waiting) if (e.meetingId === meetingId && e.kind === kind) e.late = true
       if (running?.entry.meetingId === meetingId && running.entry.kind === kind) running.entry.late = true
     },
-    /** Resume replaces only old analysis, without the permanent tombstone used for deletion. */
-    cancelAnalysis(meetingId: string, kind?: 'enhance' | 'gist'): Promise<void> {
+    /**
+     * Resume replaces only old analysis, without the permanent tombstone used for deletion. The voices pass is not
+     * analysis: it goes only when asked for by kind (the person stopped the meeting's transcript). By kind too: the
+     * summary alone, or the model's last read of the meeting (both go when the person stops the summary).
+     */
+    cancelAnalysis(meetingId: string, kind?: 'enhance' | 'gist' | 'voices' | 'readahead'): Promise<void> {
       const matches = (e: Entry) => e.meetingId === meetingId && (kind ? e.kind === kind : e.kind === 'enhance' || e.kind === 'readahead' || e.kind === 'folder' || e.kind === 'gist')
       for (const e of waiting.filter(matches)) { waiting.splice(waiting.indexOf(e), 1); e.cancelled = true; e.resolve() }
       if (!running || !matches(running.entry)) { tellHeld(); return Promise.resolve() }

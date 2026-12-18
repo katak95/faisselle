@@ -670,7 +670,6 @@
   "Add a note, like shorter or in Spanish": "নির্দেশ দিন, যেমন ছোট বা স্প্যানিশে",
   "Waiting for Faisselle AI to download": "Faisselle AI ডাউনলোডের অপেক্ষায়",
   "Stop summarizing": "সারাংশ লেখা বন্ধ করুন",
-  "No summary yet.": "এখনও কোনো সারাংশ নেই।",
   "This window couldn't be displayed.": "এই উইন্ডোটি দেখানো যায়নি।",
   "{current} of {count}": {
     "one": "{count}টির মধ্যে {current}",
@@ -884,6 +883,9 @@
   "Which {title} meeting do you mean, {dates}?": "কোন {title} মিটিংটির কথা বলছেন, {dates}?",
   "another date": "অন্য কোনো তারিখ",
   "Read part of the transcript of {title}.": "{title}-এর প্রতিলিপির কিছু অংশ পড়া হয়েছে।",
+  "Renaming meeting\u2026": "মিটিংয়ের নাম বদলানো হচ্ছে…",
+  "Renamed meeting.": "মিটিংয়ের নাম বদলানো হয়েছে।",
+  "Rename undone.": "আগের নাম ফিরিয়ে আনা হয়েছে।",
   "Read the summary of {title}.": "{title}-এর সারাংশ পড়া হয়েছে।",
   "Found {count} meetings.": "{count}টি মিটিং পাওয়া গেছে।",
   "Meeting activity": "মিটিং কার্যকলাপ",

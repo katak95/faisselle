@@ -720,7 +720,6 @@
   "Add a note, like shorter or in Spanish": "Přidejte pokyn, třeba kratší nebo španělsky",
   "Waiting for Faisselle AI to download": "Čekání na stažení Faisselle AI",
   "Stop summarizing": "Zastavit vytváření souhrnu",
-  "No summary yet.": "Zatím žádné shrnutí.",
   "This window couldn't be displayed.": "Toto okno se nepodařilo zobrazit.",
   "{current} of {count}": {
     "one": "{current} z {count}",
@@ -951,6 +950,9 @@
   "Which {title} meeting do you mean, {dates}?": "Kterou schůzku {title} máte na mysli, {dates}?",
   "another date": "jiné datum",
   "Read part of the transcript of {title}.": "Přečtena část přepisu schůzky {title}.",
+  "Renaming meeting\u2026": "Přejmenovávám schůzku…",
+  "Renamed meeting.": "Schůzka přejmenována.",
+  "Rename undone.": "Přejmenování vráceno zpět.",
   "Read the summary of {title}.": "Přečteno shrnutí schůzky {title}.",
   "Found {count} meetings.": {
     "one": "Nalezena {count} schůzka.",

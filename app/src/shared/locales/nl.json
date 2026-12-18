@@ -685,7 +685,6 @@
   "Add a note, like shorter or in Spanish": "Voeg iets toe, zoals korter of in het Spaans",
   "Waiting for Faisselle AI to download": "Wachten op de download van Faisselle AI",
   "Stop summarizing": "Samenvatten stoppen",
-  "No summary yet.": "Nog geen samenvatting.",
   "This window couldn't be displayed.": "Dit venster kon niet worden weergegeven.",
   "{current} of {count}": {
     "one": "{current} van {count}",
@@ -908,6 +907,9 @@
   "Which {title} meeting do you mean, {dates}?": "Welke {title}-vergadering bedoel je, {dates}?",
   "another date": "een andere datum",
   "Read part of the transcript of {title}.": "Een deel van het transcript van {title} gelezen.",
+  "Renaming meeting\u2026": "Vergadering hernoemen…",
+  "Renamed meeting.": "Vergadering hernoemd.",
+  "Rename undone.": "Naamswijziging ongedaan gemaakt.",
   "Read the summary of {title}.": "De samenvatting van {title} gelezen.",
   "Found {count} meetings.": {
     "one": "{count} vergadering gevonden.",

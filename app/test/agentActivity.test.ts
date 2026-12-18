@@ -3,7 +3,7 @@ import { createElement, type ComponentProps } from 'react'
 import { jsxDEV } from 'react/jsx-dev-runtime'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { readFileSync } from 'node:fs'
-import { AgentActivity, AgentToolCall } from '../src/renderer/src/components/AgentActivity'
+import { AgentActivity, AgentToolCall, AskActionCard } from '../src/renderer/src/components/AgentActivity'
 import { recordAgentStep, type AgentStep } from '../src/shared/askAgent'
 import type { ConversationTurn } from '../src/shared/types'
 import { runAgent, type AgentModel } from '../src/main/library/agent'
@@ -148,4 +148,26 @@ it('keeps the completed header total and screen-reader status while hiding row t
   expect(html).toContain('Meeting activity · 17.7 sec')
   expect(html.match(/class="agent-duration"/g)).toHaveLength(1)
   expect(html).not.toContain('1.3 sec')
+})
+
+it('shows both saved titles and sends only the conversation and turn for Undo while available', async () => {
+  const undoAction = vi.fn()
+  vi.stubGlobal('window', { yogurt: { conversations: { undoAction } } })
+  const action = { kind: 'rename' as const, meetingId: 'note', before: { title: 'Weekly review', titleSource: 'auto' as const }, title: 'Pricing review' }
+  const turn: ConversationTurn = { id: 7, question: '', answer: '', sources: [], status: 'stopped', steps: [{ kind: 'rename', action }] }
+  const render = (canUndo: boolean) => renderToStaticMarkup(createElement(AskActionCard, { turn: { ...turn, canUndo }, id: 'chat' }))
+  const card = render(true)
+  expect(card).toContain('Weekly review')
+  expect(card).toContain('Pricing review')
+  expect(card).toContain('Undo')
+  const button = vi.mocked(jsxDEV).mock.calls.find(([type]) => type === 'button')![1] as ComponentProps<'button'>
+  await button.onClick!({} as Parameters<NonNullable<typeof button.onClick>>[0])
+  expect(undoAction).toHaveBeenCalledWith('chat', 7)
+  expect(render(false)).not.toContain('<button')
+  expect(render(false)).toContain('Pricing review')
+  // after Undo the title the meeting has now is the one the card ends on
+  const undone = renderToStaticMarkup(createElement(AskActionCard, { turn: { ...turn, steps: [{ kind: 'rename', action: { ...action, undone: true } }] }, id: 'chat' }))
+  expect(undone).toContain('Rename undone.')
+  expect(undone.indexOf('Pricing review')).toBeLessThan(undone.indexOf('Weekly review'))
+  expect(card.indexOf('Weekly review')).toBeLessThan(card.indexOf('Pricing review'))
 })

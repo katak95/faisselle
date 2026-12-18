@@ -691,7 +691,6 @@
   "Add a note, like shorter or in Spanish": "Lisää ohje, kuten lyhyemmin tai espanjaksi",
   "Waiting for Faisselle AI to download": "Odotetaan Faisselle AI:n latausta",
   "Stop summarizing": "Lopeta yhteenvedon laatiminen",
-  "No summary yet.": "Ei vielä yhteenvetoa.",
   "This window couldn't be displayed.": "Tätä ikkunaa ei voitu näyttää.",
   "{current} of {count}": {
     "one": "{current}/{count}",
@@ -914,6 +913,9 @@
   "Which {title} meeting do you mean, {dates}?": "Mitä {title}-kokousta tarkoitat, {dates}?",
   "another date": "jokin muu päivä",
   "Read part of the transcript of {title}.": "Luettiin osa kokouksen {title} litteroinnista.",
+  "Renaming meeting\u2026": "Nimetään kokous uudelleen…",
+  "Renamed meeting.": "Kokous nimettiin uudelleen.",
+  "Rename undone.": "Nimenmuutos kumottiin.",
   "Read the summary of {title}.": "Luettiin kokouksen {title} yhteenveto.",
   "Found {count} meetings.": {
     "one": "Löytyi {count} kokous.",

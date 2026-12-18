@@ -217,3 +217,15 @@ it.each([false, true])('keeps each saved turn in its captured presentation when 
     if (captured) expect(html.match(/<button[^>]*data-testid="chat-regenerate-answer"[^>]*>/)?.[0].includes('disabled=""')).toBe(!enabled)
   }
 })
+
+it.each([true, false])('sends the open note separately from the selected scope only in the panel (panel %s)', panel => {
+  const ask = vi.fn().mockResolvedValue('chat')
+  vi.stubGlobal('window', { matchMedia: () => ({ matches: false }), yogurt: { conversations: { ask } } })
+  vi.stubGlobal('document', { activeElement: null })
+  const initial: ConversationView = { askBeta: true, id: 'chat', title: '', chips: [{ kind: 'meeting', id: 'selected', title: 'Review' }],
+    draft: 'Rename this', draftChips: [], firstChips: null, turns: [], waitsForMeeting: false, waitsForModel: false }
+  renderToStaticMarkup(createElement(AskConversation, { id: initial.id, initial, panel, openMeetingId: 'open', onSelect() {}, onDeleted() {}, onSource() {} }))
+  const form = vi.mocked(jsxDEV).mock.calls.filter(([type]) => type === 'form').at(-1)![1] as ComponentProps<'form'>
+  form.onSubmit!({ preventDefault() {} } as Parameters<NonNullable<typeof form.onSubmit>>[0])
+  expect(ask).toHaveBeenCalledWith('chat', 'Rename this', panel ? 'open' : undefined)
+})

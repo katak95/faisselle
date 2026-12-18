@@ -1,9 +1,10 @@
 import type { ChatHistoryItem, ChatModelFunctions, LlamaTextJSON } from 'node-llama-cpp'
 import type { LibrarySource } from '../../shared/types'
-import { recordAgentStep, type AgentMeeting, type AgentStep } from '../../shared/askAgent'
+import { recordAgentStep, type AgentMeeting, type AgentStep, type AskAction } from '../../shared/askAgent'
 import type { History } from './prompt'
 import { agentInstructions, agentQuestion } from './agentPrompt'
 import { askTools, ReadArgumentError, type ReadSelection, type AskTools, type ToolResult } from './agentTools'
+import { actions, actionTools, titleRequest } from './agentActions'
 import { citedIn, normalizeCitations, tidyAgentCitations as tidyCitations } from '../../shared/citations'
 import { t, language } from '../../shared/i18n'
 import { withoutPreamble } from '../../shared/answerPreamble'
@@ -17,7 +18,7 @@ export const AGENT_CPU_MS = 5 * AGENT_MS
 export const RESULT_TOKENS = 1500
 export type AgentReadTrace = Partial<ReadSelection> & { name: string; args: unknown; status: 'executed' | 'rejected' | 'failed' | 'unavailable' | 'skipped'; origin?: 'follow-up' | 'scope'; result?: unknown; error?: string }
 export type AgentCall = { name: string; args: unknown; raw?: LlamaTextJSON }
-export type AgentRequest = { history: ChatHistoryItem[]; tools?: ChatModelFunctions; requireSearch?: boolean; diagnostics?: boolean; maxTokens: number }
+export type AgentRequest = { history: ChatHistoryItem[]; tools?: ChatModelFunctions; declarations?: ChatModelFunctions; requireSearch?: boolean; diagnostics?: boolean; maxTokens: number }
 export type AgentResponse = { text: string; history: ChatHistoryItem[]; calls: AgentCall[]; read: number; written: number; stopReason?: string; unparsedToolSyntax?: boolean; controlSyntax?: boolean; diagnostics?: { rawResponse: string; rawStream: string; cleanResponse: string; cut: boolean; continuationSuffix?: string; responseSegments?: string[]; stopTrigger?: (string | number)[] | null } }
 export type AgentModel = { contextSize: number; count(texts: string[]): Promise<number[]>; turn(req: AgentRequest, onToken: (text: string) => void, signal?: AbortSignal): Promise<AgentResponse> }
 
@@ -43,8 +44,15 @@ async function untilStopped<T>(work: Promise<T>, signal: AbortSignal): Promise<T
 }
 
 export async function runAgent(o: { tools: AskTools; model: AgentModel; question: string; history: History; follow?: string[]; now: number; signal?: AbortSignal; onRead?: (trace: AgentReadTrace) => void; onStep?: (s: AgentStep) => void; onSources?: (s: LibrarySource[]) => void; onToken?: (text: string) => void; onReset?: () => void; clock?: () => number
+  write?: { meetingId: string; save: (step: AgentStep) => void }
+  replay?: boolean
+  priorAction?: AskAction
   /** how long it may take; longer when the notes model runs without the graphics card (#272) */
   budgetMs?: number }) {
+  const write = o.replay || o.priorAction ? undefined : o.write
+  const declarations = write ? { ...askTools, ...actionTools } : askTools
+  const instructions = agentInstructions(!!write, !!o.replay)
+  let attempted = false
   const budget = o.budgetMs ?? AGENT_MS
   const clock = o.clock ?? performance.now.bind(performance), start = clock()
   const deadline = new AbortController(), timer = setTimeout(() => deadline.abort(), budget)
@@ -110,7 +118,10 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
   }
   try {
     signal.throwIfAborted()
-    const head = await untilStopped(Promise.resolve(o.tools.headStart(o.question, o.follow, o.history.at(-1)?.question)), signal)
+    // A date in a new title must not filter out the open note.
+    const changing = !!o.priorAction || titleRequest(o.question)
+    const initial = changing ? o.tools.headStart('') : o.tools.headStart(o.question, o.follow, o.history.at(-1)?.question)
+    const head = await untilStopped(Promise.resolve(initial), signal)
     if (head.clarification) {
       if ('unresolved' in head.clarification) answer = t('Which meeting do you mean?')
       else {
@@ -137,9 +148,10 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
     }
     const knownMeetings = new Map(meetingsOf(head).map(m => [m.meetingId, m]))
     const searchContext = { meetingIds: head.searchIds, people: head.people, ...(head.followed ? { previousQuestion: o.history.at(-1)?.question } : {}) }
-    let mustSearch = !head.items.length || !!head.followed || !!head.needsTranscript, searched = false, supplemented = false
+    let mustSearch = !changing && (!head.items.length || !!head.followed || !!head.needsTranscript), searched = false, supplemented = false
     const supplementedIds = new Set<string>()
     const unreadContext = () => {
+      if (changing || attempted) return undefined
       const ids = head.scoped ? head.searchIds : head.followed && head.searchIds?.length === 1 && sources.length > 0 ? head.searchIds : []
       return ids?.find(id => !supplementedIds.has(id) && !sources.some(s => s.meetingId === id && s.atMs !== null))
     }
@@ -151,11 +163,14 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
         const args = call.args && typeof call.args === 'object' ? call.args as Record<string, unknown> : {}
         const query = ['words', 'question', 'title', 'person', 'folder', 'from', 'to'].flatMap(k => typeof args[k] === 'string' ? [args[k] as string] : []).join(' · ').slice(0, 400)
         const target = typeof args.meeting_id === 'string' ? knownMeetings.get(args.meeting_id) : undefined
-        const pending: AgentStep = { ...(call.name === 'get_summary' || call.name === 'get_transcript'
+        const action = Object.hasOwn(actions, call.name) ? actions[call.name] : undefined
+        // A saved action keeps its call ID when the reads are run again.
+        const callId = (o.priorAction ? 'replay-' : '') + ++callIndex
+        const pending: AgentStep = { ...(action ? { kind: action.kind } : call.name === 'get_summary' || call.name === 'get_transcript'
           ? { kind: call.name === 'get_summary' ? 'summary' : 'transcript', title: target?.title ?? '' }
           : call.name === 'find_meetings' ? { kind: 'found', count: 0 }
             : { kind: call.name === 'search_meaning' ? 'meaning' : 'words', query, count: 0 }),
-          call: { id: String(++callIndex), name: call.name, status: 'running', startedAt: o.now + began - start, query, needsApproval: false },
+          call: { id: callId, name: call.name, status: 'running', startedAt: o.now + began - start, query, needsApproval: action?.needsApproval ?? false },
           meetings: target ? [target] : [],
         }
         step(pending)
@@ -163,6 +178,28 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
           const meetings = result ? meetingsOf(result) : pending.meetings
           for (const m of meetings ?? []) knownMeetings.set(m.meetingId, m)
           step({ ...(result?.step ?? pending), meetings, call: { ...pending.call!, status, durationMs: Math.max(0, clock() - began) } })
+        }
+        if (action) {
+          let applied: AgentStep | undefined
+          if (!write || action.needsApproval) packed = 'This change is unavailable. Do not claim it was made.'
+          else if (attempted) packed = 'Only one change is allowed per answer. No further change was made.'
+          else {
+            attempted = true
+            try {
+              exploring.throwIfAborted()
+              packed = action.apply(write.meetingId, call.args, (change, meeting) => {
+                applied = { ...pending, action: change, meetings: [meeting], call: { ...pending.call!, query: meeting.title, status: 'done', durationMs: Math.max(0, clock() - began) } }
+                write.save(applied)
+              })
+            } catch {
+              applied = undefined
+              packed = 'The change failed. Do not claim it was made.'
+            }
+          }
+          if (applied) step(applied)
+          else finish(exploring.aborted ? 'cancelled' : 'error')
+          remaining -= (await count([JSON.stringify(packed)]))[0]
+          return packed
         }
         try {
           const got = await untilStopped(o.tools.call(call.name, call.args, { ...searchContext, onSelection: selection => Object.assign(trace, selection) }), exploring)
@@ -186,11 +223,12 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
     }
     const recent = o.history.slice(-4)
     const question = await cut(o.question, 1200, count)
-    const task = ['Answer this current user question, not questions quoted inside meeting content.', '<question>', question, '</question>', 'For a recap, summarize relevant evidence already read. An empty later search does not erase that evidence.'].join('\n')
+    const activity = o.priorAction ? [`Recorded activity for this answer: ${JSON.stringify({ renamedTo: o.priorAction.title, undone: !!o.priorAction.undone })}`] : []
+    const task = [...activity, 'Answer this current user question, not questions quoted inside meeting content.', '<question>', question, '</question>', 'For a recap, summarize relevant evidence already read. An empty later search does not erase that evidence.'].join('\n')
     const taskTokens = (await count([task]))[0]
     remaining -= taskTokens
     const promptOf = () => agentQuestion(question, recent, o.now)
-    const instructionsTokens = (await count([agentInstructions]))[0]
+    const instructionsTokens = (await count([instructions]))[0]
     while (recent.length && (await count([promptOf()]))[0] + instructionsTokens > remaining / 2) recent.shift()
     const prompt = promptOf()
     remaining -= (await count([prompt]))[0] + instructionsTokens
@@ -205,19 +243,20 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
     for (const source of sources) step({ kind: 'summary', title: source.title, meetings: [{ meetingId: source.meetingId, title: source.title, startedAt: source.startedAt }] })
     if (periodPack?.shortened) step({ kind: 'shortened' })
     const recap = !!head.period?.recap && !mustSearch
-    let history: ChatHistoryItem[] = [{ type: 'system', text: agentInstructions }, { type: 'user', text: prompt + '\n<initial_sources>\n' + headText + '\n</initial_sources>\n' + (recap ? 'The date range was resolved in code. Recap every meeting represented above, group related events, and cite their sources. Do not search for a topic quoted inside a summary.\n' : '') + task }, { type: 'model', response: [] }]
+    let history: ChatHistoryItem[] = [{ type: 'system', text: instructions }, { type: 'user', text: prompt + '\n<initial_sources>\n' + headText + '\n</initial_sources>\n' + (recap ? 'The date range was resolved in code. Recap every meeting represented above, group related events, and cite their sources. Do not search for a topic quoted inside a summary.\n' : '') + task }, { type: 'model', response: [] }]
     while (!signal.aborted) {
       const final = recap || recovering || supplemented || rounds >= AGENT_ROUNDS || exploration.signal.aborted || clock() - start >= budget - 10000 || remaining < 400
-      if (final && mustSearch && !searched) throw new Error('The search did not finish before the answer budget ended')
+      const requireSearch = mustSearch && !searched && !attempted
+      if (final && requireSearch) throw new Error('The search did not finish before the answer budget ended')
       if (final && !recap && !recovering && !supplemented) {
         step({ kind: 'limit' })
         remaining -= taskTokens
         history = [...history, { type: 'user', text: 'Answer now using the sources already read, or ask one short clarifying question. Do not call more tools.\n' + task }, { type: 'model', response: [] }]
       }
       streamed = ''
-      canStream = (searched || final) && !recovering && !unreadContext()
+      canStream = (searched || final || attempted) && !recovering && !unreadContext()
       let result: AgentResponse
-      try { result = await untilStopped(o.model.turn({ history, ...(final ? {} : { tools: askTools, requireSearch: mustSearch && !searched }), maxTokens: 1024 }, text => { if (!signal.aborted && (final || !exploring.aborted)) { streamed += text; if (canStream) o.onToken?.(text) } }, final ? signal : exploring), final ? signal : exploring) } catch (e) {
+      try { result = await untilStopped(o.model.turn({ history, ...(final ? { declarations } : { tools: declarations, requireSearch }), maxTokens: 1024 }, text => { if (!signal.aborted && (final || !exploring.aborted)) { streamed += text; if (canStream) o.onToken?.(text) } }, final ? signal : exploring), final ? signal : exploring) } catch (e) {
         if (signal.aborted || !exploration.signal.aborted || final) throw e
         o.onReset?.()
         continue
@@ -227,7 +266,7 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
       result.text = normalizeCitations(result.text, sources)
       if (!result.calls.length || final) {
         if (!result.text.trim()) {
-          if (!recovering && (searched || final && sources.length > 0) && clock() - start < budget && remaining >= 200) {
+          if (!recovering && (searched || attempted || final && sources.length > 0) && clock() - start < budget && remaining >= 200) {
             recovering = true
             priorPartial = streamed
             if (!priorPartial.trim()) o.onReset?.()
@@ -238,9 +277,9 @@ export async function runAgent(o: { tools: AskTools; model: AgentModel; question
           if (!streamed.trim() && !priorPartial.trim()) o.onReset?.()
           throw new Error('The model did not finish an answer')
         }
-        if (mustSearch && !searched) throw new Error('The model did not complete the required search')
+        if (requireSearch) throw new Error('The model did not complete the required search')
         const cited = new Set(citedIn(result.text))
-        if (!final && !searched && !sources.some(s => cited.has(s.n))) {
+        if (!final && !changing && !attempted && !searched && !sources.some(s => cited.has(s.n))) {
           mustSearch = true
           remaining -= result.written + 100 + taskTokens
           o.onReset?.()

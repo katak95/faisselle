@@ -694,7 +694,6 @@
   "Add a note, like shorter or in Spanish": "הוסיפו הנחיה, כמו קצר יותר או בספרדית",
   "Waiting for Faisselle AI to download": "ממתינים להורדת Faisselle AI",
   "Stop summarizing": "הפסקת כתיבת הסיכום",
-  "No summary yet.": "עדיין אין סיכום.",
   "This window couldn't be displayed.": "לא ניתן היה להציג חלון זה.",
   "{current} of {count}": {
     "one": "{current} מתוך {count}",
@@ -919,6 +918,9 @@
   "Which {title} meeting do you mean, {dates}?": "לאיזו פגישת {title} התכוונת, {dates}?",
   "another date": "תאריך אחר",
   "Read part of the transcript of {title}.": "נקרא חלק מהתמלול של {title}.",
+  "Renaming meeting\u2026": "משנה את שם הפגישה…",
+  "Renamed meeting.": "שם הפגישה שונה.",
+  "Rename undone.": "שינוי השם בוטל.",
   "Read the summary of {title}.": "נקרא הסיכום של {title}.",
   "Found {count} meetings.": {
     "one": "נמצאה {count} פגישה.",

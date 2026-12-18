@@ -741,28 +741,19 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
   .note-header,.note-properties,.note-primary-tabs { --note-heading:var(--ink);--note-name:var(--ink);--note-secondary:var(--muted);--note-label:var(--muted); }
 }
 /* Values stay editable on the byline. Keep each term available as its accessible label. */
-.note-properties { display:flex;align-items:center;gap:6px 12px;margin:var(--note-property-gap) -6px 0;font-size:13px;line-height:20px; }
-.note-properties>div { min-width:0; }
-.note-properties>div:first-child { flex:none;max-width:48%; }
-.note-properties>div:last-child { margin-inline-start:auto;flex:0 0 0;min-inline-size:min(164px,30%); }
-.note-properties>div:last-child:has(.meeting-folder-slot + .meeting-folder-slot) { flex:1 0 min(42%,320px); }
-/* Give the actions room, but keep the filed folder's space as they collapse. */
-.note-properties>div:has(.meeting-folder-proposal) { flex-basis:max-content;max-inline-size:65cqw; }
+.note-properties,.loading-note .note-metadata { display:flex;align-items:center;gap:clamp(4px,4cqw - 8px,12px);margin:var(--note-property-gap,8px) -6px 0;font-size:13px;line-height:20px; }
+.note-properties>div,.note-properties dd { min-width:0;margin:0; }
+/* Start with the time, just the people icon and padding, and the capped folders.
+   Grow people before the event. Under pressure shrink folders before the time. */
+.note-properties>div:first-child { flex:1 1 min-content;max-inline-size:max-content; }
+.note-properties>div:nth-child(2) { flex:1000000 0 32px;max-inline-size:max-content; }
+.note-properties>div:last-child { margin-inline-start:auto;flex:0 1000000 auto;min-inline-size:min-content;max-inline-size:164px; }
+.note-properties>div:last-child:has(.meeting-folder-slot + .meeting-folder-slot) { max-inline-size:320px; }
+.note-properties>div:last-child:has(.meeting-folder-proposal) { max-inline-size:200px; }
 .note-properties dt { position:absolute;width:1px;height:1px;white-space:nowrap;overflow:hidden;clip-path:inset(50%); }
-/* An alternate calendar title shares its own line with the time. */
-.note-properties:has(.note-date-chip-name:not([hidden])) { flex-wrap:wrap;row-gap:0; }
-.note-properties:has(.note-date-chip-name:not([hidden]))>div:first-child { flex-basis:100%;max-width:100%; }
-.note-properties:has(.note-date-chip-name:not([hidden]))>div:nth-child(2) { flex:1; }
-@container (width < 560px) {
-  .note-properties { flex-wrap:wrap;gap:0 8px; }
-  .note-properties>div:first-child { flex-basis:100%;max-width:100%; }
-  .note-properties>div:nth-child(2) { flex:1; }
-  .note-properties>div:last-child { min-inline-size:min(164px,50cqw); }
-}
-.note-properties .note-date-chip-time { font-weight:400;color:var(--note-secondary); }
-.note-properties dd { margin:0;min-width:0; }
+/* A block-level button keeps the label's baseline from adding space below it. */
+.note-properties .note-chip { position:relative;display:flex;align-items:center;gap:6px;max-width:100%;min-width:0;min-height:var(--button-height);height:var(--button-height);margin-inline-start:0;padding:5px 6px;padding-inline-start:26px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--note-secondary);font-size:13px;font-weight:400;line-height:20px; }
 /* Hang glyphs in the gutter without taking them outside the button's hover area. */
-.note-properties .note-chip { position:relative;display:inline-flex;align-items:center;gap:6px;max-width:100%;min-width:0;min-height:30px;height:30px;margin-inline-start:0;padding:5px 6px;padding-inline-start:26px;border:0;border-radius:6px;background:transparent;box-shadow:none;color:var(--note-secondary);font-size:13px;font-weight:400;line-height:20px; }
 .note-properties .note-chip>:is(.note-date-chip-icon,.note-people-icon,.folder-glyph) { position:absolute;inset-inline-start:6px;top:50%;transform:translateY(-50%); }
 .note-properties .note-chip:not([data-empty]) :is(.note-date-chip-name,[data-testid=note-attendees-summary]>span) { font-weight:500;color:var(--note-name); }
 .note-properties .note-chip:hover { background:var(--control-hover); }
@@ -772,7 +763,11 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
 .note-folder-control .folder-stack { margin-inline-end:-6px;max-width:calc(100% + 6px); }
 .note-properties .folder-stack>.note-chip { position:static;padding-inline:6px; }
 .note-folder-control .folder-overflow { margin-inline-end:6px; }
-.note-folder-value { display:flex;align-items:center;justify-content:end;gap:5px;overflow:hidden;min-width:0; }
+/* Count the dots, padding, +N and suggestion actions at their actual widths.
+   Each filed pill needs 28px around its label plus room for an ellipsis. */
+.note-folder-value { display:grid;grid-auto-flow:column;grid-auto-columns:minmax(40px,max-content);align-items:center;justify-content:end;gap:5px;overflow:hidden;min-width:0; }
+.note-folder-value .meeting-folder-slot { justify-content:flex-end; }
+.note-folder-value:has(.folder-glyph),.note-folder-control .note-folder-name { display:grid;grid-template-columns:max-content minmax(1em,max-content); }
 .note-folder-value:has(.folder-glyph) { gap:6px;font-weight:400;color:var(--note-label); }
 /* Size the outgoing label against the slot, even when the new label is shorter. */
 .note-folder-leaving { position:absolute;inset-inline-end:0;inset-block:0;display:flex;align-items:center;max-width:calc(100% - 6px);pointer-events:none;opacity:0; }
@@ -786,7 +781,14 @@ input::selection, textarea::selection, .note-prose ::selection { background: var
 .note-properties .note-chip svg { width:14px;height:14px;flex:none; }
 .note-properties .note-chip svg:not(:where(.folder-glyph *)) { color:var(--muted); }
 .note-properties :is([data-testid=note-attendees-summary],[data-testid=note-folders]) { min-width:0;max-width:100%; }
-.note-properties [data-testid=note-attendees-summary]>span { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+/* Keep each label's full width available as it shortens. The empty grid
+   item lets even a short, complete name clear the cutoff on a roomy row. */
+.note-properties [data-testid=note-attendees-summary],.note-date-chip-event { display:grid;grid-template-columns:minmax(0,max-content);min-width:0;overflow:hidden; }
+.note-properties [data-testid=note-attendees-summary]::before,.note-date-chip-event::before { content:"";grid-area:1/1;width:6ch; }
+.note-date-chip-event::before { width:max(6ch,var(--event-width,0px)); }
+/* The cap is zero below three letters and an ellipsis. Above the cutoff,
+   twice the rounded-down width always covers the whole track. */
+.note-properties [data-testid=note-attendees-summary]>span { grid-area:1/1;max-width:calc(2 * round(down,100%,5ch));overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:start; }
 @media (max-height:640px) {
   .note-layout { --note-property-gap:10px;--note-tab-gap:10px; }
 }
@@ -1067,6 +1069,7 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .note-title-type { font-size:clamp(23px,3.45cqw,28px);line-height:1.22;font-weight:600;letter-spacing:-.033em;color:var(--note-heading); }
 .note-header .note-title-btn { display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden; }
 .loading-note-chip { height:var(--button-height);max-width:30%;border-radius:6px;background:var(--control); }
+.loading-note-chip:last-child { margin-inline-start:auto; }
 .loading-transcript-turns { display:grid;gap:12px; }
 .loading-folder-icon { width:16px;height:16px;flex:none;border-radius:4px;background:var(--control); }
 .loading-checkbox { width:14px;height:14px;border-radius:3px;background:var(--control); }
@@ -1093,9 +1096,15 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .note-date-chip { max-width:100%;white-space:nowrap; }
 .note-date-chip-icon { display:grid;place-items:center;width:14px;flex:none; }
 .note-date-chip-label { display:flex;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
-.note-date-chip-time { flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:pre;color:var(--muted); }
+.note-date-chip-time { flex:none;max-width:100%;overflow:hidden;text-overflow:ellipsis;color:var(--note-secondary); }
 .note-date-chip-dot { width:7px;height:7px;border-radius:2px;flex:none; }
-.note-date-chip-name { overflow:hidden;text-overflow:ellipsis;font-weight:inherit; }
+/* Reserve the localized time in flex layout. Place the visible time directly
+   after the name and comma, even when they collapse within a wider track. */
+.note-date-chip-label[data-when] { position:relative;anchor-scope:--note-prefix; }
+.note-date-chip-label[data-when]::after { content:attr(data-when);visibility:hidden;flex:none;max-width:100%;overflow:hidden; }
+.note-date-chip-event>span { grid-area:1/1;justify-self:start;anchor-name:--note-prefix;display:flex;min-width:0;overflow:hidden;white-space:pre;max-width:min(100%,2 * round(down,100%,5.5ch)); }
+.note-date-chip-event + .note-date-chip-time { position:absolute;position-visibility:always;inset-block-start:0;inset-inline-start:anchor(--note-prefix end,0px);inset-inline-end:0;text-align:start; }
+.note-date-chip-name { overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .note-date-card { --note-date-ms:var(--dur-base);--note-date-ease:var(--ease-out); }
 .note-date-swap { position:relative;overflow:hidden; }
 .note-date-retiring { position:absolute;inset:0 0 auto;pointer-events:none; }
@@ -1245,7 +1254,6 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .summary-stop-square { flex:none;width:10px;height:10px;margin:2px;border-radius:2px;background:currentColor; }
 .note-resume-action[data-processing=true] { cursor:pointer; }
 .note-resume-action[data-processing=true]:hover { background:var(--control-hover); }
-.summary-stopped { display:flex;flex-direction:column;align-items:flex-start;gap:8px;color:var(--muted);font-size:13px; }
 
 /* Recovery remains opaque even when the rest of the React tree has been removed. */
 .renderer-recovery { position:relative;display:grid;place-items:center;height:100%;padding:72px 24px 24px;background:var(--bg);color:var(--ink); }
@@ -1282,7 +1290,8 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .audio-upload-progress progress::-webkit-progress-value { background:var(--accent); }
 
 
-.transcription-notice { padding:0 0 12px; }
+.transcription-notice { margin-block-end:12px;flex-wrap:wrap; }
+.transcription-notice > .workspace-button { max-width:100%;height:auto;min-height:var(--button-height);white-space:normal;overflow-wrap:anywhere; }
 .transcription-placeholder { order:1;display:flex;flex-direction:column;align-items:flex-start;gap:5px; }
 .line[data-previous=true] { opacity:.45; }
 

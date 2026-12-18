@@ -713,7 +713,6 @@
   "Add a note, like shorter or in Spanish": "Добавьте пожелание, например короче или на испанском",
   "Waiting for Faisselle AI to download": "Ожидание загрузки Faisselle AI",
   "Stop summarizing": "Остановить создание сводки",
-  "No summary yet.": "Сводки пока нет.",
   "This window couldn't be displayed.": "Не удалось отобразить это окно.",
   "{current} of {count}": {
     "one": "{current} из {count}",
@@ -944,6 +943,9 @@
   "Which {title} meeting do you mean, {dates}?": "Какую встречу {title} вы имеете в виду, {dates}?",
   "another date": "другая дата",
   "Read part of the transcript of {title}.": "Прочитана часть расшифровки встречи {title}.",
+  "Renaming meeting\u2026": "Меняем название встречи…",
+  "Renamed meeting.": "Название встречи изменено.",
+  "Rename undone.": "Восстановлено прежнее название.",
   "Read the summary of {title}.": "Прочитано резюме встречи {title}.",
   "Found {count} meetings.": {
     "one": "Найдена {count} встреча.",

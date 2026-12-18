@@ -214,7 +214,8 @@ export function hookReadAhead(p: {
     if (!s) return
     s.stopTimer?.(); s.stopTimer = undefined
     void p.transcribed(m.id)
-      .then(() => p.queue.enqueue(job(m.id, s, true), 'readahead', m.id))
+      // stopped by the person meanwhile: nothing more of the meeting is read until they continue it
+      .then(() => (p.store.meeting(m.id)?.transcriptionState === 'stopped' ? undefined : p.queue.enqueue(job(m.id, s, true), 'readahead', m.id)))
       .catch((e) => console.error('reading ahead failed', m.id, e))
       .finally(() => { if (sessions.get(m.id) === s) sessions.delete(m.id) })
   })

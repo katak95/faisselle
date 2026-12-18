@@ -137,6 +137,22 @@ describe('hookNotes', () => {
     expect(s.notes.view(s.m.id).status).toBe('done')
   })
 
+  it.each([true, false])('Stop during resumed voices reports whether a summary was cancelled (summary requested: %s)', async requested => {
+    const s = setup()
+    const info = vi.spyOn(console, 'info')
+    try {
+      let release!: () => void
+      const voices = new Promise<void>(resolve => { release = resolve })
+      const finished = s.notes.finishOff(s.m.id, voices, requested ? {} : undefined)
+      await s.notes.stop(s.m.id)
+      release()
+      await finished
+      expect(s.prompts).toEqual([])
+      expect(s.notes.view(s.m.id).status).toBe('stopped')
+      expect(info).toHaveBeenCalledWith('NOTES', `stop meeting=${s.m.id} by=user tail=done voices=cancelled summary=${requested ? 'cancelled' : 'not-requested'}`)
+    } finally { info.mockRestore() }
+  })
+
   it('stops a queued summary without deleting the meeting or preventing a later retry', async () => {
     let recording = true
     const s = setup({ recording: () => recording, smallMac: true })

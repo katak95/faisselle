@@ -670,7 +670,6 @@
   "Add a note, like shorter or in Spanish": "Daha kısa veya İspanyolca gibi bir not ekleyin",
   "Waiting for Faisselle AI to download": "Faisselle AI indirmesi bekleniyor",
   "Stop summarizing": "Özetlemeyi durdur",
-  "No summary yet.": "Henüz özet yok.",
   "This window couldn't be displayed.": "Bu pencere görüntülenemedi.",
   "{current} of {count}": {
     "one": "{count} sonuçtan {current}.",
@@ -884,6 +883,9 @@
   "Which {title} meeting do you mean, {dates}?": "Hangi {title} toplantısını kastediyorsunuz, {dates}?",
   "another date": "başka bir tarih",
   "Read part of the transcript of {title}.": "{title} dökümünün bir kısmı okundu.",
+  "Renaming meeting\u2026": "Toplantı yeniden adlandırılıyor…",
+  "Renamed meeting.": "Toplantı yeniden adlandırıldı.",
+  "Rename undone.": "Ad değişikliği geri alındı.",
   "Read the summary of {title}.": "{title} özeti okundu.",
   "Found {count} meetings.": "{count} toplantı bulundu.",
   "Meeting activity": "Toplantı etkinliği",

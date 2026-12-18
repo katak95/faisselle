@@ -1850,7 +1850,7 @@ it.each(['send', 'load', 'resolve'] as const)('keeps an early Enter through load
     tree = render(); drain(); tree = render(); drain()
     if (failure === 'send') {
       enter(tree)
-      expect(ask).toHaveBeenCalledExactlyOnceWith(id, 'Who owns the next step?')
+      expect(ask).toHaveBeenCalledExactlyOnceWith(id, 'Who owns the next step?', undefined)
       rejected(new Error('request failed'))
       await flush()
     } else expect(ask).not.toHaveBeenCalled()
@@ -3382,6 +3382,10 @@ it.each([false, true])('keeps shortcut filtering working with inline mode %s', a
   input().props.onChange({ target: { value: 'copy notes' } })
   const row = find(draw(), 'shortcut-row')
   expect(row.props.children[0].props.children).toBe('Copy notes')
+  input().props.onChange({ target: { value: 'copy transcript' } })
+  const transcript = find(draw(), 'shortcut-row')
+  expect(transcript.props.children[0].props.children).toBe('Copy transcript')
+  expect(transcript.props.children[1].props.children.props.children).toBe('⌥⌘C')
 })
 
 it('restores keyboard focus to the detail row when returning to its parent', async () => {

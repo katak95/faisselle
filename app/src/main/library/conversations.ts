@@ -1,3 +1,4 @@
+import { restoreMeetingTitle } from '../meeting'
 import type { Store } from '../store'
 import type { NotesModel } from '../notes/model'
 import type { Queue } from '../notes/queue'
@@ -13,7 +14,7 @@ import { byMeeting, libraryPrompt, type History } from './prompt'
 import { citedIn, tidyCitations, tidyAgentCitations } from '../../shared/citations'
 import { AGENT_CPU_MS, runAgent } from './agent'
 import { createAskTools, type AskThread } from './agentTools'
-import { recordAgentStep } from '../../shared/askAgent'
+import { recordAgentStep, type AgentStep } from '../../shared/askAgent'
 import { attachContext } from '../../shared/askContext'
 
 /** room kept for the tokenizer guessing low */
@@ -29,6 +30,8 @@ export const titleOf = (q: string) => {
   const one = q.replace(/\s+/g, ' ').trim()
   return one.length <= TITLE_CHARS ? one : one.slice(0, TITLE_CHARS).replace(/\s+\S*$/, '') + '…'
 }
+
+type AskOptions = { scope?: string[]; openMeetingId?: string }
 
 type Deps = {
   search?: AskThread
@@ -72,19 +75,22 @@ export function hookConversations(p: Deps) {
   }
   const waitsForTranscript = (chips: import('../../shared/askContext').ContextChip[]) =>
     chips.some(chip => chip.kind === 'meeting' && p.store.meeting(chip.id)?.transcriptionDeferred)
+  const applied = (turn: ConversationTurn) => turn.steps?.find(s => s.action)
+  const canUndo = (turn: ConversationTurn) => {
+    const change = applied(turn)?.action
+    return change && !change.undone && p.library.canUndoRename(turn.id, change.meetingId, change.title)
+  }
   const view = (id: string): ConversationView | undefined => {
     const c = p.library.conversation(id)
-    return c && { ...(waitsForTranscript(attachContext(c.chips, c.draftChips)) ? { waitsForTranscript: true } : {}), askBeta: turns(id).find(t => t.status === 'waiting' || t.status === 'answering')?.askBeta ?? p.betaEnabled?.() === true, id, title: c.title, chips: p.library.describe(c.chips), draftChips: p.library.describe(c.firstChips === null ? c.chips : c.draftChips), firstChips: c.firstChips === null ? null : p.library.describe(c.firstChips), draft: c.draft, turns: turns(id).map((t) => ({ ...t, sources: [...t.sources] })), waitsForMeeting: p.waitsForMeeting(), waitsForModel: p.waitsForModel() }
+    return c && { ...(waitsForTranscript(attachContext(c.chips, c.draftChips)) ? { waitsForTranscript: true } : {}), askBeta: turns(id).find(t => t.status === 'waiting' || t.status === 'answering')?.askBeta ?? p.betaEnabled?.() === true, id, title: c.title, chips: p.library.describe(c.chips), draftChips: p.library.describe(c.firstChips === null ? c.chips : c.draftChips), firstChips: c.firstChips === null ? null : p.library.describe(c.firstChips), draft: c.draft, turns: turns(id).map((t) => ({ ...t, canUndo: canUndo(t), sources: [...t.sources] })), waitsForMeeting: p.waitsForMeeting(), waitsForModel: p.waitsForModel() }
   }
   const list = (): ConversationSummary[] => p.library.conversations().map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, chips: p.library.describe(c.chips), draft: c.draft }))
   const push = (id: string) => { const v = view(id); if (v) p.send(v) }
   /** when each meeting was last read in ahead (or is being): opening it again soon after does nothing */
   const warmed = new Map<string, number>()
   /** the one meeting a conversation is about, or none */
-  const singleOf = (chips: import('../../shared/askContext').ContextChip[]) => {
-    const scope = p.library.scope(chips)
-    return chips.length === 1 && chips[0].kind === 'meeting' && scope?.length === 1 ? scope[0] : undefined
-  }
+  const singleOf = (chips: import('../../shared/askContext').ContextChip[], scope = p.library.scope(chips)) =>
+    chips.length === 1 && chips[0].kind === 'meeting' && scope?.length === 1 && scope[0] === chips[0].id ? scope[0] : undefined
 
   /** the meetings an answer was about: those it cites, else all it was given (an answer saying nothing fits cites none) */
   const followOn = (t: ConversationTurn | undefined) => {
@@ -114,7 +120,7 @@ export function hookConversations(p: Deps) {
   }
 
   /** Resuming or regenerating keeps the saved turn, its scope and only the history before it. */
-  function ask(id: string | null, raw: string, o: { scope?: string[] } = {}, resume?: number): { id: string; done: Promise<void>; waitsForTranscript?: true } {
+  function ask(id: string | null, raw: string, o: AskOptions = {}, resume?: number): { id: string; done: Promise<void>; waitsForTranscript?: true } {
     const question = raw.trim().slice(0, 4000)
     if (id && !p.library.conversation(id)) throw new Error('Conversation not found')
     if (id && running.has(id)) throw new Error('An answer is already running')
@@ -129,17 +135,24 @@ export function hookConversations(p: Deps) {
     const scope = p.library.scope(chips) ?? o.scope
     const beta = previous?.status === 'waiting' ? previous.askBeta === true : p.betaEnabled?.() === true
     const agent = beta && p.agentEnabled?.() === true
-    const single = agent ? undefined : singleOf(chips)
+    const meeting = singleOf(chips, scope)
+    const single = agent ? undefined : meeting
+    const target = !previous && meeting === o.openMeetingId ? meeting : undefined
     const all = turns(cid)
     // asking again after a failure replaces the failed turn
-    if (beta) {
-      if (!previous) while (all.at(-1)?.status === 'failed' && !all.at(-1)?.answer) p.library.deleteTurn(all.pop()!.id)
-    } else while (all.at(-1)?.status === 'failed') all.pop()
+    while (all.at(-1)?.status === 'failed') {
+      const last = all.at(-1)!
+      if (applied(last) || beta && (previous || last.answer)) break
+      if (beta) p.library.deleteTurn(last.id)
+      all.pop()
+    }
     // only full answers follow on: a stopped one may be cut mid-sentence
     const done = (previous ? all.slice(0, all.indexOf(previous)) : all).filter((t) => t.status === 'done' && t.answer)
     const history = done.map((t) => ({ question: t.question, answer: t.answer }))
     let turn: ConversationTurn = { id: previous?.id ?? p.library.addTurn(cid, question, now(), p.waitsForModel()), question, answer: '', status: 'waiting', askBeta: beta, sources: [], scope: previous?.scope ?? p.library.describe(chips) }
-    if (previous) all[all.indexOf(previous)] = turn
+    // Restarts replace reads, but a completed action belongs to the saved turn.
+    const keepAction = (from: ConversationTurn) => from.steps?.filter(s => s.action)
+    if (previous) { turn.steps = keepAction(previous); all[all.indexOf(previous)] = turn }
     else all.push(turn)
     p.library.setTurnMode(turn.id, beta)
     const ac = new AbortController()
@@ -168,7 +181,7 @@ export function hookConversations(p: Deps) {
         signal: ac.signal,
         onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; turn.startedAt = now(); later() },
         onStep: (step) => { turn.step = step; later() },
-        onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = undefined; later() },
+        onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = keepAction(turn); later() },
         onComplete: answer => { completed = answer },
       })) { written += text; turn.answer = withoutPreamble(written, { streaming: true }); later() }
     })() : p.queue.enqueue(async (stop) => {
@@ -181,10 +194,14 @@ export function hookConversations(p: Deps) {
           if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
           const llm = await p.model.llm(signal)
           if (!llm.agent) throw new Error('Agent model unavailable')
-          turn.steps = []; turn.step = { kind: 'thinking' }
+          turn.steps = keepAction(turn) ?? []; turn.step = { kind: 'thinking' }
           agentStarted = turn.startedAt
           later()
+          const priorAction = applied(turn)?.action
+          const save = (step: AgentStep) => p.library.saveAction(turn.id, recordAgentStep(turn.steps ?? [], step))
           const got = await runAgent({
+            write: target ? { meetingId: target, save } : undefined,
+            replay: !!previous || !!priorAction, priorAction,
             tools: createAskTools(p, { now: now(), scope, locale: p.locale?.() }, p.search),
             model: { contextSize: llm.contextSize, count: llm.count, turn: llm.agent },
             question, history, follow: followOn(done.at(-1)), now: now(), signal, ...(p.onProcessor?.() ? { budgetMs: AGENT_CPU_MS } : {}),
@@ -230,7 +247,7 @@ export function hookConversations(p: Deps) {
         if (!signal.aborted) completed = answer
       } finally {
         // stopped by the queue alone (a recording needs the room): it starts over later, so what was written goes
-        if (stop.aborted && !ac.signal.aborted) { written = ''; completed = undefined; turn.answer = ''; turn.sources = []; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = undefined; later() }
+        if (stop.aborted && !ac.signal.aborted) { written = ''; completed = undefined; turn.answer = ''; turn.sources = []; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = keepAction(turn); later() }
       }
     }, 'chat')
     // a stop ends it at once, even while it still waits in the queue (the job then does nothing when its turn comes)
@@ -279,7 +296,19 @@ export function hookConversations(p: Deps) {
   const api = {
     list,
     view,
-    ask: (id: string | null, raw: string, o: { scope?: string[] } = {}) => ask(id, raw, o),
+    ask: (id: string | null, raw: string, o: AskOptions = {}) => ask(id, raw, o),
+    undoAction(id: string, turnId: number) {
+      const turn = turns(id).find(t => t.id === turnId)
+      if (!turn || !canUndo(turn)) { push(id); return false }
+      const step = applied(turn)!, change = step.action!
+      const undone = { ...change, undone: true }
+      restoreMeetingTitle(change.meetingId, change.before, () => {
+        p.library.saveAction(turnId, turn.steps!.map(s => s === step ? { ...s, action: undone } : s))
+      })
+      step.action = undone
+      push(id); p.sendList(list())
+      return true
+    },
     regenerate(id: string, turnId: number) {
       if (!p.betaEnabled?.()) throw new Error('Ask beta is off')
       const turn = turns(id).find(t => t.id === turnId)

@@ -746,7 +746,6 @@
   "Add a note, like shorter or in Spanish": "أضف تعليمات، مثل أقصر أو بالإسبانية",
   "Waiting for Faisselle AI to download": "بانتظار تنزيل ذكاء Faisselle الاصطناعي",
   "Stop summarizing": "إيقاف التلخيص",
-  "No summary yet.": "لا يوجد ملخص بعد.",
   "This window couldn't be displayed.": "تعذّر عرض هذه النافذة.",
   "{current} of {count}": {
     "one": "{current} من {count}",
@@ -971,6 +970,9 @@
   "Which {title} meeting do you mean, {dates}?": "أي اجتماع {title} تقصد، {dates}؟",
   "another date": "تاريخ آخر",
   "Read part of the transcript of {title}.": "تمت قراءة جزء من نص {title}.",
+  "Renaming meeting\u2026": "جارٍ تغيير عنوان الاجتماع…",
+  "Renamed meeting.": "تم تغيير عنوان الاجتماع.",
+  "Rename undone.": "تم التراجع عن تغيير العنوان.",
   "Read the summary of {title}.": "تمت قراءة ملخص {title}.",
   "Found {count} meetings.": "تم العثور على {count} من الاجتماعات.",
   "Meeting activity": "نشاط الاجتماعات",

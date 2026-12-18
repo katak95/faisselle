@@ -12,7 +12,7 @@ import { ArrowDown, ArrowUp, Check, Ellipsis, Maximize2, Square, X, Copy, Rotate
 import { attachContext, mentionAt, type ContextTarget } from '../../../shared/askContext'
 import type { ConversationTurn, ConversationView, LibrarySource } from '../../../shared/types'
 import { moreItems, t } from '../../../shared/i18n'
-import { AgentActivity } from './AgentActivity'
+import { AgentActivity, AskActionCard } from './AgentActivity'
 import { useThinkingWord } from '../useThinkingWord'
 import { dayLabel } from '../dates'
 import { useAnswerReveal } from '../useAnswerReveal'
@@ -41,8 +41,8 @@ const starters = (chips: ContextTarget[], recording: boolean, pendingMeeting: bo
     : [t('What are my next steps this week?'), t('What did we decide last week?'), t('Catch me up on yesterday')]
 
 /** One composer and thread for both the page and the note panel. Draft writes never wait for the model. */
-export function AskConversation({ id, pendingDraftKey, initial, loadError = false, home = false, panel = false, recording = false, onSelect, onSource, onDeleted, onClose, onExpand }: {
-  id: string; pendingDraftKey?: string; initial?: ConversationView; loadError?: boolean; home?: boolean; panel?: boolean; recording?: boolean; onDeleted: () => void; onClose?: () => void; onExpand?: () => void; onSelect: (id: string) => void; onSource: (source: LibrarySource, match?: string) => void
+export function AskConversation({ id, openMeetingId, pendingDraftKey, initial, loadError = false, home = false, panel = false, recording = false, onSelect, onSource, onDeleted, onClose, onExpand }: {
+  id: string; openMeetingId?: string; pendingDraftKey?: string; initial?: ConversationView; loadError?: boolean; home?: boolean; panel?: boolean; recording?: boolean; onDeleted: () => void; onClose?: () => void; onExpand?: () => void; onSelect: (id: string) => void; onSource: (source: LibrarySource, match?: string) => void
 }) {
   const [chat, setChat] = useState(initial)
   const enhanced = chat?.askBeta === true
@@ -247,7 +247,7 @@ export function AskConversation({ id, pendingDraftKey, initial, loadError = fals
   // Sending from the box (Enter, the send button or a starter) keeps the person in it; the button turns into Stop and starters go. A disabled field would drop focus, so it is read-only while saving.
   const keepTyping = () => { const from = document.activeElement; if (from === document.body || from?.closest('.ask-box, .ask-starters')) input.current?.focus({ preventScroll: true }) }
   const submit = (q: string) => {
-    void window.yogurt.conversations.ask(id, q).then(made => {
+    void window.yogurt.conversations.ask(id, q, panel ? openMeetingId : undefined).then(made => {
       if (!made) throw new Error('Question was not saved')
       if (typeof made !== 'string') return
       setText(''); drafts.delete(id)
@@ -428,6 +428,7 @@ function Turn({ turn, chat, panel, showCopy, onSource, onRetry, retryDisabled }:
       : <p className="chat-progress" role="status">{chat.waitsForMeeting && turn.status === 'waiting' ? t('Faisselle will answer once the meeting ends.') : <><ThinkingDots /><StepText /></>}</p>)}
     <AgentActivity turn={turn} answerVisible={!!answer} onSource={onSource} />
     {answer && <div data-testid={`${prefix}-answer`} dir="auto" data-streaming={revealing || undefined} className={`note-prose chat-answer${revealing ? ' stream-caret' : ''}${reveal.animate ? ' answer-enter' : ''}`}><AnswerText md={answer} live={live} wordLimit={reveal.limit} animate={reveal.animate} sources={turn.sources} onSource={onSource} /></div>}
+    <AskActionCard id={chat.id} turn={turn} />
     {answer && !revealing && turn.status !== 'waiting' && <div className="chat-answer-actions">
       <Tooltip.Root>
         <Tooltip.Trigger type="button" className="ghost-btn workspace-icon" data-testid="chat-copy-answer" aria-label={copied ? t('Copied') : t('Copy')} onClick={() => {

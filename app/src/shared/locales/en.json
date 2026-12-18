@@ -256,7 +256,6 @@
   "Add a note, like shorter or in Spanish": "Add a note, like shorter or in Spanish",
   "Waiting for Faisselle AI to download": "Waiting for Faisselle AI to download",
   "Stop summarizing": "Stop summarizing",
-  "No summary yet.": "No summary yet.",
   "This window couldn't be displayed.": "This window couldn't be displayed.",
   "Close": "Close",
   "{current} of {count}": {
@@ -388,6 +387,9 @@
     "other": "Searched by meaning and found {count} meetings."
   },
   "Read part of the transcript of {title}.": "Read part of the transcript of {title}.",
+  "Renaming meeting\u2026": "Renaming meeting…",
+  "Renamed meeting.": "Renamed meeting.",
+  "Rename undone.": "Rename undone.",
   "Read the summary of {title}.": "Read the summary of {title}.",
   "That search could not finish.": "That search could not finish.",
   "Searched for “{query}” and found {count} meetings.": {

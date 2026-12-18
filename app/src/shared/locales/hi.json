@@ -673,7 +673,6 @@
   "Add a note, like shorter or in Spanish": "निर्देश जोड़ें, जैसे छोटा या स्पेनिश में",
   "Waiting for Faisselle AI to download": "Faisselle AI डाउनलोड होने का इंतज़ार",
   "Stop summarizing": "सारांश लिखना रोकें",
-  "No summary yet.": "अभी कोई सारांश नहीं है।",
   "This window couldn't be displayed.": "यह विंडो दिखाई नहीं जा सकी।",
   "{current} of {count}": {
     "one": "{count} में से {current}",
@@ -893,6 +892,9 @@
   "Which {title} meeting do you mean, {dates}?": "आप किस {title} मीटिंग की बात कर रहे हैं, {dates}?",
   "another date": "कोई और तारीख",
   "Read part of the transcript of {title}.": "{title} की ट्रांसक्रिप्ट का कुछ हिस्सा पढ़ा गया।",
+  "Renaming meeting\u2026": "मीटिंग का नाम बदला जा रहा है…",
+  "Renamed meeting.": "मीटिंग का नाम बदल दिया गया।",
+  "Rename undone.": "पहला नाम वापस रख दिया गया।",
   "Read the summary of {title}.": "{title} का सारांश पढ़ा गया।",
   "Found {count} meetings.": {
     "one": "{count} मीटिंग मिली।",

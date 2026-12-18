@@ -685,7 +685,6 @@
   "Add a note, like shorter or in Spanish": "Lägg till en notering, som kortare eller på spanska",
   "Waiting for Faisselle AI to download": "Väntar på nedladdning av Faisselle AI",
   "Stop summarizing": "Avbryt sammanfattningen",
-  "No summary yet.": "Ingen sammanfattning ännu.",
   "This window couldn't be displayed.": "Det här fönstret kunde inte visas.",
   "{current} of {count}": {
     "one": "{current} av {count}",
@@ -908,6 +907,9 @@
   "Which {title} meeting do you mean, {dates}?": "Vilket {title}-möte menar du, {dates}?",
   "another date": "ett annat datum",
   "Read part of the transcript of {title}.": "Läste en del av transkriptionen av {title}.",
+  "Renaming meeting\u2026": "Byter namn på mötet…",
+  "Renamed meeting.": "Mötet har bytt namn.",
+  "Rename undone.": "Namnbytet ångrades.",
   "Read the summary of {title}.": "Läste sammanfattningen av {title}.",
   "Found {count} meetings.": {
     "one": "Hittade {count} möte.",

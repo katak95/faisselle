@@ -685,7 +685,6 @@
   "Add a note, like shorter or in Spanish": "Magdagdag ng bilin, gaya ng mas maikli o sa Espanyol",
   "Waiting for Faisselle AI to download": "Hinihintay ang pag-download ng Faisselle AI",
   "Stop summarizing": "Ihinto ang pagbubuod",
-  "No summary yet.": "Wala pang buod.",
   "This window couldn't be displayed.": "Hindi maipakita ang window na ito.",
   "{current} of {count}": {
     "one": "{current} sa {count}",
@@ -902,6 +901,9 @@
   "Which {title} meeting do you mean, {dates}?": "Aling pulong na {title} ang tinutukoy mo, {dates}?",
   "another date": "ibang petsa",
   "Read part of the transcript of {title}.": "Nabasa ang bahagi ng transcript ng {title}.",
+  "Renaming meeting\u2026": "Pinapalitan ang pangalan ng meeting…",
+  "Renamed meeting.": "Napalitan na ang pangalan ng meeting.",
+  "Rename undone.": "Ibinalik ang dating pangalan.",
   "Read the summary of {title}.": "Nabasa ang buod ng {title}.",
   "Found {count} meetings.": "Nakahanap ng {count} pulong.",
   "Meeting activity": "Aktibidad ng mga pulong",

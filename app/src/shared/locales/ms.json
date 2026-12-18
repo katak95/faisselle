@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "Tambah arahan, seperti lebih pendek atau bahasa Sepanyol",
   "Waiting for Faisselle AI to download": "Menunggu muat turun Faisselle AI",
   "Stop summarizing": "Hentikan proses meringkaskan",
-  "No summary yet.": "Belum ada ringkasan.",
   "This window couldn't be displayed.": "Tetingkap ini tidak dapat dipaparkan.",
   "{current} of {count}": {
     "one": "{current} daripada {count}",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "Mesyuarat {title} yang mana anda maksudkan, {dates}?",
   "another date": "tarikh lain",
   "Read part of the transcript of {title}.": "Sebahagian transkrip {title} telah dibaca.",
+  "Renaming meeting\u2026": "Menamakan semula mesyuarat…",
+  "Renamed meeting.": "Mesyuarat dinamakan semula.",
+  "Rename undone.": "Nama asal dipulihkan.",
   "Read the summary of {title}.": "Ringkasan {title} telah dibaca.",
   "Found {count} meetings.": "Menemui {count} mesyuarat.",
   "Meeting activity": "Aktiviti mesyuarat",

@@ -4,7 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { Ask } from '../src/renderer/src/components/Chat'
 import { NoteMenu } from '../src/renderer/src/components/NoteMenu'
 import { Note, ManualSummary } from '../src/renderer/src/screens/Note'
-import { TranscriptionControl } from '../src/renderer/src/components/Transcription'
+import { TranscriptionControl, TranscriptionNotice, type TranscriptNotice } from '../src/renderer/src/components/Transcription'
 import { SpokenMenu } from '../src/renderer/src/components/SpokenMenu'
 import { motion } from '../src/renderer/src/motion'
 import { toasts } from '../src/renderer/src/components/TrashToast'
@@ -719,23 +719,32 @@ it.each(['waiting', 'writing', 'failed', 'empty', 'stopped', 'done'] as const)('
   expect(stopSummary).not.toHaveBeenCalled()
 })
 
-it('offers manual generation in Summary and uses the same write path as the menu', async () => {
-  requested = undefined
-  meeting = { ...meeting, summaryManual: true }
-  notes = { ...notes, status: 'idle', mine: 'Keep this decision.' }
+it.each([
+  ['by hand', 'idle', { state: 'stopped', summaryManual: true }],
+  ['stopped summary', 'stopped', { state: 'done' }],
+  ['stopped summary after relaunch', 'idle', { state: 'done' }],
+  ['stopped pass', 'stopped', { state: 'done', transcriptionPending: true, transcriptionState: 'stopped', summaryManual: true }],
+  ['stopped pass after relaunch', 'idle', { state: 'done', transcriptionPending: true, transcriptionState: 'stopped', summaryManual: true }],
+] as const)('offers the same primary Generate summary action for %s', async (_, status, saved) => {
+  meeting = { ...meeting, ...saved }
+  notes = { ...notes, status, mine: 'Keep this decision.' }
   const writeAgain = vi.fn()
   window.yogurt.notes.writeAgain = writeAgain
   await render(); await render()
   expect(find(tree, 'note-summary-tab')).toBeDefined()
+  expect(find(tree, TranscriptionControl)).toBeUndefined()
   ;(find(tree, 'note-summary-tab')!.props.onClick as (e: { detail: number }) => void)({ detail: 0 })
   await render()
-  const empty = find(tree, ManualSummary)!
-  expect(empty.props.disabled).toBe(false)
-  const props = empty.props as Parameters<typeof ManualSummary>[0]
-  const html = renderToStaticMarkup(ManualSummary(props))
-  expect(html).toContain('workspace-button primary')
-  expect(html).toContain('Generate summary')
-  props.onGenerate()
+  expect(find(tree, 'note-summary-tab')!.props['aria-selected']).toBe(true)
+  const empty = ManualSummary(find(tree, ManualSummary)!.props as Parameters<typeof ManualSummary>[0])
+  const html = renderToStaticMarkup(empty)
+  expect(find(empty, 'summary-manual')).toBeDefined()
+  expect(html).toContain('empty-tile')
+  expect(html).toContain('You can generate a summary when you are ready.')
+  expect(html).not.toMatch(/role="status"|aria-busy="true"/)
+  const button = find(empty, 'workspace-button primary')!
+  expect(button.props).toMatchObject({ type: 'button', disabled: false, children: 'Generate summary' })
+  ;(button.props.onClick as () => void)()
   await render()
   expect(writeAgain).toHaveBeenCalledExactlyOnceWith(meeting.id, undefined)
   meeting = { ...meeting, state: 'recording' }; meetingChanged()
@@ -743,35 +752,49 @@ it('offers manual generation in Summary and uses the same write path as the menu
   expect(find(tree, 'note-summary-tab')).toBeUndefined()
 })
 
-it('a stopped summary shows an empty state and offers Generate summary', async () => {
-  notes = { ...notes, status: 'stopped', enhanced: null, mine: 'Keep this decision.' }; requested = undefined
+it('keeps a saved summary in the editor when a rewrite is stopped', async () => {
+  meeting = { ...meeting, state: 'done', summaryManual: true }
+  notes = { ...notes, status: 'stopped', enhanced: 'Saved text.', mine: 'Keep this decision.' }
+  await render(); await render()
+  expect(find(tree, ManualSummary)).toBeUndefined()
+  expect(find(tree, 'Enhanced')!.props).toMatchObject({ presentation: 'saved', notes: { enhanced: 'Saved text.' } })
+})
+
+it.each(['stopped', 'idle'] as const)('keeps generation disabled when the pass stopped before any words were saved (%s)', async status => {
+  meeting = { ...meeting, state: 'done', transcriptionPending: true, transcriptionState: 'stopped', summaryManual: true }
+  notes.status = status
+  await render(); await render()
+  expect(find(tree, 'note-summary-tab')).toBeDefined()
+  expect(find(tree, ManualSummary)?.props.disabled).toBe(true)
+  expect(find(tree, NoteMenu)?.props.generation).toBeUndefined()
+})
+
+it('offers generation after relaunch for a completed transcript without typed notes', async () => {
+  meeting = { ...meeting, state: 'done' }
+  notes.status = 'idle'
+  await render(); await render()
+  expect(find(tree, 'note-summary-tab')).toBeUndefined()
+  segmentChanged({ meetingId: meeting.id, text: 'Keep this decision.' })
+  await render()
+  expect(find(tree, 'note-summary-tab')).toBeDefined()
+  expect(find(tree, ManualSummary)?.props.disabled).toBe(false)
+})
+
+it('disables Generate summary while the model is unavailable after Stop', async () => {
+  meeting = { ...meeting, state: 'done' }
+  notes = { ...notes, status: 'stopped', mine: 'Keep this decision.' }
   const writeAgain = vi.fn()
   window.yogurt.notes.writeAgain = writeAgain
   await render(); await render()
-  ;(find(tree, 'note-summary-tab')!.props.onClick as (e: { detail: number }) => void)({ detail: 0 })
+  setupChanged({ phase: 'ready', fraction: 1, notesDownloading: true }); await render()
+  const empty = find(tree, ManualSummary)!
+  expect(empty.props.disabled).toBe(true)
+  ;(empty.props as Parameters<typeof ManualSummary>[0]).onGenerate()
   await render()
-  const walk = (node: ReactNode): ReactElement<any> | undefined => {
-    if (Array.isArray(node)) return node.map(walk).find(Boolean)
-    if (!isValidElement<{ presentation?: string; children?: ReactNode }>(node)) return
-    return node.props.presentation === 'stopped' ? node : walk(node.props.children)
-  }
-  const enhanced = walk(tree)!
-  const stopped = (enhanced.type as (props: typeof enhanced.props) => ReactNode)(enhanced.props)
-  const html = renderToStaticMarkup(stopped)
-  expect(find(stopped, 'note-enhanced-stopped')?.props.className).toBe('note-empty empty-state')
-  expect(html).toContain('empty-state-content')
-  expect(html).toContain('empty-tile')
-  expect(html).toMatch(/<svg width="28" height="28"[^>]*aria-hidden="true" data-icon="FileText"/)
-  expect(html).toContain('No summary yet.')
-  expect(html).toContain('Generate summary')
-  expect(html).not.toMatch(/Summary stopped\.|role="status"|aria-busy="true"|disabled=""/)
-  const button = find(stopped, 'summary-generate workspace-button')!
-  expect(button.props.type).toBe('button')
-  ;(button.props.onClick as () => void)()
-  await render()
-  expect(writeAgain).toHaveBeenCalledExactlyOnceWith(meeting.id, undefined)
+  expect(writeAgain).not.toHaveBeenCalled()
+  setupChanged({ phase: 'ready', fraction: 1 }); await render()
+  expect(find(tree, ManualSummary)!.props.disabled).toBe(false)
 })
-
 
 it.each([false, true])('the note overflow offers recording controls only without a visible toolbar recorder (paused=%s)', async paused => {
   meeting.state = 'recording'; meeting.paused = paused || undefined; requested = undefined; notes.status = 'idle'
@@ -791,6 +814,44 @@ it.each([false, true])('the note overflow offers recording controls only without
   expect(find(tree, 'note-resume')).toBeDefined()
   expect(find(tree, NoteMenu)!.props.recordingActions).toBeUndefined()
 })
+it('a meeting stopped while it was finished off shows no status, Continue transcription on its transcript and Generate summary on its summary', async () => {
+  // as the main process leaves it: the transcription stopped as a stopped saved recording is, the summary stopped
+  meeting = { ...meeting, state: 'done', transcriptionPending: true, transcriptionState: 'stopped', summaryManual: true }
+  notes = { ...notes, status: 'stopped', enhanced: null }; requested = undefined
+  transcriptGet.mockResolvedValue([{ id: 1, meetingId: meeting.id, track: 'them', startMs: 0, endMs: 900, text: 'We ship Tuesday.', speaker: null }])
+  window.yogurt.audio.tracks = async () => ['me', 'them']
+  const run = vi.fn(async () => true), writeAgain = vi.fn()
+  Object.assign(window.yogurt.transcript, { run }); window.yogurt.notes.writeAgain = writeAgain
+  await render(); await render()
+  expect(find(tree, TranscriptionControl)).toBeUndefined()
+  ;(find(tree, 'note-transcript-toggle')!.props.onClick as (event: { detail: number }) => void)({ detail: 0 })
+  await render()
+  const transcript = find(tree, 'Transcript')!.props as { notice: TranscriptNotice; processing: boolean }
+  expect(transcript.processing).toBe(false)
+  expect(transcript.notice).toMatchObject({ kind: 'transcribe', state: 'stopped', disabled: false })
+  const notice = renderToStaticMarkup(TranscriptionNotice({ notice: transcript.notice, centered: false, hasLines: true }))
+  expect(notice).toContain('Transcription stopped.')
+  expect(notice).toContain('Continue transcription')
+  ;(transcript.notice as Extract<TranscriptNotice, { kind: 'transcribe' }>).run()
+  await render()
+  expect(run).toHaveBeenCalledExactlyOnceWith(meeting.id, false, undefined)
+  // the summary side, and the menu: Generate summary, not held back by the stopped transcript
+  ;(find(tree, 'note-summary-tab')!.props.onClick as (event: { detail: number }) => void)({ detail: 0 })
+  await render()
+  expect(find(tree, ManualSummary)!.props.disabled).toBe(false)
+  expect(find(tree, NoteMenu)!.props.generation).toMatchObject({ reason: undefined })
+  ;(find(tree, ManualSummary)!.props as Parameters<typeof ManualSummary>[0]).onGenerate()
+  await render()
+  expect(writeAgain).toHaveBeenCalledExactlyOnceWith(meeting.id, undefined)
+})
+
+it('keeps Summary hidden for a stopped deferred transcription until the transcript is whole', async () => {
+  meeting = { ...meeting, state: 'done', transcriptionPending: true, transcriptionState: 'stopped', summaryManual: true, transcriptionDeferred: true }
+  notes = { ...notes, status: 'idle', mine: 'Keep this decision.' }
+  await render(); await render()
+  expect(find(tree, 'note-summary-tab')).toBeUndefined()
+})
+
 it('a stopped note keeps active-session controls out of its overflow', async () => {
   requested = undefined; notes.status = 'done'
   await render(); await render()

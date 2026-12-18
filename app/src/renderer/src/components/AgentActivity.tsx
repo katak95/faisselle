@@ -5,7 +5,7 @@ import { stepText, STEP_EVERY_MS } from '../../../shared/agentAskStep'
 import { agentStepText, type AgentMeeting, type AgentStep } from '../../../shared/askAgent'
 import type { ConversationTurn, LibrarySource } from '../../../shared/types'
 import { language, t } from '../../../shared/i18n'
-import { Check, ChevronRight, FileText, Search, Square, X } from './Icons'
+import { Check, ChevronRight, FileText, Pencil, Search, Square, X } from './Icons'
 
 type OpenSource = (source: LibrarySource) => void
 const duration = (ms: number) => new Intl.NumberFormat(language(), { style: 'unit', unit: 'second', unitDisplay: 'short', maximumFractionDigits: 1 }).format(ms / 1000)
@@ -22,12 +22,12 @@ function SearchResult({ step, onSource }: { step: AgentStep; onSource: OpenSourc
 function ReadResult({ step, onSource }: { step: AgentStep; onSource: OpenSource }) {
   return <><p>{step.kind === 'transcript' ? t('Transcript') : t('Summary')}</p><Meetings meetings={step.meetings} onSource={onSource} /></>
 }
-const renderers = { find_meetings: SearchResult, search_words: SearchResult, search_meaning: SearchResult, get_summary: ReadResult, get_transcript: ReadResult }
+const renderers = { rename_meeting: SearchResult, find_meetings: SearchResult, search_words: SearchResult, search_meaning: SearchResult, get_summary: ReadResult, get_transcript: ReadResult }
 
 export function AgentToolCall({ step, onSource, live }: { step: AgentStep; onSource: OpenSource; live: boolean }) {
   const active = live && step.call?.status === 'running'
   const status = step.call?.status ?? (step.kind === 'failed' ? 'error' : 'done')
-  const Icon = status === 'error' ? X : status === 'cancelled' ? Square : active ? (step.kind === 'summary' || step.kind === 'transcript' ? FileText : Search) : Check
+  const Icon = status === 'error' ? X : status === 'cancelled' ? Square : active ? (step.kind === 'rename' ? Pencil : step.kind === 'summary' || step.kind === 'transcript' ? FileText : Search) : Check
   const label = status === 'done' && (step.kind === 'words' || step.kind === 'meaning') ? t('Found {count} meetings.', { count: step.count }) : agentStepText(step)
   const Result = renderers[step.call?.name as keyof typeof renderers] ?? (step.kind === 'summary' || step.kind === 'transcript' ? ReadResult : SearchResult)
   return <details className="agent-call" data-state={status}>
@@ -36,6 +36,30 @@ export function AgentToolCall({ step, onSource, live }: { step: AgentStep; onSou
     </summary>
     <div className="agent-call-result"><Result step={step} onSource={onSource} /></div>
   </details>
+}
+
+export function AskActionCard({ id, turn }: { id: string; turn: ConversationTurn }) {
+  const action = turn.steps?.find(s => s.action)?.action
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  if (!action) return null
+  const undo = async () => {
+    setBusy(true); setFailed(false)
+    try { await window.yogurt.conversations.undoAction(id, turn.id) }
+    catch { setFailed(true) }
+    finally { setBusy(false) }
+  }
+  // After Undo the card reads the other way round: the title the meeting has now comes last.
+  const before = action.before.title || t('Untitled meeting')
+  const [from, to] = action.undone ? [action.title, before] : [before, action.title]
+  return <div className="flex items-center gap-3 rounded-lg border border-line bg-card px-3 py-2 text-[13px]">
+    <div className="min-w-0 flex-1 [overflow-wrap:anywhere]" role="status">
+      <p className="text-xs text-muted">{action.undone ? t('Rename undone.') : t('Renamed meeting.')}</p>
+      <bdi className="text-muted">{from}</bdi> <span aria-hidden="true" className="inline-block rtl:rotate-180">→</span> <bdi>{to}</bdi>
+      {failed && turn.canUndo && <p className="text-danger">{t("Faisselle couldn't make that change. Try again.")}</p>}
+    </div>
+    {turn.canUndo && <button type="button" className="workspace-button" disabled={busy} onClick={undo}>{t('Undo')}</button>}
+  </div>
 }
 
 /** One native disclosure per answer keeps explicit expansion and keyboard focus through streaming updates. */

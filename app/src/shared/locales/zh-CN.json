@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "添加要求，例如更简短或用西班牙语",
   "Waiting for Faisselle AI to download": "等待下载 Faisselle AI",
   "Stop summarizing": "停止生成摘要",
-  "No summary yet.": "还没有摘要。",
   "This window couldn't be displayed.": "无法显示此窗口。",
   "{current} of {count}": {
     "one": "第 {current} 项，共 {count} 项",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "你指的是哪次 {title} 会议，{dates}？",
   "another date": "其他日期",
   "Read part of the transcript of {title}.": "已阅读《{title}》的部分转录。",
+  "Renaming meeting\u2026": "正在重命名会议…",
+  "Renamed meeting.": "已重命名会议。",
+  "Rename undone.": "已撤销重命名。",
   "Read the summary of {title}.": "已阅读《{title}》的摘要。",
   "Found {count} meetings.": "找到了 {count} 场会议。",
   "Meeting activity": "会议活动",

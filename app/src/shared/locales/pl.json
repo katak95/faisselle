@@ -721,7 +721,6 @@
   "Add a note, like shorter or in Spanish": "Dodaj wskazówkę, np. krócej lub po hiszpańsku",
   "Waiting for Faisselle AI to download": "Oczekiwanie na pobranie Faisselle AI",
   "Stop summarizing": "Zatrzymaj tworzenie podsumowania",
-  "No summary yet.": "Nie ma jeszcze podsumowania.",
   "This window couldn't be displayed.": "Nie udało się wyświetlić tego okna.",
   "{current} of {count}": {
     "one": "{current} z {count}",
@@ -952,6 +951,9 @@
   "Which {title} meeting do you mean, {dates}?": "Które spotkanie {title} masz na myśli, {dates}?",
   "another date": "inna data",
   "Read part of the transcript of {title}.": "Przeczytano część transkrypcji {title}.",
+  "Renaming meeting\u2026": "Zmiana nazwy spotkania…",
+  "Renamed meeting.": "Zmieniono nazwę spotkania.",
+  "Rename undone.": "Cofnięto zmianę nazwy.",
   "Read the summary of {title}.": "Przeczytano podsumowanie {title}.",
   "Found {count} meetings.": {
     "one": "Znaleziono {count} spotkanie.",

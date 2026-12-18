@@ -79,11 +79,12 @@ import { createPrompts } from './prompts'
 import { activeMeeting, bindMeetingApp, changeAttendee, getMeeting, initMeetings, onMeetingBound, onMeetingChange, onMeetingStart, onMeetingStop, onMeetingStopSaved, createFolderNote, publishMeetingChange, refreshEventSnapshots, linkEvent, unlinkEvent, prepareMeeting, startPreparedMeeting, resumeMeeting, pauseMeetingClock, renameMeeting, retryStopSave, setAttendees, startMeeting, stopMeeting, stopSavePending, withStopState } from './meeting'
 import { deleteMeeting } from './deleteMeeting'
 import { emptyTrash, moveToTrash, purgeTrash } from './trash'
+import { createFinishingPass } from './finishingPass'
 import { isId, text, rewriteNote } from './ipcArgs'
 import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setMicMuted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
-import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, cancelTranscript, transcriptOpen, transcriptPartials, readDictation, warmDictation } from './asr'
+import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, cancelTranscript, stopTranscript, transcriptOpen, transcriptPartials, readDictation, warmDictation } from './asr'
 import { hookCallNames, type Watch } from './callNames'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
@@ -1123,6 +1124,8 @@ app.whenReady().then(() => {
     helper: audioHelperPath, tellApart: voicesProcess(join(__dirname, 'voices.js')),
     changed: (id) => { win?.webContents.send('transcript:speakers', id); sendWidgetTranscript('transcript:speakers', id); win?.webContents.send('meetings:changed'); notes.applyPeople(id) },
     after: (id) => callNames.fill(id),
+    // a stopped transcript has only part of the lines: the voices and the last names wait until it is continued
+    stopped: (id) => store.meeting(id)?.transcriptionState === 'stopped',
   })
   // every finished meeting, whenever its summary is written (or never): once its transcript and the call's names are in.
   // One transcribed later from its recording gets its turn then (savedTranscriptions)
@@ -1132,6 +1135,8 @@ app.whenReady().then(() => {
   })
   const notes = hookNotes({
     voiced: (id) => voices.forSummary(id),
+    voicesPending: voices.pending,
+    stopFinishing: (id, transcriptOnly) => finishingPass.stop(id, transcriptOnly),
     // a dictation began or stopped holding a meeting's summary: its row says so, and nothing of the meeting changed
     heldChanged: () => win?.webContents.send('meetings:changed'),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
@@ -1181,9 +1186,18 @@ app.whenReady().then(() => {
     },
     // a recording transcribed from its saved audio (an upload, a meeting transcribed after the call or by hand) is
     // finished too: its voices are told apart then, and its summary waits for them as after a meeting (notes/index.ts)
-    transcribed: id => { void voices.run(id) },
+    transcribed: id => { if (!finishingPass.transcribed(id)) void voices.run(id) },
     summarize: id => { void voices.forSummary(id).then(() => notes.writeAgain(id)); conversations.refresh() },
   })
+  // Stop while a meeting is finished off after its recording stops all of it, to be continued by hand (finishingPass.ts)
+  const finishingPass = createFinishingPass({
+    store, recorded: recordingFinished, named: (id) => callNames.finished(id), voices,
+    stopTranscript: async (id) => { savedTranscriptions.stop(id); await stopTranscript(id) },
+    transcribe: (id) => savedTranscriptions.start(id),
+    finish: (id, voiced, summary) => notes.finishOff(id, voiced, summary),
+    changed: () => win?.webContents.send('meetings:changed'),
+  })
+  onMeetingStart((m) => finishingPass.forget(m.id))
   const uploads = hookAudioUploads({
     root: join(userDataDir(), 'meetings'), store, window: () => win, exiting: () => allowQuit,
     recording: () => !!activeMeeting() || !!resumingId || finishing,
@@ -1212,7 +1226,7 @@ app.whenReady().then(() => {
     return !!m && m.trashedAt == null && store.segments(id).some(line => line.text.trim()) && hasRecordedAudio(meetingDir(id))
   }
   ipcMain.handle('transcript:can-reread', (e,id:unknown) => e.sender===win?.webContents && isId(id) && canReread(id))
-  ipcMain.handle('transcript:run', (e,id:unknown,again:unknown,spoken:unknown) => {
+  ipcMain.handle('transcript:run', async (e,id:unknown,again:unknown,spoken:unknown) => {
     if(e.sender!==win?.webContents||!isId(id)||typeof again!=='boolean')return false
     const meeting=store.meeting(id)
     if(!meeting||stopSavePending(id)||transcriptionBusy(meeting.transcriptionState))return false
@@ -1220,12 +1234,18 @@ app.whenReady().then(() => {
       if(!again||!isSpoken(spoken)||!canReread(id))return false
       return savedTranscriptions.start(id,again,spoken)
     }
-    return savedTranscriptions.start(id,again)
+    if(!again)await finishingPass.continues(id)
+    const started=await savedTranscriptions.start(id,again)
+    if(!started)finishingPass.forget(id)
+    return started
   })
   ipcMain.handle('transcript:stop', async (e,id:unknown) => {
     if(e.sender!==win?.webContents||!isId(id))return
     const preparing=uploads.preparing(id)
     if(preparing){await uploads.cancel(preparing.owner,preparing.file.token);return}
+    // the rest of a live meeting read from its recording while the meeting is still finished off: all of it stops
+    if(notes.status(id)==='transcribing'){await notes.stop(id);return}
+    finishingPass.forget(id)
     savedTranscriptions.stop(id)
   })
   ipcMain.handle('meetings:resume', async (_e, id: unknown): Promise<StartResult> => {
@@ -1321,13 +1341,15 @@ app.whenReady().then(() => {
   } })
   ipcMain.handle('conversations:list', () => conversations.list())
   ipcMain.handle('conversations:get', (_e, id: unknown) => (isId(id) ? conversations.view(id) ?? null : null))
-  ipcMain.handle('conversations:ask', (_e, id: unknown, q: unknown) => {
+  ipcMain.handle('conversations:ask', (_e, id: unknown, q: unknown, openMeetingId: unknown) => {
     if ((id !== null && !isId(id)) || typeof q !== 'string' || !q.trim()) return null
     if (askUnavailable()) return { waitsForMeeting: true }
-    const result = conversations.ask(id, q)
+    const result = conversations.ask(id, q, { openMeetingId: isId(openMeetingId) ? openMeetingId : undefined })
     return result.waitsForTranscript ? { waitsForTranscript: true } : result.id
   })
   ipcMain.on('conversations:stop', (_e, id: unknown) => { if (isId(id)) conversations.stop(id) })
+  ipcMain.handle('conversations:undo-action', (_e, id: unknown, turnId: unknown) =>
+    isId(id) && typeof turnId === 'number' && Number.isSafeInteger(turnId) && turnId > 0 && conversations.undoAction(id, turnId))
   ipcMain.handle('conversations:regenerate', (_e, id: unknown, turnId: unknown) => {
     if (!isId(id) || typeof turnId !== 'number' || !Number.isSafeInteger(turnId) || turnId <= 0) return null
     if (askUnavailable()) return { waitsForMeeting: true }
@@ -1446,6 +1468,8 @@ app.whenReady().then(() => {
   const writeAgain = (id: unknown, note: unknown): boolean => {
     const instruction = rewriteNote(note)
     if (!known(id) || instruction === undefined || transcriptionBusy(store.meeting(id)?.transcriptionState)) return false
+    // stopped while it was finished off after its recording: the rest of that first, then the summary
+    if (finishingPass.summarize(id, instruction)) return true
     void notes.writeAgain(id, instruction, true)
     return true
   }

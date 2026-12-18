@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "더 짧게, 스페인어로 등 지침 추가",
   "Waiting for Faisselle AI to download": "Faisselle AI 다운로드 대기 중",
   "Stop summarizing": "요약 작성 중지",
-  "No summary yet.": "아직 요약이 없어요.",
   "This window couldn't be displayed.": "이 창을 표시할 수 없습니다.",
   "{current} of {count}": {
     "one": "{count}개 중 {current}번째",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "어느 {title} 회의를 말씀하시나요, {dates}?",
   "another date": "다른 날짜",
   "Read part of the transcript of {title}.": "{title}의 대화 기록 일부를 읽었습니다.",
+  "Renaming meeting\u2026": "회의 이름 변경 중…",
+  "Renamed meeting.": "회의 이름을 변경했습니다.",
+  "Rename undone.": "이름 변경을 취소했습니다.",
   "Read the summary of {title}.": "{title}의 요약을 읽었습니다.",
   "Found {count} meetings.": "회의 {count}개를 찾았습니다.",
   "Meeting activity": "회의 활동",

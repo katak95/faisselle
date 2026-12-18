@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "Thêm chỉ dẫn, như ngắn hơn hoặc bằng tiếng Tây Ban Nha",
   "Waiting for Faisselle AI to download": "Đang chờ tải Faisselle AI",
   "Stop summarizing": "Dừng tóm tắt",
-  "No summary yet.": "Chưa có bản tóm tắt.",
   "This window couldn't be displayed.": "Không thể hiển thị cửa sổ này.",
   "{current} of {count}": {
     "one": "{current} trên {count}",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "Bạn muốn nói đến cuộc họp {title} nào, {dates}?",
   "another date": "ngày khác",
   "Read part of the transcript of {title}.": "Đã đọc một phần bản chép lời của {title}.",
+  "Renaming meeting\u2026": "Đang đổi tên cuộc họp…",
+  "Renamed meeting.": "Đã đổi tên cuộc họp.",
+  "Rename undone.": "Đã hoàn tác việc đổi tên.",
   "Read the summary of {title}.": "Đã đọc bản tóm tắt của {title}.",
   "Found {count} meetings.": "Đã tìm thấy {count} cuộc họp.",
   "Meeting activity": "Hoạt động cuộc họp",

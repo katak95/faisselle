@@ -2,7 +2,7 @@ import { ActionTooltip } from '../components/ActionTooltip'
 import { PreparedRecording, usePreCall } from '../components/PreparedRecording'
 import { InlineError, ReadError } from '../components/InlineError'
 import { noteTranscriptNotice, TranscriptionControl } from '../components/Transcription'
-import { transcriptionBusy, type TranscriptionState } from '../../../shared/transcription'
+import { stoppedAfterRecording, transcriptionBusy, type TranscriptionState } from '../../../shared/transcription'
 import { citationTargetIndex } from '../../../shared/citations'
 import { hasText, mdToDoc } from '../../../shared/markdown'
 import { NoteReadingPane } from '../components/NoteReadingPane'
@@ -139,7 +139,11 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   // Live Stop queues a waiting note while speakers finish. Deferred transcripts arrive separately.
   const finishingTranscript = (notes?.status === 'waiting' && notes.step === 'transcribing') || (waitingForTranscript && summaryPending)
   const summaryState = useSummaryPresentation(notes, reducedMotion, waitingForTranscript || transcribing || finishingTranscript || !!m?.stopSavePending)
-  const manualSummary = !!m?.summaryManual && !m.transcriptionPending && (hasTranscript || !!notes?.mine.trim())
+  const hasContent = hasTranscript || !!notes?.mine.trim()
+  // After relaunch a stopped first summary is idle on a done meeting. A stopped pass also has audio left to read.
+  const manualSummary = summaryState === 'stopped' || (notes?.status === 'idle' && (
+    stoppedAfterRecording(m) || ((m?.summaryManual || m?.state === 'done') && !m.transcriptionPending && hasContent)
+  ))
   const hasEnhanced = m?.id === id && m.state !== 'prepared' && m.state !== 'recording' && !!notes
     && summaryState !== 'hidden' && (notes.status !== 'idle' || manualSummary)
   const finishing = stopRequested && !hasEnhanced
@@ -428,7 +432,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
     } catch {toasts.add({ type: 'error',title:t("Faisselle couldn't transcribe this file.")});return false}
   }
   const transcriptReason=recording||m.stopSavePending?t('Available after recording'):transcribing||finishingTranscript?hold ?? t('Transcribing…'):summarizing?hold ?? summaryLabel ?? t('Transcribing…'):!hasAudio?t('Audio is unavailable.'):undefined
-  const generation = summaryAction({ hasSummary, hasContent: hasTranscript || !!notes.mine.trim(), recording, busy: summarizing, downloading: !!(setup?.notesDownloading || setup?.notesError), trashed })
+  const generation = summaryAction({ hasSummary, hasContent, recording, busy: summarizing, downloading: !!(setup?.notesDownloading || setup?.notesError), trashed })
   if (generation && modelWaiting) generation.reason = summaryLabel
   if(generation&&(transcribing||finishingTranscript))generation.reason=hold ?? t('Transcribing…')
   else if (generation && summarizing && hold) generation.reason = hold
@@ -527,7 +531,10 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                   onChange={(md) => { typing.current = true; const next = { ...current.current!, mine: md }; current.current = next; setNotes(next); mineSave.change(md) }}
                   onBlur={() => { typing.current = false; mineSave.flush() }}
                 /></div>
-                <div className="contents" hidden={shown !== 'enhanced'}>{manualSummary && notes.status === 'idle' ? <ManualSummary disabled={!generation || !!generation.reason} onGenerate={requestRewrite} /> : <Enhanced key={id} pageUndo={{ history: pageUndo, field: 'enhanced', reveal: () => revealEditor('enhanced') }} presentation={summaryState} activity={activity} setup={setup} focus={primary === 'notes' && shown === 'enhanced' && at?.ms === null ? at : undefined} notes={notes} disabled={starting} onChange={(md) => { setEditedHere(true); const next = { ...current.current!, enhanced: md }; current.current = next; setNotes(next); enhancedSave.change(md) }} onBlur={enhancedSave.flush} onRetry={requestRewrite} />}</div>
+                <div className="contents" hidden={shown !== 'enhanced'}>
+                  {manualSummary ? <ManualSummary disabled={!generation || !!generation.reason} onGenerate={requestRewrite} />
+                    : <Enhanced key={id} pageUndo={{ history: pageUndo, field: 'enhanced', reveal: () => revealEditor('enhanced') }} presentation={summaryState} activity={activity} setup={setup} focus={primary === 'notes' && shown === 'enhanced' && at?.ms === null ? at : undefined} notes={notes} disabled={starting} onChange={(md) => { setEditedHere(true); const next = { ...current.current!, enhanced: md }; current.current = next; setNotes(next); enhancedSave.change(md) }} onBlur={enhancedSave.flush} onRetry={requestRewrite} />}
+                </div>
           </NoteReadingPane>
           {(primary === 'transcript' || transcriptVisited) && <section hidden={primary !== 'transcript'} id="note-transcript-panel" role="tabpanel" aria-labelledby="note-transcript-tab" className="note-content note-transcript-pane">
             <Transcript notice={noteTranscriptNotice(m, { recording, hasAudio, hasTranscript, run: () => void runTranscript(), upload: () => void openAudioUpload() })} id={id} processing={transcribing || finishingTranscript} replacing={!!m.transcriptionAgain} recording={recording} active={primary === 'transcript'} inline scroll={readingScroll} floating={floating} toolbar={transcriptToolbar} focus={at?.ms != null ? { ...at, ms: at.ms } : undefined} />
@@ -642,7 +649,6 @@ export function Title({ meeting, editing, onEdit, pageUndo }: { meeting: Pick<Me
   )
 }
 
-/** The enhanced side: waiting, the draft as it is written, the saved notes (editable), or what went wrong */
 export function ManualSummary({ disabled, onGenerate }: { disabled: boolean; onGenerate: () => void }) {
   return <div className="note-empty empty-state" data-testid="summary-manual">
     <div className="empty-state-content">
@@ -683,15 +689,6 @@ export function Enhanced({ notes, presentation, activity = summaryActivity(notes
       </InlineError>
     )
   }
-  if (presentation === 'stopped') return <div className="note-empty empty-state" data-testid="note-enhanced-stopped">
-    <div className="empty-state-content">
-      <div className="empty-tile"><FileText size={28} aria-hidden="true" /></div>
-      <div className="transcript-empty-notice">
-        <p>{t('No summary yet.')}</p>
-        <button type="button" onClick={onRetry} className="summary-generate workspace-button">{t('Generate summary')}</button>
-      </div>
-    </div>
-  </div>
   if (presentation === 'empty') return <p data-testid="note-enhanced-empty" className="text-[15px] text-muted">{t('There is no transcript or typed note to summarize.')}</p>
   const modelWait = (activity === 'model-error' || activity === 'model-download' || activity === 'model-wait') && <NotesModelWait setup={setup ?? null} label={summaryActivityLabel(activity)} downloading={percent => (
     <p data-testid="note-enhanced-model-download" role="status" className="text-[15px] text-muted">{summaryActivityLabel(activity)}{percent && <span className="whitespace-nowrap"> · {percent}</span>}</p>

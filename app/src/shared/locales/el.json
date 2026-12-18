@@ -688,7 +688,6 @@
   "Add a note, like shorter or in Spanish": "Προσθέστε οδηγία, π.χ. πιο σύντομα ή στα ισπανικά",
   "Waiting for Faisselle AI to download": "Αναμονή λήψης του Faisselle AI",
   "Stop summarizing": "Διακοπή δημιουργίας σύνοψης",
-  "No summary yet.": "Καμία σύνοψη ακόμα.",
   "This window couldn't be displayed.": "Δεν ήταν δυνατή η εμφάνιση αυτού του παραθύρου.",
   "{current} of {count}": {
     "one": "{current} από {count}",
@@ -911,6 +910,9 @@
   "Which {title} meeting do you mean, {dates}?": "Ποια συνάντηση {title} εννοείτε, {dates};",
   "another date": "άλλη ημερομηνία",
   "Read part of the transcript of {title}.": "Διαβάστηκε μέρος της απομαγνητοφώνησης του {title}.",
+  "Renaming meeting\u2026": "Μετονομασία συνάντησης…",
+  "Renamed meeting.": "Η συνάντηση μετονομάστηκε.",
+  "Rename undone.": "Η μετονομασία αναιρέθηκε.",
   "Read the summary of {title}.": "Διαβάστηκε η σύνοψη του {title}.",
   "Found {count} meetings.": {
     "one": "Βρέθηκε {count} συνάντηση.",

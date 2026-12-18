@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "短めに、スペイン語で、などの指示を追加",
   "Waiting for Faisselle AI to download": "Faisselle AIのダウンロードを待機中",
   "Stop summarizing": "要約の作成を停止",
-  "No summary yet.": "まだ要約はありません。",
   "This window couldn't be displayed.": "このウィンドウを表示できませんでした。",
   "{current} of {count}": {
     "one": "{count} 件中 {current} 件目",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "どの {title} の会議ですか、{dates}？",
   "another date": "別の日付",
   "Read part of the transcript of {title}.": "「{title}」の文字起こしの一部を読みました。",
+  "Renaming meeting\u2026": "会議名を変更中…",
+  "Renamed meeting.": "会議名を変更しました。",
+  "Rename undone.": "元の会議名に戻しました。",
   "Read the summary of {title}.": "「{title}」の要約を読みました。",
   "Found {count} meetings.": "{count}件の会議が見つかりました。",
   "Meeting activity": "会議のアクティビティ",

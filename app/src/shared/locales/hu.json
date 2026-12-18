@@ -670,7 +670,6 @@
   "Add a note, like shorter or in Spanish": "Adjon meg kérést, például rövidebben vagy spanyolul",
   "Waiting for Faisselle AI to download": "Várakozás a Faisselle AI letöltésére",
   "Stop summarizing": "Összefoglalás leállítása",
-  "No summary yet.": "Még nincs összefoglaló.",
   "This window couldn't be displayed.": "Ez az ablak nem jeleníthető meg.",
   "{current} of {count}": {
     "one": "{current} / {count}",
@@ -884,6 +883,9 @@
   "Which {title} meeting do you mean, {dates}?": "Melyik {title} megbeszélésre gondolsz, {dates}?",
   "another date": "másik dátum",
   "Read part of the transcript of {title}.": "A(z) {title} átiratának egy része elolvasva.",
+  "Renaming meeting\u2026": "Megbeszélés átnevezése…",
+  "Renamed meeting.": "Megbeszélés átnevezve.",
+  "Rename undone.": "Átnevezés visszavonva.",
   "Read the summary of {title}.": "A(z) {title} összefoglalója elolvasva.",
   "Found {count} meetings.": "{count} megbeszélés található.",
   "Meeting activity": "Megbeszélések tevékenysége",

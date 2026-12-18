@@ -643,7 +643,6 @@
   "Add a note, like shorter or in Spanish": "เพิ่มคำสั่ง เช่น สั้นลงหรือเป็นภาษาสเปน",
   "Waiting for Faisselle AI to download": "รอการดาวน์โหลด Faisselle AI",
   "Stop summarizing": "หยุดเขียนสรุป",
-  "No summary yet.": "ยังไม่มีสรุป",
   "This window couldn't be displayed.": "ไม่สามารถแสดงหน้าต่างนี้ได้",
   "{current} of {count}": {
     "one": "{current} จาก {count}",
@@ -854,6 +853,9 @@
   "Which {title} meeting do you mean, {dates}?": "คุณหมายถึงการประชุม {title} ครั้งไหน {dates}?",
   "another date": "วันอื่น",
   "Read part of the transcript of {title}.": "อ่านบางส่วนของบทถอดเสียง {title} แล้ว",
+  "Renaming meeting\u2026": "กำลังเปลี่ยนชื่อการประชุม…",
+  "Renamed meeting.": "เปลี่ยนชื่อการประชุมแล้ว",
+  "Rename undone.": "เลิกทำการเปลี่ยนชื่อแล้ว",
   "Read the summary of {title}.": "อ่านสรุปของ {title} แล้ว",
   "Found {count} meetings.": "พบการประชุม {count} รายการแล้ว",
   "Meeting activity": "กิจกรรมการประชุม",
