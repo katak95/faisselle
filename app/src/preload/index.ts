@@ -24,6 +24,14 @@ const api: YogurtApi = {
   models: {
     list: () => ipcRenderer.invoke('models:list'),
     remove: id => ipcRenderer.invoke('models:remove', id),
+    download: id => ipcRenderer.invoke('models:download', id),
+  },
+  notesAi: {
+    state: () => ipcRenderer.invoke('notes-ai:state'),
+    models: (url, key) => ipcRenderer.invoke('notes-ai:models', url, key),
+    use: choice => ipcRenderer.invoke('notes-ai:use', choice),
+    deleteLocal: () => ipcRenderer.invoke('notes-ai:delete-local'),
+    signIn: kind => ipcRenderer.invoke('notes-ai:sign-in', kind),
   },
   setup: {
     state: () => ipcRenderer.invoke('setup:state'),
