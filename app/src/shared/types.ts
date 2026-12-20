@@ -384,9 +384,11 @@ export type YogurtApi = {
     ask(id: string | null, question: string, openMeetingId?: string): Promise<string | null | { waitsForMeeting: true } | { waitsForTranscript: true }>
     /** a conversation about one meeting opened: its meeting is read into the model ahead of a question */
     warm(id: string): void
+    decideAction(id: string, turnId: number, approve: boolean): Promise<boolean>
     undoAction(id: string, turnId: number): Promise<boolean>
     regenerate(id: string, turnId: number): Promise<string | { waitsForMeeting: true } | { waitsForTranscript: true } | null>
-    stop(id: string): void
+    /** With a queued turn, stop only if that question is still next. */
+    stop(id: string, nextTurnId?: number): void
     rename(id: string, title: string): Promise<void>
     delete(id: string): Promise<void>
     onChange(cb: (v: ConversationView) => void): () => void
@@ -594,15 +596,17 @@ export type AutoExportState = { on: boolean; folder: string | null; failed: bool
 export type NoteStatus = 'idle' | 'waiting' | 'writing' | 'done' | 'failed' | 'empty' | 'stopped'
 export type NoteSide = 'mine' | 'enhanced'
 export type NoteSaveResult = { revision: number; status: 'saved' | 'failed'; retained?: boolean; reason?: 'too-long' }
+/** Parts in transcript order. Only parts before the current one (starting at 1) can have a topic. */
+export type SummaryReading = { current: number; parts: { startMs: number; endMs: number; name?: string }[] }
 export type NoteView = {
   meetingId: string; mine: string; enhanced: string | null; edited: boolean; status: NoteStatus; draft: string
-  /** a long meeting is read in parts before the notes are written: which one */
-  part?: { part: number; of: number }
+  /** Input being processed by the loaded model, with ranges once a split is known. */
+  reading?: 'transcript' | 'notes' | SummaryReading
   /**
-   * What a waiting note waits for. loading: Windows and Linux, the notes model loads (it can take a while there).
-   * transcribing: after Stop, until the summary is queued: the transcript is finished and the speakers told apart.
+   * After Stop, 'transcribing' covers the last words and identifying the speakers. A queued summary
+   * can be behind another job, a recording or a transcription backlog. Only its own job reports loading.
    */
-  step?: 'loading' | 'transcribing'
+  step?: 'transcribing' | 'queued' | 'recording' | 'backlog' | 'loading'
   /**
    * A waiting note's work is held for now: the person is dictating, and the summary or the speakers wait for that. Set
    * only once the dictation has lasted a moment, and gone when the work goes on.

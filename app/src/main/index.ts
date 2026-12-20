@@ -26,7 +26,7 @@ import { speakerColor } from '../shared/speakerColors'
 import { createNotificationPermission } from './notificationPermission'
 import { createRecordingReminder } from './recordingReminder'
 import { closeAction, keepMainWindow, sendTo } from './mainWindow'
-import { setDockVisible } from './dock'
+import { keepDockHidden, setDockVisible } from './dock'
 import { hookAppIcon } from './appIcon'
 import { titleBarOverlay, windowChrome } from './windowChrome'
 import { x11Relaunch } from './display'
@@ -825,6 +825,7 @@ app.whenReady().then(() => {
   // Repair conflicting saved choices before the first window or recording.
   const visible = migrateVisibility(join(userDataDir(), 'settings.json'), settings, platform)
   setDockVisible(visible.showInDock)
+  keepDockHidden()
   // the theme picked in Settings; the system's when none
   nativeTheme.themeSource = settings.theme ?? 'system'
   shareGuard.setting(settings.hideWhenSharing === true)
@@ -877,7 +878,8 @@ app.whenReady().then(() => {
     setTrayVisible: (on) => menuBar?.setVisible(on),
     setShowNextMeeting: (on) => menuBar?.setShowNextMeeting(on),
     hideWhenSharingChanged: on => { shareGuard.setting(on); shareMicChanged(); menuBar?.refresh() },
-    setDockVisible: (on) => setDockVisible(on, win),
+    // A Dock tile that comes back shows the bundle icon until the picked one is drawn again.
+    setDockVisible: (on) => { setDockVisible(on, win); if (on) updateAppIcon(true) },
     loginOn: (saved) => (isFake() ? !!saved : loginItemOn(saved)),
     macName,
     // never mid-meeting: quitting would end the recording
@@ -1168,8 +1170,6 @@ app.whenReady().then(() => {
     // a dictation began or stopped holding a meeting's summary: its row says so, and nothing of the meeting changed
     heldChanged: () => win?.webContents.send('meetings:changed'),
     summarized: id => { folderSuggestions.schedule(id); void removeRecording(id, true) },
-    // Windows and Linux: a note waiting while the model loads says so (a Mac shows what it always did)
-    showLoading: platform !== 'darwin',
     summaryLanguage: () => summaryLanguageSetting(loadSettings(settingsFile)),
     store, queue, model, language: meetingLanguage, onStop: onMeetingStopSaved, named: (id) => callNames.finished(id), earlier: (id) => readAhead.parts(id), me,
     transcribed: async (id) => { await recordingFinished(id); await transcriptFinished(id) },
@@ -1324,6 +1324,7 @@ app.whenReady().then(() => {
   const conversations = hookConversations({
     search: askThread(join(userDataDir(), 'yogurt.db')),
     betaEnabled: () => true,
+    foldersChanged: () => foldersChanged(),
     locale: () => localeTag(app.getSystemLocale()),
     // test mode's stand-in model makes no tool calls, and neither does another AI for notes: they answer the one-shot way
     agentEnabled: () => !isFake() && model.local() && agentEnabled(true, bundledCatalog.models.find(m => m.builds.some(b => basename(setup.notesPath() ?? '') === b.url.split('/').pop()))?.id),
@@ -1399,7 +1400,13 @@ app.whenReady().then(() => {
     const result = conversations.ask(id, q, { openMeetingId: isId(openMeetingId) ? openMeetingId : undefined })
     return result.waitsForTranscript ? { waitsForTranscript: true } : result.id
   })
-  ipcMain.on('conversations:stop', (_e, id: unknown) => { if (isId(id)) conversations.stop(id) })
+  ipcMain.on('conversations:stop', (_e, id: unknown, nextTurnId: unknown) => {
+    if (!isId(id)) return
+    if (nextTurnId === undefined) conversations.stop(id)
+    else if (typeof nextTurnId === 'number' && Number.isSafeInteger(nextTurnId) && nextTurnId > 0) conversations.stop(id, nextTurnId)
+  })
+  ipcMain.handle('conversations:decide-action', (_e, id: unknown, turnId: unknown, approve: unknown) =>
+    isId(id) && typeof turnId === 'number' && Number.isSafeInteger(turnId) && turnId > 0 && typeof approve === 'boolean' && conversations.decideAction(id, turnId, approve))
   ipcMain.handle('conversations:undo-action', (_e, id: unknown, turnId: unknown) =>
     isId(id) && typeof turnId === 'number' && Number.isSafeInteger(turnId) && turnId > 0 && conversations.undoAction(id, turnId))
   ipcMain.handle('conversations:regenerate', (_e, id: unknown, turnId: unknown) => {

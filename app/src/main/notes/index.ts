@@ -25,8 +25,6 @@ export function hookNotes(p: {
   store: GistStore & Pick<Store, 'setNotes' | 'writtenWith' | 'setWrittenWith' | 'attendeeNoticeDismissed' | 'setDismissedAttendees' | 'segments' | 'updateMeeting' | 'unenhancedMeetings'>
   queue: Queue
   model: Pick<NotesModel, 'llm'> & Partial<Pick<NotesModel, 'needsLoad'>>
-  /** Windows and Linux: say when the notes wait for the model to load (a Mac shows what it always did) */
-  showLoading?: boolean
   /** the recording's files and transcript are final */
   transcribed: (id: string) => Promise<void>
   /** the names from the call are on its lines (callNames) */
@@ -67,7 +65,7 @@ export function hookNotes(p: {
   const stopping = new Map<string, Promise<void>>()
   const resuming = new Map<string, object>()
   const gists = createMeetingGists({ ...p, resuming: id => resuming.has(id) })
-  const live = new Map<string, { status: NoteStatus; draft: string; part?: { part: number; of: number }; step?: NoteView['step']; transcriptOnly?: boolean; error?: string }>()
+  const live = new Map<string, Pick<NoteView, 'status' | 'draft' | 'reading' | 'step'> & { transcriptOnly?: boolean; error?: string }>()
   /** a rewrite for new people, waiting for the changes to settle */
   const rewriteTimers = new Map<string, NodeJS.Timeout>()
   const rewriting = new Set<string>()
@@ -111,12 +109,16 @@ export function hookNotes(p: {
     const saved = edits.get(id)
     const saves = saved && Object.fromEntries(Object.entries(saved).map(([side, edit]) => [side, { revision: edit.revision, status: edit.status, ...(edit.reason ? { reason: edit.reason } : {}) }]))
     const membership = n.enhanced != null && !rewriteTimers.has(id) && !rewriting.has(id) ? changedMembership(id) : null
-    return { meetingId: id, mine: n.mine, enhanced: n.enhanced, edited: n.edited, status: l?.status ?? (n.enhanced != null ? 'done' : 'idle'), draft: l?.draft ?? '', peopleChanged: membership != null && !p.store.attendeeNoticeDismissed(id, membership), ...(l?.part ? { part: l.part } : {}), ...(l?.step ? { step: l.step } : {}), ...(l?.error ? { error: l.error } : {}), ...(wroteLocally.has(id) ? { fallback: wroteLocally.get(id) } : {}), ...(waits ? { held: waits } : {}), ...(saves ? { saves } : {}) }
+    return { meetingId: id, mine: n.mine, enhanced: n.enhanced, edited: n.edited, status: l?.status ?? (n.enhanced != null ? 'done' : 'idle'), draft: l?.draft ?? '', peopleChanged: membership != null && !p.store.attendeeNoticeDismissed(id, membership), ...(l?.reading ? { reading: l.reading } : {}), ...(l?.step ? { step: l.step } : {}), ...(l?.error ? { error: l.error } : {}), ...(wroteLocally.has(id) ? { fallback: wroteLocally.get(id) } : {}), ...(waits ? { held: waits } : {}), ...(saves ? { saves } : {}) }
   }
-  const set = (id: string, status: NoteStatus, draft = '', part?: { part: number; of: number }, step?: NoteView['step'], more: { transcriptOnly?: boolean; error?: string } = {}) => {
-    const changed = live.get(id)?.status !== status || live.get(id)?.step !== step
-    live.set(id, { status, draft, part, step, transcriptOnly: !!more.transcriptOnly, error: more.error }); p.send(view(id))
-    if (changed) p.changed(id)
+  const rowStatus = (id: string) => {
+    const note = live.get(id)
+    return note?.status === 'waiting' && note.step === 'transcribing' ? 'transcribing' : note?.status
+  }
+  const set = (id: string, status: NoteStatus, draft = '', reading?: NoteView['reading'], step?: NoteView['step'], more: { transcriptOnly?: boolean; error?: string } = {}) => {
+    const previous = rowStatus(id)
+    live.set(id, { status, draft, reading, step, transcriptOnly: !!more.transcriptOnly, error: more.error }); p.send(view(id))
+    if (previous !== rowStatus(id)) p.changed(id)
   }
 
   const saveEdit = (id: string, side: NoteSide, md: string, revision?: number, extra?: Pick<NoteView, 'mineFrom'>): NoteSaveResult => {
@@ -164,7 +166,6 @@ export function hookNotes(p: {
     const current = note?.trim() && was.enhanced?.trim() ? was.enhanced : undefined
     const segments = p.store.segments(id)
     if (!current && !segments.length && !mine.trim()) { if (!quiet) finish(m, 'empty'); return }
-    // still "getting ready" while the model loads: "writing" comes with the first words (or a long meeting's first part)
     // the people the prompt is built with: a change while writing then still marks these notes as out of date
     const used = { stamp: stamp(m.attendees) }
     writingPeople.set(id, used)
@@ -174,11 +175,11 @@ export function hookNotes(p: {
     const flush = () => { timer = undefined; last = Date.now(); if (!signal.aborted) set(id, 'writing', draft.replace(/\n[ \t]*(?=\n)/g, '')) }
     try {
       console.info('NOTES', `writing the notes of ${id}`)
-      if (!quiet && p.showLoading && p.model.needsLoad?.()) set(id, 'waiting', '', undefined, 'loading')
+      if (!quiet) set(id, 'waiting', '', undefined, p.model.needsLoad?.() ? 'loading' : undefined)
       const llm = await p.model.llm(signal)
       signal.throwIfAborted()
-      if (current) set(id, 'writing')
-      else if (!quiet && live.get(id)?.step) set(id, 'waiting')
+      // A queued note can be waiting for other work. Only now does the model start on its input.
+      if (!quiet) set(id, current ? 'writing' : 'waiting', '', segments.some(s => s.text.trim()) ? 'transcript' : 'notes')
       // a generic title (or one made from earlier notes) gets one from these notes; theirs or the calendar's never
       const retitle = (x: Meeting) => x.titleSource === 'generic' || x.titleSource === 'auto'
       let askTitle: ((llm: Llm) => Promise<string>) | undefined
@@ -188,7 +189,7 @@ export function hookNotes(p: {
         if (timer) return
         const wait = DRAFT_EVERY_MS - (Date.now() - last)
         if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
-      }, (part, of) => { if (!signal.aborted && !quiet) set(id, 'writing', '', { part, of }) }, p.earlier?.(id))
+      }, quiet ? undefined : reading => { if (!signal.aborted) set(id, 'writing', '', reading) }, p.earlier?.(id))
       if (timer) clearTimeout(timer)
       const fallback = llm.fallback?.()
       const lineFor = () => { if (fallback) wroteLocally.set(id, fallback); else wroteLocally.delete(id) }
@@ -220,8 +221,8 @@ export function hookNotes(p: {
     } catch (e) {
       if (timer) clearTimeout(timer)
       if (quiet) { if (!signal.aborted) console.error('writing the notes again for new people failed', id, e); throw e }
-      // stopped for a recording: it runs again after
-      if (signal.aborted) { if (!stopped.has(id)) set(id, 'waiting'); throw e }
+      // If paused, the queue reports the reason when it puts this job back.
+      if (signal.aborted) throw e
       console.error('writing the notes failed', id, e)
       // another AI for notes says why in plain words (not installed, not signed in, not running…)
       set(id, 'failed', '', undefined, undefined, { error: e instanceof NotesAiError ? e.message : undefined })
@@ -280,8 +281,11 @@ export function hookNotes(p: {
     if (meeting?.transcriptionPending && (meeting.transcriptionDeferred || meeting.transcriptionState || meeting.source==='audio-file') && !allowPartial) return Promise.resolve()
     console.info('NOTES', `queued the notes of ${id}`)
     stopped.delete(id)
-    set(id, 'waiting')
-    const done = p.queue.enqueue((signal) => write(id, signal, false, note), 'enhance', id).catch(() => {}).finally(() => {
+    const done = p.queue.enqueue((signal) => write(id, signal, false, note), 'enhance', id, step => {
+      if (stopped.has(id)) return
+      const last = live.get(id)
+      if (last?.status !== 'waiting' || last.step !== step || last.reading) set(id, 'waiting', '', undefined, step)
+    }).catch(() => {}).finally(() => {
       if (writes.get(id) === done) writes.delete(id)
     })
     writes.set(id, done)
@@ -294,7 +298,7 @@ export function hookNotes(p: {
     // The saved recording queues its notes when the full transcript is ready.
     if (m.transcriptionDeferred || m.summaryManual || afterStop.has(m.id) || writes.has(m.id)) return
     stopped.delete(m.id)
-    // "Transcribing…" until the summary is queued (queueWrite), then Summarizing
+    // The summary starts only after the transcript and speaker passes.
     set(m.id, 'waiting', '', undefined, 'transcribing')
     const done = Promise.resolve().then(async () => {
       await p.transcribed(m.id)
@@ -312,10 +316,7 @@ export function hookNotes(p: {
     catchUpGists: gists.catchUp,
     stopGists: gists.stop,
     view,
-    status: (id: string): NoteStatus | 'transcribing' | undefined => {
-      const note = live.get(id)
-      return note?.status === 'waiting' && note.step === 'transcribing' ? 'transcribing' : note?.status
-    },
+    status: rowStatus,
     /** what holds the meeting's waiting status back for now (NoteView.held), for its row */
     held,
     dismissPeopleChange(id: string, membership: string) {
