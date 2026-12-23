@@ -76,7 +76,7 @@ it('translates the background indicator and retires the Off hints in every local
   for (const { id } of LOCALES) {
     const table = load(id)
     for (const key of retired) expect(table).not.toHaveProperty(key)
-    for (const key of ['Appears only when you’re recording and Faisselle is in the background.', 'The Notch option uses your MacBook’s built-in screen.', 'Faisselle is recording']) {
+    for (const key of ['Appears only when you’re recording and Faisselle is in the background.', 'The Notch option uses your MacBook’s built-in screen.', 'Notch needs your MacBook’s built-in screen open.', 'This meeting has no audio to transcribe again in another language.', 'Faisselle is recording']) {
       expect(keys).toContain(key)
       if (id === 'en' && key === 'Faisselle is recording') continue // The existing English label uses the key fallback.
       expect(table[key]).toBeTypeOf('string')
