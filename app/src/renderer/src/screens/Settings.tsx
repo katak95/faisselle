@@ -18,7 +18,8 @@ import { retryToast, toasts } from '../components/TrashToast'
 import { LoadingContent } from '../components/LoadingContent'
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ChevronLeft, Check, Copy, Download, Upload } from '../components/Icons'
-import type { RecordingIndicator, AppVisibility, CalendarStatus, AutoExportState, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme, UpdateStatus } from '../../../shared/types'
+import type { RecordingIndicator, AppVisibility, CalendarStatus, AutoExportState, McpStatus, PermissionKind, PermissionStatus, SetupState, Theme } from '../../../shared/types'
+import { refreshUpdateStatus, restartReminder, restartUpdate, setAutomaticUpdates, useUpdateStatus } from '../updateStatus'
 import { notesDownloadText, notesUpgradeSize } from '../notesSetup'
 import { PermissionRow } from '../components/PermissionRow'
 import { LOCALES, language, t } from '../../../shared/i18n'
@@ -790,17 +791,10 @@ function AiApps({ heading = true, summary = false }: { heading?: boolean; summar
 
 /** the version, and in a build that updates itself: the switch, what it's doing, Check now, and Restart Faisselle once a new version is ready */
 function Updates({ heading = true, summary = false }: { heading?: boolean; summary?: boolean } = {}) {
-  const [status, setStatus] = useState<UpdateStatus | null>()
-  const [blocked, setBlocked] = useState(false)
-  useEffect(() => {
-    let live = true, pushed = false
-    const off = window.yogurt.updates.onStatus(next => { pushed = true; setStatus(next) })
-    void window.yogurt.updates.status().then(next => { if (live && !pushed) setStatus(next) }, () => { if (live && !pushed) setStatus(null) })
-    return () => { live = false; off() }
-  }, [])
-  const change = useSettingSave('updates-save-retry', useCallback(() => { void window.yogurt.updates.status().then(setStatus, () => setStatus(null)) }, []))
-  const toggle = () => { if (status) return change.save(async () => { setStatus(await window.yogurt.updates.set(!status.on)) }) }
-  const restart = () => void window.yogurt.updates.restart().then((ok) => setBlocked(!ok))
+  const status = useUpdateStatus()
+  const blocked = status?.restartBlocked
+  const change = useSettingSave('updates-save-retry', refreshUpdateStatus)
+  const toggle = () => { if (status) return change.save(() => setAutomaticUpdates(!status.on)) }
   const said = status?.available ? {
     idle: '', latest: t('Up to date'), checking: t('Checking for updates…'), error: t("Couldn't check for updates."),
     downloading: t('Downloading version {version}…', { version: status.next ?? '' }), ready: t('Faisselle {version} is ready', { version: status.next ?? '' }),
@@ -826,10 +820,10 @@ function Updates({ heading = true, summary = false }: { heading?: boolean; summa
           <div className="settings-row-copy" aria-live="polite">
             <p data-testid="updates-version" className="settings-label">{t('Version {version}', { version: status?.version ?? '' })}</p>
             {said && <SettingsStatus data-testid="updates-state" data-state={status?.state}>{status?.state === 'latest' && <Check size={14} aria-hidden="true" />}{said}</SettingsStatus>}
-            {blocked && <p className="settings-description">{t('You can restart once the recording stops.')}</p>}
+            {blocked && <p className="settings-description">{restartReminder(blocked)}</p>}
           </div>
           {status?.state === 'ready' &&
-            <button data-settings-item data-testid="updates-restart" onClick={restart} className="workspace-button settings-action primary">{t('Restart Faisselle')}</button>}
+            <button data-settings-item data-testid="updates-restart" disabled={!!blocked || status.restarting} onClick={restartUpdate} className="workspace-button settings-action primary">{t('Restart Faisselle')}</button>}
           {status?.available && status.on && (status.state === 'idle' || status.state === 'latest' || status.state === 'error') &&
             <button data-settings-item data-testid="updates-check" onClick={() => void window.yogurt.updates.check()} className="workspace-button settings-action">{status.state === 'error' ? t('Try again') : t('Check now')}</button>}
         </div>

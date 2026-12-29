@@ -308,8 +308,8 @@ export type YogurtApi = {
     set(on: boolean): Promise<UpdateStatus>
     /** the result arrives through onStatus */
     check(): Promise<void>
-    /** quits, installs the downloaded version and reopens; false while recording or with nothing downloaded */
-    restart(): Promise<boolean>
+    /** A live session or a cancelled quit blocks a restart without an error. */
+    restart(): Promise<boolean | 'blocked'>
     /** hides this version in the title bar until the app restarts; installation is unchanged */
     later(): Promise<void>
     onStatus(fn: (s: UpdateStatus) => void): () => void
@@ -731,4 +731,4 @@ export type ConversationSummary = { id: string; title: string; updatedAt: number
 /** changes: AI apps may also change meetings, notes and a few settings (off unless turned on) */
 export type McpStatus = { enabled: boolean; changes: boolean; clients: string[]; command: string }
 /** Settings → Updates. available: this build updates itself (not in development or a preview); next: the version found */
-export type UpdateStatus = { version: string; available: boolean; on: boolean; state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'; next?: string; dismissed?: boolean }
+export type UpdateStatus = { version: string; available: boolean; on: boolean; state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'; next?: string; dismissed?: boolean; restartBlocked?: 'recording' | 'dictation' }
