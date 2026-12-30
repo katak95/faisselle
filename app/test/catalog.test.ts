@@ -30,7 +30,10 @@ describe('network access', () => {
     // chosen), and fake mode's stand-in for it, which only calls the loopback address on this computer
     // Granola import reads notes only on request, through the public API or the signed-in MCP connection.
     // proxyFetch carries the downloader's requests through the system proxy when one is set; it adds no destination.
-    const allowed = new Set(['main/downloader.ts', 'main/proxyFetch.ts', 'main/asr/server.ts', 'main/asr/transcribe.ts', 'main/calendarLink/get.ts', 'main/granola.ts', 'main/granolaMcp.ts', 'main/granolaOAuth.ts', 'main/atlassian/oauth.ts', 'main/m365/oauth.ts', 'main/m365/fake.ts'])
+    // notesAi/server.ts reaches an AI server for notes only once the person picked one in Settings → Models (off by
+    // default): Ollama or LM Studio on this computer, or the address they typed, which Settings says may be elsewhere.
+    // cohere-server only listens, on 127.0.0.1
+    const allowed = new Set(['main/downloader.ts', 'main/proxyFetch.ts', 'main/asr/server.ts', 'main/asr/transcribe.ts', 'main/asr/cohereWorker.ts', 'main/calendarLink/get.ts', 'main/granola.ts', 'main/granolaMcp.ts', 'main/granolaOAuth.ts', 'main/notesAi/server.ts', 'main/atlassian/oauth.ts', 'main/m365/oauth.ts', 'main/m365/fake.ts'])
     const calls = files(src).filter((f) => /\.(ts|tsx)$/.test(f))
       .filter((f) => /(?<![.\w]|async )fetch\(|(\?\?|=) fetch\b|net\.request|from 'node:https?'|require\('https?'\)|new WebSocket|XMLHttpRequest|raw\.githubusercontent/.test(readFileSync(f, 'utf8')))
       .map((f) => f.slice(src.length + 1).replaceAll('\\', '/'))

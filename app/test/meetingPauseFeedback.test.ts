@@ -6,6 +6,7 @@ import { useRecordingControls } from '../src/renderer/src/useRecordingControls'
 import { changeMeetingPause, readMeetingRows } from '../src/renderer/src/meetingRowMotion'
 import { setLanguage, t, LOCALES } from '../src/shared/i18n'
 import type { MeetingCard } from '../src/shared/types'
+import { meetingStatus } from '../src/shared/meetingStatus'
 import { readFileSync } from 'node:fs'
 
 const hooks = vi.hoisted(() => ({ values: [] as unknown[], refs: [] as { current: unknown }[], callbacks: [] as { value: unknown; deps: unknown[] }[], effects: [] as { run: () => void | (() => void); deps?: unknown[]; cleanup?: () => void; pending: boolean }[], state: 0, ref: 0, callback: 0, effect: 0, statuses: [] as boolean[] }))
@@ -20,6 +21,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
   },
   useRef: (initial: unknown) => hooks.refs[hooks.ref++] ?? (hooks.refs[hooks.ref - 1] = { current: initial }),
   useCallback: (value: unknown, deps: unknown[]) => { const i = hooks.callback++, prev = hooks.callbacks[i]; if (!prev || deps.some((d, n) => d !== prev.deps[n])) hooks.callbacks[i] = { value, deps }; return hooks.callbacks[i].value },
+  useLayoutEffect: () => {},
   useEffect: (run: () => void | (() => void), deps?: unknown[]) => {
     const i = hooks.effect++, prev = hooks.effects[i]
     hooks.effects[i] = { run, deps, cleanup: prev?.cleanup, pending: !prev || !deps || deps.some((d, n) => d !== prev.deps?.[n]) }
@@ -31,9 +33,9 @@ vi.mock('../src/renderer/src/useScrollMemory', () => ({ useScrollMemory: () => l
 let card: MeetingCard, changed: () => void
 const cards = vi.fn(), setPaused = vi.fn()
 const settle = async () => { for (let n = 0; n < 20; n++) await Promise.resolve() }
-function render() {
+function render(enabled = true) {
   hooks.state = 0; hooks.ref = 0; hooks.callback = 0; hooks.effect = 0
-  const past = usePastNotes()
+  const past = usePastNotes(undefined, enabled)
   const control = useRecordingControls('meeting', true, !!past.cards?.[0]?.paused)
   for (const effect of hooks.effects) if (effect.pending) { effect.cleanup?.(); effect.cleanup = effect.run() || undefined; effect.pending = false }
   return { past, control }
@@ -44,10 +46,27 @@ beforeEach(async () => {
   card = { id: 'meeting', title: 'Planning', state: 'recording', startedAt: 0, attendees: [] } as unknown as MeetingCard
   cards.mockImplementation(async () => [{ ...card }])
   setPaused.mockImplementation(async (_id, paused) => { card = { ...card, paused: paused || undefined }; changed(); return true })
-  vi.stubGlobal('window', { yogurt: { meetings: { cards, setPaused, get: async () => card, onChange: (fn: () => void) => { changed = fn; return vi.fn() } }, folders: { onChange: () => vi.fn() } } })
+  vi.stubGlobal('window', { yogurt: { meetings: { cards, rail: async () => [], setPaused, get: async () => card, onChange: (fn: () => void) => { changed = fn; return vi.fn() } }, folders: { onChange: () => vi.fn() } } })
   render(); await settle(); render()
 })
 afterEach(() => { hooks.effects.forEach(e => e.cleanup?.()); vi.useRealTimers(); vi.unstubAllGlobals(); setLanguage('en') })
+
+it('refreshes an open list through transcription, summary and completion on meeting changes', async () => {
+  for (const [patch, label] of [
+    [{ state: 'done', summaryStatus: undefined }, undefined],
+    [{ summaryStatus: 'transcribing' }, 'Transcribing'],
+    [{ summaryStatus: 'waiting' }, 'Summarizing'],
+    [{ summaryStatus: 'writing' }, 'Summarizing'],
+    [{ summaryStatus: undefined, transcriptionState: 'waiting-model' }, 'Waiting'],
+    [{ transcriptionState: 'queued' }, 'Transcribing'],
+    [{ transcriptionState: 'transcribing' }, 'Transcribing'],
+    [{ transcriptionState: 'done' }, undefined],
+  ] as [Partial<MeetingCard>, string | undefined][]) {
+    card = { ...card, ...patch }
+    changed(); await vi.runOnlyPendingTimersAsync(); await settle()
+    expect(meetingStatus(render().past.cards![0])?.label).toBe(label)
+  }
+})
 
 it.each([false, true])('never renders the old status after a local action, through pending IPC and debounced refresh (paused=%s)', async paused => {
   if (paused) { card = { ...card, paused: true }; changed(); vi.advanceTimersByTime(150); await settle() }
@@ -98,17 +117,21 @@ it('does not revive a finished recording when a pending pause is refused', async
   confirm(false); await action
   expect(render().past.cards?.[0]).toMatchObject({ state: 'stopped', paused: undefined })
 })
-it('keeps both translated status widths in the same grid cell, exposing only the current label', () => {
+it('exposes only the current recording or pause label with its decorative icon in every language', () => {
   for (const locale of LOCALES) for (const paused of [false, true]) {
     setLanguage(locale.id)
     const html = renderToStaticMarkup(createElement(PastCard, { c: { ...card, paused: paused || undefined }, onOpen: () => {}, me: '', showFolders: false }))
     const escaped = (text: string) => text.replaceAll('&', '&amp;').replaceAll('"', '&quot;').replaceAll("'", '&#x27;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    expect(html).toContain(`<span aria-hidden="${paused}">${escaped(t('Recording'))}</span><span aria-hidden="${!paused}">${escaped(t('Paused'))}</span>`)
+    const pairs = [...html.matchAll(/<span [^>]*aria-hidden="(true|false)"[^>]*>(<svg.*?<\/svg>)(.*?)<\/span>/g)]
+    expect(pairs.map(([, hidden, svg, label]) => [hidden, svg.match(/data-icon="(\w+)"/)?.[1], label])).toEqual([
+      [String(paused), 'Circle', escaped(t('Recording'))], [String(!paused), 'Pause', escaped(t('Paused'))],
+    ])
+    expect(pairs.every(([, , svg]) => svg.includes('aria-hidden="true"'))).toBe(true)
   }
+})
+it('only opts the visible recording dot into a pulse when motion is allowed', () => {
   const css = readFileSync(new URL('../src/renderer/src/workspace.css', import.meta.url), 'utf8')
-  expect(css).toContain('.meeting-live-label { display:grid;text-align:start; }')
-  expect(css).toContain('.meeting-live-label>span { grid-area:1/1; }')
-  expect(css).toContain('.meeting-live-label>[aria-hidden=true] { visibility:hidden; }')
+  expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*no-preference\)\s*\{\s*\.meeting-live\[data-kind=recording\]\[aria-hidden=false\][^{]*\{[^}]*rec-pulse/)
 })
 it('uses the same zero-delay 120ms opacity fade on entry, exit, focus and reduced motion', () => {
   const css = readFileSync(new URL('../src/renderer/src/workspace.css', import.meta.url), 'utf8')
@@ -118,4 +141,17 @@ it('uses the same zero-delay 120ms opacity fade on entry, exit, focus and reduce
   expect(transitions.every(value => value!.replace('!important', '') === 'opacity var(--dur-micro) var(--ease-out)')).toBe(true)
   expect(rules.every(match => !/transition-delay:(?!0ms)[^;]+/.test(match[2]))).toBe(true)
   expect(css).toContain('@media (prefers-reduced-motion:reduce) { .row-swap-meta,.row-swap-actions { transition:opacity var(--dur-micro) var(--ease-out)!important;transform:none!important; } }')
+})
+
+it('does not reload the meeting library behind a note, and resumes it on returning to Meetings', async () => {
+  cards.mockClear()
+  render(false)
+  await settle()
+  vi.advanceTimersByTime(1000)
+  await settle()
+  expect(cards).not.toHaveBeenCalled()
+  render(true)
+  await settle()
+  expect(cards).toHaveBeenCalledOnce()
+  expect(render().past.cards?.[0]?.id).toBe(card.id)
 })

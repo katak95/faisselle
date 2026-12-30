@@ -1,6 +1,7 @@
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { expect, it } from 'vitest'
+import { APP_ICON_ALTERNATES } from '../src/shared/appIcon'
 
 // Windows checks the file out with CRLF line endings
 const config = readFileSync(join(__dirname, '../electron-builder.yml'), 'utf8').replaceAll('\r\n', '\n')
@@ -8,6 +9,10 @@ const config = readFileSync(join(__dirname, '../electron-builder.yml'), 'utf8').
 it('declares the companion Bonjour service alongside its Local Network explanation', () => {
   expect(config).toContain('NSLocalNetworkUsageDescription:')
   expect(config).toMatch(/NSBonjourServices:\n      - _yogurt\._tcp\n/)
+})
+
+it('registers yogurt:// links for the Mac app and the Linux AppImage', () => {
+  expect(config).toMatch(/^protocols:\n  - name: Faisselle\n    schemes: \[yogurt\]$/m)
 })
 
 it('uninstalling on Windows never deletes the profile: it holds every meeting', () => {
@@ -30,6 +35,19 @@ it('ships the compact and titled Mac tray templates at both display scales', () 
       expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([width * scale, 22 * scale])
     }
   }
+})
+
+it('ships every app icon choice for the Dock and for windows', () => {
+  const block = (name: string) => config.match(new RegExp(`^${name}:\\n((?:  .*\\n|\\n)*)`, 'm'))?.[1] ?? ''
+  expect(config.split(/^electronFuses:$/m)[0]).toContain('{ from: resources/app-icons, to: app-icons }')
+  expect(block('mac')).toContain('icon: build/AppIcon.icon')
+  expect(existsSync(join(__dirname, '../build/AppIcon.icon/icon.json'))).toBe(true)
+  for (const name of ['dynamic-light', 'dynamic-dark', ...Object.keys(APP_ICON_ALTERNATES)]) {
+    expect(existsSync(join(__dirname, '../resources/app-icons', `${name}.png`))).toBe(true)
+    expect(existsSync(join(__dirname, '../src/renderer/src/assets/app-icons', `${name}.png`))).toBe(true)
+  }
+  expect(block('win')).toContain('icon: build/icon.png')
+  expect(block('linux')).toContain('icon: build/icons')
 })
 
 it("only Windows and Linux carry the colour tray icons (the Mac's package keeps its own files)", () => {

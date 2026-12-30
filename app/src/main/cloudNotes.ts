@@ -52,7 +52,7 @@ export function hookCloud(d: { file: string; sso: Sso; canRunLocally(): boolean;
   ipcMain.handle('cloud:get', () => view())
   ipcMain.handle('cloud:provider', (_e, v: unknown) => {
     if (!isProvider(v)) return view()
-    updateSettings(d.file, { notesProvider: v === 'bedrock' ? 'bedrock' : undefined })
+    updateSettings(d.file, { notesProvider: v === 'bedrock' ? 'bedrock' : undefined, notesAi: undefined, notesModelRemoved: undefined })
     d.changed(v)
     const out = view(); d.send(out); return out
   })

@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { BEDROCK_CONTEXT, bedrockClient, bedrockEndpoint, createBedrockNotesModel, estimateTokens, modelTakesEffort, type MessagesClient } from '../src/main/notes/bedrock'
-import { createSwitchingNotesModel } from '../src/main/notes/provider'
+import { createSwitchingNotesModel, withBedrock } from '../src/main/notes/provider'
 import { createSso, PendingError, SignInNeededError, type SsoApi } from '../src/main/aws/sso'
 
 type Sent = { model: string; max_tokens: number; messages: Array<{ role: string; content: Array<{ text: string; cache_control?: unknown }> }>; output_config?: { effort?: string; format?: unknown }; temperature?: number }
@@ -172,4 +172,24 @@ describe('signing in to AWS', () => {
     const sso = createSso({ file: file(), seal, open, openExternal: () => {}, api: api() })
     expect((await sso.signIn({ startUrl: 'http://x', ssoRegion: 'eu-west-1' })).state).toBe('error')
   })
+})
+
+it('keeps Bedrock explicit and never silently falls back to another notes provider', async () => {
+  let selected = true, ready = false
+  const llm = { contextSize: 2048, count: async () => [], chat: async () => 'OK' }
+  const upstream = { llm: vi.fn(async () => llm), unload: vi.fn(async () => {}), loaded: () => undefined, needsLoad: () => true, local: () => true, ready: () => true }
+  const bedrock = { llm: vi.fn(async () => { if (!ready) throw new Error('AWS sign-in required'); return llm }), unload: async () => {}, loaded: () => undefined, needsLoad: () => false }
+  const model = withBedrock({ upstream, bedrock, selected: () => selected, ready: () => ready })
+  expect(model.ready()).toBe(false)
+  expect(model.local()).toBe(false)
+  expect(model.needsLoad()).toBe(false)
+  await expect(model.llm()).rejects.toThrow('AWS sign-in required')
+  expect(upstream.llm).not.toHaveBeenCalled()
+  ready = true
+  expect(model.ready()).toBe(true)
+  expect(await model.llm()).toBe(llm)
+  selected = false
+  expect(model.local()).toBe(true)
+  expect(await model.llm()).toBe(llm)
+  expect(upstream.llm).toHaveBeenCalledOnce()
 })

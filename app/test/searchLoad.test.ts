@@ -1,11 +1,12 @@
 import { expect, it, vi } from 'vitest'
 import { openStore } from '../src/main/store'
 import { hookSearch } from '../src/main/searchIpc'
+import * as peopleStore from '../src/main/people'
 import { matchSearchPeople } from '../src/shared/searchPeople'
 import { parseSearchQuery } from '../src/shared/searchQuery'
 
 const handlers = new Map<string, (...args: unknown[]) => Promise<unknown>>()
-vi.mock('electron', () => ({ default: {}, app: { getLocale: () => 'en-US' },
+vi.mock('electron', () => ({ default: {}, app: { getSystemLocale: () => 'en-US' },
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => Promise<unknown>) => handlers.set(channel, handler) },
 }))
 
@@ -26,9 +27,9 @@ it('measures first-open reads with 5000 fictional meetings and 1000 attendees', 
       const start = performance.now(), value = read()
       return { value, ms: Number((performance.now() - start).toFixed(2)) }
     }
-    const people = measure(() => store.searchPeople())
+    const people = measure(() => [...peopleStore.searchPeopleIndex(store.db).meetingCounts.keys()])
     hookSearch(store)
-    const scan = vi.spyOn(store, 'searchPeople')
+    const scan = vi.spyOn(peopleStore, 'searchPeopleIndex')
     const start = performance.now()
     const recent = await handlers.get('search:query')!({}, '', undefined, [])
     const queryMs = Number((performance.now() - start).toFixed(2))

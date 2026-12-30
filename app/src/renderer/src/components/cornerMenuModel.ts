@@ -2,18 +2,15 @@ import { projectRepository } from '../../../shared/project'
 import type { UpdateStatus } from '../../../shared/types'
 
 /** Top to bottom. The corner button sits below the last item. */
-export const cornerRows = ['news', 'github', 'discord', 'shortcuts', 'feedback', 'settings', 'trash'] as const
+export const cornerRows = ['news', 'github', 'discord', 'ios', 'shortcuts', 'feedback', 'divider', 'shared-links', 'trash', 'settings'] as const
 export const cornerLinks = {
   // Faisselle has no website: its releases, its docs, and Yogurt's community
   news: projectRepository + '/releases',
   github: projectRepository,
   discord: 'https://yogurt.so/discord', // rebrand: keep (Yogurt's Discord, the app Faisselle is built on)
+  /** the public TestFlight link to Faisselle for iPhone and Apple Watch */
+  ios: 'https://testflight.apple.com/join/hRhjUzfx',
   feedback: projectRepository + '/issues/new',
-}
-
-export function restartState(status: UpdateStatus | undefined, recording: boolean) {
-  if (status?.state !== 'ready') return 'hidden'
-  return recording ? 'after-recording' : 'ready'
 }
 
 // Only published, stable versions identify a changelog release. Ignore build metadata.

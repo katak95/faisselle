@@ -40,14 +40,14 @@ struct WatchGooControls: View, Animatable {
                     .opacity(1 - reveal)
                     .allowsHitTesting(!paused && !saving)
                     .accessibilityHidden(paused)
-                    .handGestureShortcut(.primaryAction, isEnabled: !paused && !saving)
+                    .watchPrimaryAction(isEnabled: !paused && !saving)
                 let shift = separation / 2 * (reduceMotion ? 1 : p)
                 control("play.fill", label: "Resume", diameter: split, command: .resume)
                     .position(x: center.x - shift, y: center.y)
                     .opacity(reveal)
                     .allowsHitTesting(paused && !saving && (reduceMotion || p >= 0.85))
                     .accessibilityHidden(!paused)
-                    .handGestureShortcut(.primaryAction, isEnabled: paused && !saving)
+                    .watchPrimaryAction(isEnabled: paused && !saving)
                 control("stop.fill", label: "Stop", diameter: split, command: .stop)
                     .position(x: center.x + shift, y: center.y)
                     .opacity(reveal)
@@ -58,7 +58,7 @@ struct WatchGooControls: View, Animatable {
         .frame(height: single)
     }
 
-    private func control(_ symbol: String, label: String, diameter: CGFloat, command: WatchAction) -> some View {
+    private func control(_ symbol: String, label: LocalizedStringKey, diameter: CGFloat, command: WatchAction) -> some View {
         Button { action(command) } label: {
             Group {
                 if saving && command == .stop {
@@ -75,7 +75,7 @@ struct WatchGooControls: View, Animatable {
         .buttonStyle(WatchRoundButtonStyle())
         .disabled(saving)
         .accessibilityLabel(saving && command == .stop ? "Saving recording" : label)
-        .accessibilityHint(command == .stop ? "Saves the recording on this watch." : "")
+        .accessibilityHint(command == .stop ? String(localized: "Saves the recording on this watch.") : "")
     }
 
     private func draw(_ progress: Double, alpha: Double, center: CGPoint, context: GraphicsContext) {

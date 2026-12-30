@@ -20,7 +20,7 @@ O Yogurt grava o áudio do microfone e da chamada, depois transcreve e resume a 
 
 ## Por que criamos o Yogurt
 
-Nossas conversas só dizem respeito a nós. Fazer boas anotações não deveria exigir servidores de terceiros nem uma conta. Por isso, criamos o Yogurt para gravar, transcrever e resumir as reuniões no seu computador. Ele só acessa a internet para baixar modelos e verificar se há atualizações.
+Nossas conversas só dizem respeito a nós. Fazer boas anotações não deveria exigir servidores de terceiros nem uma conta. Por isso, criamos o Yogurt para gravar, transcrever e resumir as reuniões no seu computador. Ele acessa a internet para baixar modelos e verificar se há atualizações, e quando você escolhe compartilhar uma nota.
 
 ## Conheça o Yogurt
 
@@ -33,12 +33,13 @@ O Yogurt é gratuito para [Mac](https://github.com/FrigadeHQ/yogurt/releases/lat
 No Mac, você também pode usar o [Homebrew](https://brew.sh).
 
 ```sh
-brew install --cask frigadehq/yogurt/yogurt
+brew install yogurt
 ```
 
 ## O que o Yogurt faz
 
 - **Transcrição ao vivo.** O Yogurt grava a chamada e transforma a fala em texto enquanto você conversa.
+- **Dite em qualquer app.** No Mac e no Windows, pressione o atalho, fale e pressione o atalho de novo. O Yogurt escreve suas palavras no app. O ditado não está disponível no Linux.
 - **Resumos de reuniões.** O Yogurt resume a conversa e as anotações que você acrescentar.
 - **Privacidade por padrão.** O áudio, as transcrições e o processamento de IA ficam no seu computador.
 - **Gratuito e de código aberto.** Você pode usar o Yogurt sem criar uma conta.
@@ -58,10 +59,10 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 ## Como funciona
 
 1. **Grave.** Inicie a gravação do microfone e do áudio da chamada e acrescente suas próprias notas se quiser.
-2. **Transcreva.** O Yogurt usa o whisper.cpp e, nos Macs compatíveis, o Apple SpeechAnalyzer.
+2. **Transcreva.** O Yogurt usa o transcribe.cpp, o whisper.cpp e, nos Macs compatíveis, o Apple SpeechAnalyzer.
 3. **Resuma e faça perguntas.** O llama.cpp executa localmente um modelo de pesos abertos.
 
-Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet para baixar modelos e verificar se há atualizações.
+Os dados das reuniões ficam no seu computador, a menos que você compartilhe uma nota, e o Yogurt acessa a internet para baixar modelos e verificar se há atualizações.
 
 <details><summary>Onde ficam suas reuniões, gravações, configurações e modelos</summary>
 
@@ -78,6 +79,14 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 <br>
 
 > Um Mac com chip da Apple e macOS 14.4 ou posterior, um PC de 64 bits com Windows 10 (versão 2004) ou posterior, ou um computador Linux de 64 bits com Ubuntu 22.04 ou posterior. Em todos os casos, são necessários pelo menos 8 GB de memória. Se o computador for lento demais para transcrever ao vivo, o Yogurt faz a transcrição logo após o fim de cada reunião. No Windows e no Linux, você conecta seu calendário usando um link privado.
+
+</details>
+
+<details><summary><strong>Por que o Windows diz que protegeu o meu computador?</strong></summary>
+
+<br>
+
+> O Windows mostra esse aviso azul para instaladores que pouca gente executou até agora, e cada versão nova do Yogurt começa assim. O instalador é assinado pela Frigade Inc. Clique no link de mais informações, confira se o fornecedor é a Frigade Inc. e escolha executar assim mesmo.
 
 </details>
 
@@ -117,7 +126,7 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 <br>
 
-> Não. Suas gravações, transcrições e notas ficam no seu computador, e ninguém da equipe do Yogurt pode ler esse conteúdo porque o Yogurt não tem um servidor que o receba. Os modelos de IA rodam no seu computador e não aprendem com as suas reuniões. O Yogurt só acessa a internet para baixar os modelos, verificar se há atualizações e consultar seu calendário, caso você adicione um link.
+> Não. Suas gravações, transcrições e notas ficam no seu computador, e os modelos de IA também rodam nele, sem aprender com as suas reuniões. Ninguém da equipe do Yogurt pode ler esse conteúdo. A única coisa que pode chegar até nós é um link de compartilhamento que você escolhe criar. Essa cópia é criptografada primeiro no seu computador, e a chave nunca chega ao nosso servidor. O Yogurt também acessa a internet para baixar os modelos, verificar se há atualizações, consultar seu calendário caso você adicione um link e buscar suas notas do Granola se você conectar o Granola.
 
 </details>
 
@@ -125,7 +134,7 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 <br>
 
-> O Yogurt mantém tudo no seu computador, sem enviar o áudio, as transcrições ou as notas para servidores, e faz as transcrições e os resumos offline. Isso permite usá-lo em chamadas com clientes, sessões de terapia, trabalhos jurídicos e reuniões de conselho em que o áudio não pode ser enviado a um serviço na nuvem. Você também pode desativar o salvamento do áudio nas **Configurações** e, como o Yogurt tem código aberto, qualquer pessoa pode verificar o que ele faz. Siga as regras de consentimento para gravação que se aplicam a você.
+> O Yogurt mantém suas reuniões no seu computador. O áudio nunca é enviado para servidores, e as transcrições e os resumos são feitos offline. Nada de uma reunião chega até nós, a menos que você crie um link de compartilhamento para ela. Isso permite usá-lo em chamadas com clientes, sessões de terapia, trabalhos jurídicos e reuniões de conselho em que o áudio não pode ser enviado a um serviço na nuvem. Você também pode desativar o salvamento do áudio nas **Configurações** e, como o Yogurt tem código aberto, qualquer pessoa pode verificar o que ele faz. Avise as pessoas antes de gravá-las e obtenha o consentimento delas quando a lei exigir. Links de compartilhamento não são adequados para prontuários de pacientes ou outras informações sujeitas a regulamentação.
 
 </details>
 
@@ -133,7 +142,7 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 <br>
 
-> Pelo menos 8 GB. Durante a configuração, o Yogurt verifica seu computador e escolhe os melhores modelos de transcrição e de geração de notas que ele consegue rodar bem. Com 16 GB ou mais, o Yogurt geralmente consegue rodar um modelo maior que produz notas de melhor qualidade.
+> Pelo menos 8 GB. Durante a configuração, o Yogurt verifica seu computador e escolhe os melhores modelos de transcrição e de geração de notas que ele consegue rodar bem. Com 16 GB ou mais, o Yogurt geralmente consegue rodar um modelo maior que produz notas de melhor qualidade. Você não precisa de placa de vídeo: sem ela, o Yogurt roda no processador.
 
 </details>
 
@@ -157,7 +166,7 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 <br>
 
-> O Yogurt usa o Parakeet da NVIDIA para o inglês e outros 24 idiomas europeus e o Whisper para os demais, com precisão próxima à da transcrição na nuvem. Computadores lentos demais para rodar o Parakeet usam um modelo menor do Whisper, que comete mais erros, principalmente em outros idiomas além do inglês. Você pode adicionar nomes e palavras a um vocabulário personalizado para que apareçam com a grafia correta.
+> A precisão em relação à transcrição na nuvem depende do idioma e do modelo. O Yogurt dá preferência ao Cohere Transcribe 2 Nano para inglês, espanhol, holandês, alemão, francês, italiano, português, polonês, grego, japonês, coreano, chinês, árabe e vietnamita. O Parakeet é a primeira opção para outros 16 idiomas europeus e pode substituir o Cohere nos idiomas que ambos reconhecem. O Whisper transcreve os demais idiomas e entra em ação quando nenhum dos outros dois modelos pode ser usado ou enquanto o idioma ainda é desconhecido. Em computadores mais lentos, o Yogurt pode usar um modelo menor do Whisper, que comete mais erros, principalmente em idiomas diferentes do inglês. Você pode adicionar nomes e palavras a um vocabulário personalizado para que apareçam com a grafia correta.
 
 </details>
 
@@ -189,7 +198,7 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 <br>
 
-> A transcrição usa o Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) para os 25 idiomas que ele cobre e o Whisper para os demais, ambos via whisper.cpp, com a versão large-v3-turbo do Whisper ou um modelo menor, dependendo do computador. Nos Macs compatíveis, o Apple SpeechAnalyzer fornece a transcrição ao vivo, enquanto o Parakeet ou o Whisper gera a versão que fica salva. Depois da reunião, o Yogurt distingue pela voz os participantes do outro lado da chamada com o TitaNet Large (NVIDIA, CC BY 4.0), usando o sherpa-onnx e o ONNX Runtime. Para gerar resumos e respostas, o Yogurt usa um modelo local de pesos abertos das famílias Gemma 4, gpt-oss ou Qwen3, escolhido de acordo com o seu hardware e executado pelo llama.cpp. O app usa Electron e dispensa uma conta.
+> O Yogurt baixa o Cohere Transcribe 2 Nano (Apache-2.0) em segundo plano na primeira vez que precisa dele e o executa pelo transcribe.cpp. O Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) e o Whisper rodam pelo whisper.cpp. Dependendo do computador, o Yogurt usa o Whisper large-v3-turbo ou um modelo menor. Nos Macs compatíveis, o Apple SpeechAnalyzer fornece a transcrição ao vivo, enquanto o Cohere, o Parakeet ou o Whisper gera a versão que fica salva. Depois da reunião, o Yogurt distingue pela voz os participantes do outro lado da chamada com o TitaNet Large (NVIDIA, CC BY 4.0), usando o sherpa-onnx e o ONNX Runtime. Para gerar resumos e respostas, o Yogurt usa um modelo local de pesos abertos das famílias Gemma 4, gpt-oss ou Qwen3, escolhido de acordo com o seu hardware e executado pelo llama.cpp. O app usa Electron e dispensa uma conta.
 
 </details>
 
@@ -208,6 +217,14 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 <br>
 
 > Você pode gravar chamadas em qualquer app porque o Yogurt captura o áudio do microfone e do sistema. O Yogurt detecta chamadas no Zoom, no Teams e no Meet. No Mac, se você conceder a permissão de Acessibilidade, o Yogurt também consegue ler os nomes dos participantes quando o app da chamada mostra quem está falando.
+
+</details>
+
+<details><summary><strong>O Yogurt faz diarização e reconhecimento de falantes (speaker diarization e speaker recognition)?</strong></summary>
+
+<br>
+
+> Sim, em reuniões presenciais. Quando você grava uma sala com um único microfone, o Yogurt diferencia as pessoas pela voz depois da reunião (diarização de falantes) e as identifica como Speaker 1, Speaker 2 e assim por diante. Nas chamadas, o seu lado e o outro lado já são gravados separadamente, e os nomes vêm do Zoom, Teams e Meet; quando o app de chamadas não mostra quem está falando, a linha aparece como “Outros”. Tudo roda no seu computador com um modelo pequeno, de cerca de 100 MB, e as vozes não são guardadas depois da reunião. Ative ou desative **Diferenciar quem fala** em **Ajustes**.
 
 </details>
 
@@ -240,4 +257,4 @@ Os dados das reuniões ficam no seu computador, e o Yogurt acessa a internet par
 
 ---
 
-Feito pela [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), sob a [licença MIT](LICENSE).
+Feito pela [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt), sob a [licença MIT](LICENSE). Yogurt e seu logotipo são [marcas](TRADEMARKS.md) da Frigade Inc.

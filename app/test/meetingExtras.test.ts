@@ -19,17 +19,17 @@ const base = { title: 'Launch sync', attendees: [{ name: 'Maya Chen', email: nul
 
 describe('summary templates', () => {
   it('leaves the general notes exactly as they were', () => {
-    expect(enhancePrompt({ ...base, template: templatePrompt('general', []) })).toBe(enhancePrompt(base))
+    expect(enhancePrompt({ ...base, legacyTemplate: templatePrompt('general', []) })).toBe(enhancePrompt(base))
   })
   it('asks for the template sections after the transcript, keeping the next steps', () => {
-    const p = enhancePrompt({ ...base, template: templatePrompt('retro', []) })
+    const p = enhancePrompt({ ...base, legacyTemplate: templatePrompt('retro', []) })
     expect(p.indexOf('What went well')).toBeGreaterThan(p.indexOf('</transcript>'))
     expect(p).toContain('Keep "## Next steps" last')
   })
   it('passes a custom template as an instruction, never as meeting content', () => {
     const custom = cleanTemplates([{ id: 'custom-abc123', name: '  Board  ', instructions: 'Sections: Risks, Money.' }, { id: 'bad id', name: 'x', instructions: 'y' }])
     expect(custom).toEqual([{ id: 'custom-abc123', name: 'Board', instructions: 'Sections: Risks, Money.' }])
-    expect(enhancePrompt({ ...base, template: templatePrompt('custom-abc123', custom) })).toContain(JSON.stringify('Sections: Risks, Money.'))
+    expect(enhancePrompt({ ...base, legacyTemplate: templatePrompt('custom-abc123', custom) })).toContain(JSON.stringify('Sections: Risks, Money.'))
   })
   it('names every built-in template', () => {
     expect(BUILT_IN.every((b) => b.name().length > 0)).toBe(true)

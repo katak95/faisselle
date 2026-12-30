@@ -1,4 +1,4 @@
-import { openFromCorner } from './cornerNavigation'
+import { closeSettings, openFromCorner } from './cornerNavigation'
 import { _electron as electron, expect, test, type ElectronApplication } from '@playwright/test'
 import { mkdtempSync, writeFileSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -27,7 +27,7 @@ test('calendar selection persists, filters matching copies, and keeps separate t
     await fake(app, 'calendarEvents', [row, { ...row, id: 'personal-copy', calendarId: 'personal', calendar: 'Personal' }, { ...row, id: 'next-slot', start: new Date(+at + 7200000).toISOString(), end: new Date(+at + 10800000).toISOString() }])
     await page.reload()
     await expect(page.getByTestId('event')).toHaveCount(2)
-    await openFromCorner(page, 'settings-open', 'connections')
+    await openFromCorner(page, 'settings-open', 'connections', 'calendars')
     const calendars = page.getByTestId('calendar-settings-toggle')
     await expect(calendars).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByTestId('calendar-choice').first()).not.toBeVisible()
@@ -38,11 +38,13 @@ test('calendar selection persists, filters matching copies, and keeps separate t
     await calendars.click()
     await calendars.press('Enter')
     await expect(page.getByTestId('calendar-choice').filter({ hasText: 'Work' }).getByRole('checkbox')).not.toBeChecked()
-    await page.keyboard.press('ControlOrMeta+1')
+    await closeSettings(page)
+    await expect(page.getByTestId('home')).toBeVisible()
     await expect(page.getByTestId('event')).toHaveCount(1)
-    await page.keyboard.press('Meta+[')
+    await openFromCorner(page, 'settings-open', 'connections', 'calendars')
     await expect(calendars).toHaveAttribute('aria-expanded', 'true')
-    await page.keyboard.press('ControlOrMeta+1')
+    await closeSettings(page)
+    await expect(page.getByTestId('home')).toBeVisible()
     await page.getByTestId('event-details').click()
     await expect(page.getByTestId('event-details-content')).toContainText('Personal')
     await page.reload()

@@ -43,7 +43,7 @@ async function rig(o: { embeds?: boolean } = {}) {
   const launch = add('Weekly sync', daysAgo(9), ['Bo Park'], [[null, 'Where are we?'], ['Bo Park', 'The site goes live on Tuesday.']], '## Launch\n- Live on Tuesday.\n## Next steps\n- **Bo Park:** Write the release notes.')
   const hiring = add('Hiring loop', daysAgo(2), ['Ann Lee'], [['Ann Lee', 'The candidate was strong on systems.']])
   await indexer.schedule()
-  const r = (q: string, x: { scope?: string[]; context?: string; follow?: string[] } = {}) => retrieve({ store, library, indexer, embedder }, q, { now, ...x })
+  const r = (q: string, x: { locale?: string; scope?: string[]; context?: string; follow?: string[] } = {}) => retrieve({ store, library, indexer, embedder }, q, { now, locale: 'en-GB', ...x })
   return { store, library, indexer, r, add, pricing, launch, hiring }
 }
 
@@ -154,6 +154,13 @@ describe('gathering across meetings', () => {
     // a meeting without notes yet gives its transcript instead
     expect(got.items[1].text).toContain('strong on systems')
   })
+  it('starts the week on the region\'s first day', async () => {
+    const t = await rig()
+    t.add('Sunday call', new Date(2026, 10, 1, 12).getTime(), [], [[null, 'Notes for the week.']])
+    const titles = async (locale: string) => (await t.r('my to-dos this week', { locale })).items.map((i) => i.title)
+    expect(await titles('en-GB')).toEqual(['Pricing call', 'Hiring loop'])
+    expect(await titles('en-US')).toEqual(['Pricing call', 'Hiring loop', 'Sunday call'])
+  })
   it('without a date, the recent meetings', async () => {
     const t = await rig()
     const got = await t.r('what are my next steps?')
@@ -183,7 +190,7 @@ describe('speed', () => {
     }
     const model = embedder.model()
     store.db.exec('BEGIN')
-    for (const c of library.unembedded(model, 100_000)) library.setVector(c.id, model, toVector(rand(), dims))
+    for (const m of library.finished()) for (const c of library.unembedded(m.id, model)) library.setVector(c.id, model, toVector(rand(), dims))
     store.db.exec('COMMIT')
     const ask = () => retrieve({ store, library, indexer, embedder }, 'what did we say about the pricing plan?', { now })
     await ask()

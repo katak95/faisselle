@@ -7,6 +7,7 @@ import { Refusal, type Args } from './mcp/args'
 import { connectGranola, refreshGranola, GranolaReconnect, GranolaDenied, signInAgain, type GranolaConnection } from './granolaOAuth'
 import { GranolaLimit, granolaMcpItems } from './granolaMcp'
 import { tidyPeople } from './meeting'
+import { isPreview } from './paths'
 import { loadSettings, updateSettings } from './settings'
 
 export function hookGranola(d: {
@@ -35,7 +36,7 @@ export function hookGranola(d: {
 
   const keyFailure = () => new Refusal(t("Faisselle couldn't open secure storage."))
   const secure = () => {
-    if (!safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw keyFailure()
+    if (isPreview() || !safeStorage.isEncryptionAvailable() || (process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text')) throw keyFailure()
   }
   const seal = (value: string) => {
     secure()
@@ -73,7 +74,7 @@ export function hookGranola(d: {
       if (operation.signal.aborted) return
       if (e instanceof GranolaReconnect) forgetConnection()
       if (disconnected(e)) return
-      state.error = e instanceof Refusal ? e.message : t("The import didn't finish. Try again.")
+      state.error = e instanceof Refusal ? e.message : t("The import didn't finish.")
     }
     finally { operation = undefined; state.phase = 'idle'; changed() }
   }
@@ -114,6 +115,7 @@ export function hookGranola(d: {
         else {
           const args = await item.read()
           operation?.signal.throwIfAborted()
+          if (item.folders?.length) args.folders = item.folders
           const id = String(args.source_id).slice('granola:'.length)
           args.source_id = known.get(id) ?? args.source_id
           // One odd person never costs the whole meeting.
@@ -128,7 +130,7 @@ export function hookGranola(d: {
       } catch (e) {
         operation?.signal.throwIfAborted()
         if (disconnected(e) || e instanceof GranolaLimit || e instanceof GranolaReconnect || e instanceof GranolaDenied) throw e
-        result.failures.push({ title: item.title, reason: e instanceof Refusal ? e.message : t("The import didn't finish. Try again.") })
+        result.failures.push({ title: item.title, reason: e instanceof Refusal ? e.message : t("The import didn't finish.") })
       }
       if (Date.now() - lastUpdate >= 100) { changed(); lastUpdate = Date.now() }
       await yieldToWindow()
@@ -227,7 +229,14 @@ export function hookGranola(d: {
   handle('api', () => job('key', 'importing', async () => {
     if (!preview) throw new Refusal(t("Use a Granola API key with access to your notes."))
     const api = granolaApi(savedKey(), undefined, undefined, operation?.signal)
-    await importItems(preview.map(note => ({ title: note.title, read: () => api.read(note.id) })))
+    // Folders are a bonus: a key that can't list them still brings every meeting in.
+    let folders = new Map<string, string[]>()
+    try { folders = await api.folders() }
+    catch (e) {
+      operation?.signal.throwIfAborted()
+      console.warn('GRANOLA folders not imported', e instanceof Error ? e.message : e)
+    }
+    await importItems(preview.map(note => ({ title: note.title, folders: folders.get(note.id), read: () => api.read(note.id) })))
   }))
   handle('csv', input => job('csv', 'importing', async () => {
     if (typeof input !== 'string' || Buffer.byteLength(input) > GRANOLA_CSV_BYTES) throw new Refusal(t('Choose a CSV file under 128 MB.'))

@@ -74,6 +74,9 @@ def rename_text(text: str, test: bool = False) -> str:
         # Faisselle's own lines: they name Faisselle, or say to keep them (the credits to Yogurt)
         if 'Faisselle' in line or 'rebrand: keep' in line:
             out.append(line); continue
+        # The encrypted sharing service and its legal pages are hosted by upstream, not GitHub.
+        if re.search(r"(?:share-api\.yogurt\.so|yogurt\.so/(?:s/|sharing\b|privacy\b|terms\b)|shareLink\('https://yogurt\.so')", line):
+            out.append(line); continue
         # Yogurt's links are Faisselle's: its repository and its website (Faisselle has no website: the repository)
         # (but Yogurt's Discord stays Yogurt's: Faisselle has none)
         line = line.replace('https://yogurt.so/discord', DISCORD)

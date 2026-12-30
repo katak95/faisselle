@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { screenCopy } from '../src/renderer/src/permissionCopy'
+import { permissionCopy } from '../src/renderer/src/permissionCopy'
 import { forOs } from '../src/shared/platform'
 // @ts-expect-error plain JS script
 import { i18nKeys } from '../scripts/i18n-keys.mjs'
@@ -29,19 +29,30 @@ describe('Mac text', () => {
     "Calendars from the Mac's Calendar app appear above automatically.",
     'Connect the calendars on this Mac to see your upcoming meetings.',
     'Everything stays on your Mac.',
-    'Faisselle needs a Mac with at least 8 GB of memory.',
     'Its notes, transcript and recording are removed from this Mac for good.',
+    'Kept on this Mac, even after the meeting is deleted.',
+    'Local model on this Mac',
     'Match my Mac',
     'No calendars found on this Mac.',
-    'Open Faisselle when your Mac starts',
+    'No notes model on this Mac',
+    'Not on this Mac',
+    'On this Mac',
+    'Runs on this Mac. Nothing leaves it.',
     'Saved on this Mac',
+    'Summaries are off because there’s no notes model on this Mac. Download it in Settings to write summaries.',
+    'Switching downloads {name} ({size}) to this Mac.',
     'This conversation is removed from this Mac for good. Your meetings stay as they are.',
-    'Uses the microphone your Mac is set to',
-    "Your Mac's sound",
+    'Uses the Claude Code app on this Mac with your Claude account. Faisselle never sees your sign-in.',
+    'Uses the Codex app on this Mac with your ChatGPT account. Faisselle never sees your sign-in.',
+    'Uses {name} on this Mac. Nothing leaves it.',
+    'Written on this Mac because {name} couldn’t be reached.',
+    'Faisselle can’t answer this on this Mac yet. It needs the notes model, which was removed. Once you download it again, Faisselle will answer this question.',
+    'Faisselle needs a Mac with at least 8 GB of memory.',
+    'this Mac',
     '{count} meetings, with their notes, transcripts and recordings, are removed from this Mac for good.',
   ]
   it('uses Mac wording only for Mac-specific features', () => {
-    expect(keys.filter((k) => /\bMac\b/.test(k))).toEqual(MAC)
+    expect(keys.filter((k) => /\bMac\b/.test(k))).toEqual([...MAC].sort())
   })
   it('keeps the ⌘, menu bar, Finder and System Settings words', () => {
     for (const k of ['Ask Faisselle (⌘J)', 'Menu bar and Dock', 'Menu bar only', 'Dock only', 'Show in Finder', 'Open System Settings', 'Turn it on in System Settings'])
@@ -49,9 +60,9 @@ describe('Mac text', () => {
   })
   it('has a Windows and Linux sentence beside each one shown there', () => {
     for (const k of [
-      'Everything stays on your computer.', 'Saved on this computer',
+      'Everything stays on your computer.', 'Saved on this computer', 'Local model on this PC', 'On this PC', 'Not on this PC', 'Switching downloads {name} ({size}) to this PC.',
       'Faisselle stores your meetings, notes and audio on this computer.', 'Apps on this computer can read your meetings, notes, transcripts and recordings. If an app uses an online AI, what it reads goes to that AI.',
-      'Match Windows', 'Match my system', 'Open Faisselle when Windows starts', 'Open Faisselle when you log in',
+      'Match Windows', 'Match my system', 'Open at login',
       'Show Faisselle in the notification area', 'Show Faisselle in the tray', 'Show in File Explorer', 'Show in Files',
     ]) expect(keys).toContain(k)
   })
@@ -61,7 +72,7 @@ it('names the Accessibility permission only on platforms that request it', () =>
   try {
     for (const os of ['darwin', 'win32', 'linux']) {
       vi.stubGlobal('window', { yogurt: { os } })
-      const text = screenCopy('accessibility').text
+      const text = permissionCopy('accessibility').reason
       expect(text).toContain('reads speaker names from supported call windows')
       expect(text.includes('Accessibility')).toBe(os === 'darwin')
     }

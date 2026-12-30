@@ -36,7 +36,7 @@ struct WatchRecorderContent: View {
                                          paused: recorder.screen != .recording, saving: recorder.screen == .saving, compact: compact,
                                          single: WatchRecorderLayout.diameter(compact: compact),
                                          seconds: still ? 0 : context.date.timeIntervalSinceReferenceDate,
-                                         bands: still || recorder.screen == .paused ? .zero : recorder.audioBands(at: context.date),
+                                         bands: still ? .zero : SIMD3(repeating: recorder.wave(at: context.date)?.energy ?? 0),
                                          reduceMotion: reduceMotion, action: action)
                     }
                     .frame(maxWidth: .infinity)
@@ -92,13 +92,13 @@ struct WatchRecorderContent: View {
                     .minimumScaleFactor(0.65)
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(recorder.screen == .saving ? "Saving, elapsed time" : recorder.screen == .paused ? "Paused, elapsed time" : "Recording, elapsed time")
-            .accessibilityValue("\(recorder.elapsed(at: context.date)) seconds")
+            .accessibilityLabel(recorder.screen == .saving ? String(localized: "Saving, elapsed time") : recorder.screen == .paused ? String(localized: "Paused, elapsed time") : String(localized: "Recording, elapsed time"))
+            .accessibilityValue(Duration.seconds(recorder.elapsed(at: context.date)).formatted(.units(width: .wide)))
         }
     }
 
     private var voice: some View {
-        LevelMeter(level: { recorder.audioBands(at: .now).x },
+        LevelMeter(wave: { recorder.wave(at: $0) },
                    still: recorder.screen != .recording || dimmed || scenePhase != .active,
                    color: Color(red: 183 / 255, green: 128 / 255, blue: 1))
     }
@@ -126,7 +126,7 @@ struct WatchRecorderContent: View {
             .contentShape(Circle())
         }
         .buttonStyle(WatchRoundButtonStyle())
-        .handGestureShortcut(.primaryAction)
+        .watchPrimaryAction()
         .disabled(recorder.starting)
         .accessibilityLabel("Record")
         .accessibilityHint("Starts recording on this watch.")

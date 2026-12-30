@@ -17,6 +17,8 @@ export type CallSample = {
   ok?: boolean
   /** the most people the app showed in the last minute: a stage showing two of a bigger call is no call of two */
   most?: number
+  /** who the app showed unmuted (Zoom), for naming voices after the meeting */
+  unmuted?: string[]
 }
 
 /** a reading stands until the next one, but never longer than this: a stuck app never keeps naming someone */
@@ -140,4 +142,33 @@ export function othersIn(samples: CallSample[], o: Opts = {}): string[] {
   // someone marked "me" in a later reading is never one of the others
   const me = new Set(samples.flatMap((s) => (s.me ? [norm(s.me)] : [])))
   return [...out].filter(([k]) => !me.has(k)).map(([, v]) => v)
+}
+
+/**
+ * The one other person of a call that never showed anyone else: one other name in every reading of who was there,
+ * never more than two people on screen, and no one else marked as talking. Every word from the other side was theirs,
+ * however few lines the app could name (it can lose the window, or read too slowly, for the rest of a call). Null when
+ * the call showed a third person at any point, or nobody at all.
+ */
+export function onlyOther(samples: CallSample[], o: Opts = {}): string | null {
+  const others = othersIn(samples, o)
+  if (others.length !== 1) return null
+  const one = norm(others[0])
+  const someoneElse = samples.some((s) => s.ok !== false && ((s.most ?? 0) > 2 || s.speaking.some((p) => !isMe(p, s, o) && norm(p) !== one)))
+  return someoneElse ? null : others[0]
+}
+
+/** the call app named at least this share of the other side's lines: what is left are the gaps between people */
+const MOSTLY_NAMED = 2 / 3
+
+/**
+ * A call whose app showed who is in it, and named most of what was said, has no Them. A line the app named no one
+ * for (two people at once, a word said over someone else) is given to the last person who spoke, or to the first
+ * one when nobody has yet. Where the app named only a few lines (it could not tell who was talking for long
+ * stretches), the last speaker is no guide to the rest, and they stay Them.
+ */
+export function fillFromLast(speakers: Array<string | null>): Array<string | null> {
+  if (speakers.filter((x) => x).length < MOSTLY_NAMED * speakers.length) return speakers
+  let last = speakers.find((x) => x) ?? null
+  return speakers.map((x) => (x ? (last = x) : last))
 }

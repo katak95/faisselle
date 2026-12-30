@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { asrKillSwitch, engineFor, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, shortAndUnsure, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, needsWhisper, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
+import { asrKillSwitch, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, shortAndUnsure, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, needsWhisper, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
+import { engineFor } from '../src/main/asr/routes'
 import { wholeSegments } from '../src/main/asr/transcribe'
 import { chunker, type Chunk } from '../src/main/asr/chunker'
 
@@ -69,6 +70,11 @@ describe("Parakeet's tokens as lines", () => {
   })
   it('an abbreviation\'s full stop inside a word ends no line', () => {
     expect(parakeetSegments([tok('▁v', 0, 0.1), tok('1.', 0.1, 0.2), tok('5', 0.2, 0.3), tok('▁is', 0.4, 0.5), tok('▁out', 0.5, 0.6), tok('.', 0.6, 0.6)]).map((s) => s.text)).toEqual([' v1.5 is out.'])
+  })
+  it('a Chinese or Japanese full stop ends a line too', () => {
+    const segs = parakeetSegments([tok('▁你好', 0.1, 0.3), tok('。', 0.3, 0.3), tok('▁再见', 0.6, 0.9), tok('！', 0.9, 0.9), tok('▁好', 1.2, 1.4), tok('吗', 1.4, 1.6), tok('？', 1.6, 1.6)])
+    expect(segs.map((s) => s.text)).toEqual([' 你好。', ' 再见！', ' 好吗？'])
+    expect(segs.map((s) => [s.start, s.end])).toEqual([[0.1, 0.3], [0.6, 0.9], [1.2, 1.6]])
   })
 })
 
@@ -158,6 +164,17 @@ describe('how much audio Parakeet gets at once', () => {
     expect(passes[1].offset / 16000).toBeLessThanOrEqual(13.9)
     expect(passes.reduce((n, p) => n + p.samples.length, 0)).toBe(x.length)
     passes.reduce((at, p) => { expect(p.offset).toBe(at); return at + p.samples.length }, 0)
+  })
+  it('a long dictation\'s last words never end up in a short last pass of their own', () => {
+    // Cut at 15 s, a 15.6 s take left 0.6 s alone: real Parakeet read "…moved by a week, and copy the" as
+    // "…moved by a week." (and 15.3 s as "…a week. And then I'm not sure."). Even passes keep the last one about as
+    // long as the others.
+    for (const seconds of [15.3, 15.6, 16, 29.5, 31, 46]) {
+      const passes = parakeetPasses(noise(seconds))
+      expect(passes.length).toBe(Math.ceil(seconds / 15))
+      for (const p of passes) expect(p.samples.length).toBeLessThanOrEqual(15 * 16000)
+      expect(passes.at(-1)!.samples.length / 16000).toBeGreaterThanOrEqual(6.5)
+    }
   })
   it('the chunker itself never hands over more than 15 s, however long someone talks', () => {
     const chunks: Chunk[] = []

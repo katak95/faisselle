@@ -41,6 +41,8 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
     @ObservationIgnored private var observer: NSObjectProtocol?
     @ObservationIgnored private var spaceCheck: Task<Void, Never>?
     @ObservationIgnored private var savedConfirmation: Task<Void, Never>?
+    @ObservationIgnored private var speech = SpeechWave()
+    @ObservationIgnored private var heard = Date.distantPast
     @ObservationIgnored var changed: () -> Void = {}
     private var journal: URL { outbox.folder.appending(path: "active.json") }
 
@@ -55,10 +57,16 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
     }
     var needsRecovery: Bool { recorder == nil && FileManager.default.fileExists(atPath: journal.path) }
     func elapsed(at date: Date) -> Int { Int(screen == .recording ? recorder?.currentTime ?? heldDuration : heldDuration) }
-    func audioBands(at date: Date) -> SIMD3<Double> {
-        guard screen == .recording, let recorder else { return .zero }
-        recorder.updateMeters()
-        return SIMD3(repeating: min(1, max(0, pow(10, Double(recorder.averagePower(forChannel: 0)) / 20) * 3)))
+    /// The recording wave at `date`, from the mic read about ten times a second as desktop's capture sends it. None
+    /// while paused or saving: the mic is off, so the screen shows no waves.
+    func wave(at date: Date) -> SpeechWave.State? {
+        guard screen == .recording, let recorder else { return nil }
+        if date.timeIntervalSince(heard) >= 0.1 {
+            heard = date
+            recorder.updateMeters()
+            speech.hear(Double(recorder.averagePower(forChannel: 0)), at: date.timeIntervalSinceReferenceDate)
+        }
+        return speech.state(at: date.timeIntervalSinceReferenceDate)
     }
     static func time(_ seconds: Int) -> String { String(format: "%d:%02d", seconds / 60, seconds % 60) }
 
@@ -77,14 +85,14 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
         notice = nil
         let session = AVAudioSession.sharedInstance()
         let allowed = AVAudioApplication.shared.recordPermission == .granted ? true : await AVAudioApplication.requestRecordPermission()
-        guard allowed else { notice = "Allow microphone access in Settings to record."; return }
+        guard allowed else { notice = String(localized: "Allow microphone access in Settings to record."); return }
         let entry = Active(id: UUID(), startedAt: .now)
         let url = outbox.folder.appending(path: entry.id.uuidString.lowercased() + ".m4a")
         var candidate: AVAudioRecorder?
         var step = "setCategory"
         do {
             if let bytes = try? outbox.folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
-               bytes < 50_000_000 { notice = "Not enough space to start a recording."; return }
+               bytes < 50_000_000 { notice = String(localized: "Not enough space to start a recording."); return }
             try session.setCategory(.record, mode: .default)
             step = "setActive"
             try session.setActive(true)
@@ -101,16 +109,16 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
             step = "record"
             guard recorder.record() else { throw RecorderError.recordFailed }
             self.recorder = recorder
-            heldDuration = 0
+            heldDuration = 0; speech = SpeechWave(); heard = .distantPast
             withAnimation(.easeInOut(duration: 0.24)) { screen = .recording }
             spaceCheck = Task { [weak self] in
                 while !Task.isCancelled {
                     try? await Task.sleep(for: .seconds(15))
                     guard !Task.isCancelled, let self, self.screen.isSession else { return }
                     if let bytes = try? self.outbox.folder.resourceValues(forKeys: [.volumeAvailableCapacityKey]).volumeAvailableCapacity,
-                       bytes < 15_000_000 { self.notice = "Recording stopped because your watch is low on space."; self.stop(); return }
+                       bytes < 15_000_000 { self.notice = String(localized: "Recording stopped because your watch is low on space."); self.stop(); return }
                     if let bytes = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, bytes >= 500_000_000 {
-                        self.notice = "This recording reached its size limit and was saved. You can start another."
+                        self.notice = String(localized: "This recording reached its size limit and was saved. You can start another.")
                         self.stop(); return
                     }
                 }
@@ -129,7 +137,7 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
                 catch { logRecordingError(error, step: cleanupStep) }
             }
             self.active = nil; self.recorder = nil; heldDuration = 0; screen = .home
-            notice = "Couldn't start recording. Try again."
+            notice = String(localized: "Couldn't start recording. Try again.")
             do { try session.setActive(false) }
             catch { logRecordingError(error, step: "deactivateAfterStartFailure") }
         }
@@ -146,12 +154,12 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
             try AVAudioSession.sharedInstance().setActive(true)
             guard recorder?.record() == true else { throw TransferError.invalidMetadata }
             withAnimation(.easeInOut(duration: 0.24)) { screen = .recording }
-        } catch { notice = "Couldn't resume recording. Your audio is still on this watch." }
+        } catch { notice = String(localized: "Couldn't resume recording. Your audio is still on this watch.") }
     }
     private func interruption(_ type: UInt?) {
         if type == AVAudioSession.InterruptionType.began.rawValue, screen == .recording {
             pause()
-            notice = "Recording paused because the microphone is in use."
+            notice = String(localized: "Recording paused because the microphone is in use.")
         }
         // Do not start recording unexpectedly when an interruption ends; Resume remains explicit.
     }
@@ -173,7 +181,7 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
         if let error { logRecordingError(error, step: "encoderDelegate") }
         Task { @MainActor [weak self] in
             guard let self, self.recorder === recorder else { return }
-            self.notice = "Recording was interrupted. Your audio is still on this watch."
+            self.notice = String(localized: "Recording was interrupted. Your audio is still on this watch.")
             self.stop()
         }
     }
@@ -185,13 +193,13 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
             try finalize(active)
             recorder = nil; self.active = nil
             screen = .saved
-            if !successfully { notice = "Recording was interrupted. The saved audio is waiting for iPhone." }
+            if !successfully { notice = String(localized: "Recording was interrupted. The saved audio is waiting for iPhone.") }
             WKInterfaceDevice.current().play(.success)
             changed()
         } catch {
             // Keep both journal and audio. Recovery never silently discards an unreadable fragment.
             screen = .home; recorder = nil
-            notice = "Couldn't finish saving. Your audio is still on this watch."
+            notice = String(localized: "Couldn't finish saving. Your audio is still on this watch.")
         }
     }
     private func finalize(_ original: Active) throws {
@@ -223,7 +231,7 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
                 // Remove the journal first so a partial cleanup cannot strand a missing audio file.
                 try FileManager.default.removeItem(at: journal)
                 active = nil; heldDuration = 0; screen = .home
-                notice = "Couldn't start recording. Try again."
+                notice = String(localized: "Couldn't start recording. Try again.")
                 if exists {
                     do { try FileManager.default.removeItem(at: url) }
                     catch { logRecordingError(error, step: "removeEmptyAudio") }
@@ -233,11 +241,11 @@ final class WatchRecorder: NSObject, AVAudioRecorderDelegate {
             }
             try finalize(entry)
             active = nil; screen = .saved
-            notice = "An interrupted recording was saved on this watch."
+            notice = String(localized: "An interrupted recording was saved on this watch.")
             changed()
         } catch {
             logRecordingError(error, step: "recover")
-            notice = "An interrupted recording is still on this watch. Retry saving before recording again."
+            notice = String(localized: "An interrupted recording is still on this watch. Retry saving before recording again.")
         }
     }
 }

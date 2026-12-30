@@ -7,7 +7,11 @@ import type { Installed } from './setup'
 import { fileNameFor } from './downloader'
 
 type ModelFile = { id: string; name: string; purpose: string; file: string; sha256: string }
-export type ModelActivity = { inUse: string[]; downloads: ReadonlyMap<string, number>; busy: boolean; installed?: Installed; parakeetOff?: boolean }
+export type ModelActivity = { inUse: string[]; downloads: ReadonlyMap<string, number>; busy: boolean; installed?: Installed; parakeetOff?: boolean
+  /** notes models kept as a backup while another AI writes the notes: not in use, and they can be removed */
+  backup?: string[]
+  /** models this computer would use that aren't here (Settings → Models, "Not on this computer") */
+  missing?: { path: string; bytes: number }[] }
 
 /** The catalog owns names and files; a new model family only needs an entry here. */
 export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff = false): ModelFile[] {
@@ -31,6 +35,8 @@ export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff 
   return [
     ...(catalog.parakeet ? [{ id: catalog.parakeet.id, name: catalog.parakeet.name,
       purpose: msg('Transcribes English and 24 other languages.'), file: join('asr', fileNameFor(catalog.parakeet.url)), sha256: catalog.parakeet.sha256 }] : []),
+    ...(catalog.cohere ? [{ id: catalog.cohere.id, name: catalog.cohere.name,
+      purpose: msg('Transcribes Spanish and 12 other languages.'), file: join('asr', fileNameFor(catalog.cohere.url)), sha256: catalog.cohere.sha256 }] : []),
     ...catalog.asr.map(m => ({
       id: m.id, name: m.name, purpose: whisperPurpose(fileNameFor(m.url)), file: join('asr', fileNameFor(m.url)), sha256: m.sha256,
     })),
@@ -47,7 +53,7 @@ export function modelFiles(catalog: Catalog, installed?: Installed, parakeetOff 
 /** Selected models stay protected while idle too: a recording or queued job can load them at any time. */
 export function modelsInUse(installed?: Installed, loadedNotes?: string): string[] {
   if (!installed) return loadedNotes ? [loadedNotes] : []
-  return [installed.asr, installed.asrMulti, installed.parakeet, installed.lid, ...(installed.smallerAsr ?? []),
+  return [installed.asr, installed.asrMulti, installed.parakeet, installed.lid, installed.cohere, ...(installed.smallerAsr ?? []),
     installed.llm, installed.recommendedLlm, installed.embed, loadedNotes].filter((p): p is string => !!p)
 }
 
@@ -67,17 +73,20 @@ function filesOnDisk(dir: string): File[] {
 
 export function createModelStorage(o: { dir: string; catalog: Catalog; activity(): ModelActivity; sha256Override?: string }) {
   const definitions = modelFiles(o.catalog)
+  const isNotes = (id: string) => o.catalog.models.some(m => id.startsWith(`${m.id}/`))
   const inspect = () => {
     const files = new Map(filesOnDisk(resolve(o.dir)).map(f => [f.path, f]))
     const activity = o.activity()
     const inUse = new Set(activity.inUse.map(p => resolve(p)))
     const downloads = new Map([...activity.downloads].map(([p, fraction]) => [resolve(p), fraction]))
     const entries: { row: LocalModel; files: File[] }[] = []
-    const add = (model: Pick<LocalModel, 'id' | 'name' | 'purpose'>, owned: File[], using: boolean, fraction?: number) => {
+    const backup = new Set((activity.backup ?? []).map(p => resolve(p)))
+    const add = (model: Pick<LocalModel, 'id' | 'name' | 'purpose'>, owned: File[], using: boolean, fraction?: number, spare = false) => {
       owned.forEach(f => files.delete(f.path))
       entries.push({ files: owned, row: { id: model.id, name: model.name, purpose: model.purpose, bytes: owned.reduce((n, f) => n + f.bytes, 0), inUse: using,
-        ...(fraction !== undefined ? { fraction } : {}),
-        ...(using ? { blocked: 'in-use' as const } : fraction !== undefined ? { blocked: 'downloading' as const } : activity.busy ? { blocked: 'busy' as const } : {}),
+        ...(fraction !== undefined ? { fraction } : {}), ...(spare && !using ? { backup: true } : {}),
+        // the notes model can go while in use: summaries and Ask then say there's no model (a job writing finishes first)
+        ...(using && !isNotes(model.id) ? { blocked: 'in-use' as const } : fraction !== undefined ? { blocked: 'downloading' as const } : activity.busy ? { blocked: 'busy' as const } : {}),
       } })
     }
     for (const model of modelFiles(o.catalog, activity.installed, activity.parakeetOff)) {
@@ -89,7 +98,7 @@ export function createModelStorage(o: { dir: string; catalog: Catalog; activity(
       const owned = ['', '.ok', '.tested', ...(fraction !== undefined ? ['.part'] : [])]
         .map(suffix => files.get(path + suffix)).filter((f): f is File => !!f)
       if (!owned.length && fraction === undefined) continue
-      add(model, owned, inUse.has(path), fraction)
+      add(model, owned, inUse.has(path), fraction, backup.has(path))
     }
     if (files.size) {
       const leftovers = [...files.values()]
@@ -102,7 +111,19 @@ export function createModelStorage(o: { dir: string; catalog: Catalog; activity(
   return {
     list(): ModelInventory {
       const models = inspect().map(e => e.row)
-      return { models, bytes: models.reduce((n, m) => n + m.bytes, 0) }
+      const activity = o.activity(), downloading = new Set([...activity.downloads.keys()].map(p => resolve(p)))
+      const missing = (activity.missing ?? []).filter(m => !downloading.has(resolve(m.path))).flatMap(m => {
+        const model = definitions.find(d => resolve(o.dir, d.file) === resolve(m.path))
+        return model ? [{ id: model.id, name: model.name, purpose: model.purpose, bytes: m.bytes }] : []
+      })
+      return { models, bytes: models.reduce((n, m) => n + m.bytes, 0), missing }
+    },
+    /** a model that writes summaries and answers questions */
+    isNotes,
+    /** where a model's file goes in the models folder, by its id */
+    pathOf(id: string): string | undefined {
+      const model = definitions.find(d => d.id === id)
+      return model && resolve(o.dir, model.file)
     },
     remove(id: unknown): RemoveModelResult {
       if (typeof id !== 'string' || (id !== 'unfinished' && !definitions.some(m => m.id === id))) return 'missing'

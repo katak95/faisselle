@@ -14,8 +14,10 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
         ok(r.begin())
         #expect(r.phase == .starting)
         ok(r.started(at: at(0)))
+        #expect(r.isLive)
         #expect(r.elapsed(at: at(30)) == 30)
         ok(r.pause(.byYou, at: at(30)))
+        #expect(r.isLive)
         #expect(r.elapsed(at: at(90)) == 30)
         ok(r.resume(at: at(90)))
         #expect(r.elapsed(at: at(100)) == 40)
@@ -24,6 +26,7 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
         #expect(r.elapsed(at: at(500)) == 40)
         ok(r.finished())
         #expect(r.phase == .finished)
+        #expect(!r.isLive)
     }
 
     @Test func aCallPausesAndItsEndResumes() {
@@ -31,6 +34,7 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
         _ = r.begin(); _ = r.started(at: at(0))
         ok(r.pause(.interrupted, at: at(10)))
         #expect(r.phase == .paused(.interrupted))
+        #expect(r.isLive)
         ok(r.interruptionEnded(at: at(70)))
         #expect(r.phase == .recording)
         #expect(r.elapsed(at: at(80)) == 20)
@@ -136,6 +140,51 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
         #expect(t.lines.count == 1)
     }
 
+    /// The older recognizer, as it behaves on device: after a pause it settles what was said (metadata, not isFinal) and
+    /// its next words start over; only the request's last words come as isFinal. Then a new request takes over.
+    @Test func olderRecognizerKeepsEverySentenceAcrossPausesAndRequests() {
+        var t = LiveTranscript()
+        var request = RecognizerUtterances()
+        func hear(_ text: String, _ start: Int, _ end: Int, settled: Bool = false) {
+            guard let r = request.take(text, settled: settled) else { return }
+            t.update(r.text, startMs: start, endMs: end, isFinal: r.isFinal)
+        }
+        hear("The garden", 0, 0)
+        hear("The garden club meets", 0, 0)
+        hear("The garden club meets on Tuesday.", 0, 2400, settled: true)
+        // after the pause the recognizer starts over with only the new words
+        hear("Bring", 0, 0)
+        #expect(t.lines.map(\.text) == ["The garden club meets on Tuesday."])
+        #expect(t.volatile == "Bring")
+        hear("Bring the seed trays", 0, 0)
+        hear("Bring the seed trays.", 5000, 6600, settled: true)
+        hear("And", 0, 0)
+        hear("And the watering cans", 0, 0)
+        #expect(t.lines.map(\.text) == ["The garden club meets on Tuesday.", "Bring the seed trays."])
+        #expect(t.volatile == "And the watering cans")
+        // Stop: what's still being heard is saved too
+        #expect(t.settled.map(\.text) == ["The garden club meets on Tuesday.", "Bring the seed trays.", "And the watering cans"])
+        // the request's own final has only its last words
+        hear("And the watering cans.", 9000, 10_500, settled: true)
+        // a recognizer that repeats what it settled, at the end or in the next words, adds it once
+        hear("And the watering cans.", 9000, 10_500, settled: true)
+        // the next request (each covers under a minute) starts its own
+        request = RecognizerUtterances()
+        hear("Thanks", 55_000, 55_000)
+        hear("Thanks everyone.", 55_000, 56_000, settled: true)
+        #expect(t.lines.map(\.text) == ["The garden club meets on Tuesday.", "Bring the seed trays.",
+                                        "And the watering cans.", "Thanks everyone."])
+        #expect(t.volatile == "")
+    }
+
+    @Test func olderRecognizerThatKeepsEarlierWordsInItsResultsAddsThemOnce() {
+        var request = RecognizerUtterances()
+        #expect(request.take("Lunch is at noon.", settled: true)! == ("Lunch is at noon.", true))
+        #expect(request.take("Lunch is at noon. Then", settled: false)! == ("Then", false))
+        #expect(request.take("Lunch is at noon. Then a walk.", settled: true)! == ("Then a walk.", true))
+        #expect(request.take("Lunch is at noon. Then a walk.", settled: true) == nil)
+    }
+
     @Test func aVeryLongRunIsSplitIntoReadableLines() {
         var t = LiveTranscript()
         for i in 0..<40 { t.update("and then we talked about item \(i)", startMs: i * 1000, endMs: i * 1000 + 900, isFinal: true) }
@@ -144,30 +193,172 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
     }
 }
 
-@Suite struct LevelTests {
-    @Test func dbfsMapsLikeDesktop() {
-        #expect(micLevel(dbfs: -80) == 0)
-        #expect(micLevel(dbfs: -51) < 1e-9)
-        #expect(abs(micLevel(dbfs: -12) - 1) < 0.0001)
-        #expect(micLevel(dbfs: 0) == 1)
-        #expect(micLevel(dbfs: -.infinity) == 0)
-        #expect(micLevel(dbfs: .nan) == 0)
-        // quiet speech gets more travel
-        #expect(micLevel(dbfs: -40) > (-40 + 51) / 39.0)
-        #expect(micLevel(dbfs: -30) < micLevel(dbfs: -20))
+@Suite struct TranscriptFadeTests {
+    private let tops: [CGFloat] = [860, 830, 800, 770, 740, 710, 680, 650, 620,
+                                   590, 560, 530, 500, 470, 440, 410, 380]
+
+    @Test func newestNineLinesKeepFullInkAndOlderInkLevelsOffAtHalf() {
+        let fade = TranscriptFade(lineTops: tops + [350, 320])
+        for y in tops.prefix(9) { #expect(fade.opacity(at: y, height: 900) == 1) }
+        #expect(fade.opacity(at: 605, height: 900) == 0.96875)
+        #expect(fade.opacity(at: 500, height: 900) == 0.75)
+        #expect(fade.opacity(at: 380, height: 900) == 0.5)
+        #expect(fade.opacity(at: 300, height: 900) == 0.5)
     }
 
-    @Test func waveRisesQuicklyAndFallsGently() {
-        var w = Wave()
-        w.target = 1
-        w.step(60)
-        #expect(w.level > 0.6)
-        w.target = 0
-        let before = w.level
-        w.step(60)
-        #expect(w.level < before && w.level > before * 0.6)
-        for _ in 0..<100 { w.step(50) }
-        #expect(w.level == 0)
+    @Test func firstOlderLineFadesByOnlyOneEighthOfTheRange() {
+        let short = TranscriptFade(lineTops: Array(tops.prefix(9)))
+        #expect(short.opacity(at: 620, height: 900) == 1)
+        let longer = TranscriptFade(lineTops: Array(tops.prefix(10)))
+        #expect(longer.opacity(at: 590, height: 900) == 0.9375)
+    }
+
+    @Test func gapsBetweenLinesCountAndTheTwoFadesOverlap() {
+        let fade = TranscriptFade(lineTops: [560, 530, 500, 470, 420, 390, 360, 330, 300,
+                                              275, 250, 225, 200, 160, 135, 110, 60])
+        #expect(fade.opacity(at: 150, height: 900) == 0.34375)
+        #expect(fade.opacity(at: 0, height: 900) == 0)
+        #expect(TranscriptFade(lineTops: []).opacity(at: 150, height: 900) == 0.5)
+    }
+
+    @Test func anOlderLineAboveTheScreenStillSetsTheFade() {
+        let fade = TranscriptFade(lineTops: tops.map { $0 - 437 })
+        #expect(fade.opacity(at: 183, height: 450) == 1)
+        #expect(fade.opacity(at: 63, height: 450) == 0.315)
+        let stops = fade.stops(height: 450)
+        #expect(stops.first == 0 && stops.last == 183)
+        #expect(stops.contains(150))
+    }
+}
+
+@Suite struct LevelTests {
+    @Test func displayLevelsFollowElapsedTimeEvenWithRepeatedReads() {
+        var levels = RecordingLevels()
+        levels.update(0, at: 0)
+        levels.update(1, at: 0.1)
+        #expect(abs(levels.ring - (1 - exp(-1.0))) < 1e-9)
+        #expect(abs(levels.swell - (1 - exp(-0.1 / 0.42))) < 1e-9)
+        var frequent = levels
+        frequent.update(0, at: 0.1)
+        frequent.update(0, at: 0.05)
+        #expect(frequent.energy == 1)
+        frequent.update(1, at: 0.15)
+        frequent.update(1, at: 0.2)
+        levels.update(1, at: 0.2)
+        #expect(abs(frequent.ring - levels.ring) < 1e-9)
+        #expect(abs(frequent.swell - levels.swell) < 1e-9)
+    }
+
+    @Test func displayLevelsEaseBackInSilenceAndForgetStaleInput() {
+        var levels = RecordingLevels()
+        levels.update(1, at: 0)
+        levels.update(1, at: 0.2)
+        let peak = levels
+        levels.update(0, at: 0.3)
+        #expect(levels.ring > 0 && levels.ring < peak.ring)
+        #expect(levels.swell > 0 && levels.swell < peak.swell)
+        #expect(levels.distance == peak.distance)
+        levels.update(1, at: 60)
+        #expect(levels.ring == 0 && levels.swell == 0)
+        #expect(levels.distance == peak.distance)
+    }
+
+    @Test func inputTracksChangesEvenAfterSustainedSound() {
+        var input = InputEnvelope()
+        for i in 1...60 { input.hear(.init(db: -35, at: Double(i) / 10)) }
+        let steady = input.level(at: 6.1)
+        #expect(steady > 0 && steady < 1)
+        input.hear(.init(db: -31, at: 6.1))
+        let louder = input.level(at: 6.2)
+        #expect(louder > steady)
+        input.hear(.init(db: -38, at: 6.2))
+        #expect(input.level(at: 6.3) < louder)
+    }
+
+    @Test func inputRisesSmoothlyAndReleasesMoreSlowly() {
+        var input = InputEnvelope()
+        input.hear(.init(db: 0, at: 1))
+        #expect(input.level(at: 1) == 0)
+        let peak = input.level(at: 1.1)
+        #expect(peak > 0 && peak < 1)
+        input.hear(.init(db: -.infinity, at: 1.1))
+        #expect(input.level(at: 1.1) == peak)
+        let tail = input.level(at: 1.2)
+        #expect(tail < peak && tail > 1 - peak)
+    }
+
+    @Test func repeatedAndOldPacketsCannotKeepInputAlive() {
+        var input = InputEnvelope()
+        input.hear(.init(db: -12, at: 1))
+        let level = input.level(at: 1.1)
+        input.hear(.init(db: 0, at: 1))
+        input.hear(.init(db: 0, at: 0.9))
+        #expect(input.level(at: 1.1) == level)
+        #expect(input.level(at: 3) < 0.001)
+        input.hear(.init(db: -12, at: 3))
+        #expect(input.level(at: 3.1) > 0.5)
+        input.pause(at: 3.1)
+        input.hear(.init(db: -12, at: 3))
+        #expect(input.level(at: 3.2) == 0)
+        input.hear(.init(db: -12, at: 3.2))
+        #expect(input.level(at: 3.3) > 0)
+    }
+
+    @Test func invalidInputIsSilent() {
+        var input = InputEnvelope()
+        for (i, db) in [Double.nan, .infinity, -.infinity, -90].enumerated() {
+            input.hear(.init(db: db, at: Double(i + 1)))
+            #expect(input.level(at: Double(i + 1) + 0.1) == 0)
+        }
+        input.hear(.init(db: 0, at: .nan))
+        input.hear(.init(db: 0, at: .infinity))
+        input.hear(.init(db: -30, at: 5))
+        #expect(input.level(at: 5.1) > 0)
+    }
+
+    @Test func speechGateHasDesktopHysteresis() {
+        var wave = SpeechWave()
+        wave.hear(.init(db: -45, at: 1))
+        #expect(!wave.speaking)
+        wave.hear(.init(db: -44.4, at: 1.1))
+        #expect(wave.speaking)
+        wave.hear(.init(db: -48, at: 1.2))
+        #expect(wave.speaking)
+        wave.hear(.init(db: -49.2, at: 1.3))
+        #expect(!wave.speaking)
+    }
+
+    @Test func roomNoiseDoesNotKeepTheGateOpen() {
+        var wave = SpeechWave()
+        for i in 1...60 { wave.hear(.init(db: -43, at: Double(i) / 10)) }
+        #expect(!wave.speaking)
+        wave.hear(.init(db: -32, at: 6.1))
+        #expect(wave.speaking)
+        wave.hear(.init(db: -36, at: 6.2))
+        #expect(wave.speaking)
+        wave.hear(.init(db: -37, at: 6.3))
+        #expect(!wave.speaking)
+    }
+
+    @Test func repeatedPacketsDoNotTrainTheNoiseFloor() {
+        var wave = SpeechWave()
+        for _ in 0..<100 { wave.hear(.init(db: -30, at: 1)) }
+        wave.hear(.init(db: -30, at: 1.1))
+        #expect(wave.speaking)
+        wave.pause(at: 1.2)
+        wave.hear(.init(db: -30, at: 1.1))
+        #expect(!wave.speaking)
+        #expect(wave.state(at: 1.2).drive == 0)
+    }
+
+    @Test func invalidMicrophoneReadingsAreSilent() {
+        var wave = SpeechWave()
+        for (i, db) in [Double.nan, .infinity, -.infinity].enumerated() {
+            wave.hear(.init(db: db, at: Double(i + 1)))
+            #expect(!wave.speaking)
+        }
+        wave.hear(.init(db: -30, at: .nan))
+        #expect(!wave.speaking)
     }
 
     @Test func rmsOfSilenceAndASine() {
@@ -189,6 +380,42 @@ private func no(_ b: Bool, _ loc: SourceLocation = #_sourceLocation) { #expect(!
         // the model is downloading: it writes them once it's ready
         #expect(DraftNotice.for(hasSummary: false, writing: false, modelAvailable: false, modelPreparing: true, paired: false) == .modelPreparing)
         #expect(DraftNotice.for(hasSummary: false, writing: false, modelAvailable: false, modelPreparing: true, paired: true) == .computerWillWrite)
+    }
+
+    @Test func noTranscriptIsTheReasonBeforeAppleIntelligence() {
+        // nothing to write notes from: waiting for Apple Intelligence would never help
+        #expect(DraftNotice.for(hasSummary: false, writing: false, hasTranscript: false, modelAvailable: false, modelPreparing: true, paired: false) == .noTranscript)
+        #expect(DraftNotice.for(hasSummary: false, writing: false, hasTranscript: false, modelAvailable: true, paired: false) == .noTranscript)
+        // paired, the computer transcribes the audio and writes them
+        #expect(DraftNotice.for(hasSummary: false, writing: false, hasTranscript: false, modelAvailable: false, paired: true) == .computerWillWrite)
+    }
+
+    @Test func anUnsupportedLanguageIsTheReasonBeforeAModelStillGettingReady() {
+        #expect(DraftNotice.for(hasSummary: false, writing: false, modelAvailable: false, modelPreparing: true, languageSupported: false, paired: false) == .languageNotSupported)
+        #expect(DraftNotice.for(hasSummary: false, writing: false, modelAvailable: false, languageSupported: false, paired: false) == .languageNotSupported)
+    }
+}
+
+@Suite struct TranscriptNoticeTests {
+    @Test func aMeetingWithATranscriptNeedsNoNotice() {
+        #expect(TranscriptNotice.for(hasTranscript: true, phoneRecording: true, paired: false, staysOnPhone: false, transcribesHere: false) == nil)
+    }
+
+    @Test func theComputerTranscribesAPhoneRecordingItGets() {
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: true, paired: true, staysOnPhone: false, transcribesHere: false) == .computerWillWrite)
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: true, paired: true, staysOnPhone: true, transcribesHere: false) == .languageNotSupported(pairToTranscribe: false))
+    }
+
+    @Test func onItsOwnItSaysThisIPhoneCantTranscribeTheLanguage() {
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: true, paired: false, staysOnPhone: false, transcribesHere: false) == .languageNotSupported(pairToTranscribe: true))
+        // the language works here: nothing was heard
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: true, paired: false, staysOnPhone: false, transcribesHere: true) == .nothingHeard)
+        // not known yet
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: true, paired: false, staysOnPhone: false, transcribesHere: nil) == .nothingHeard)
+    }
+
+    @Test func aComputersMeetingWithoutATranscriptSaysSo() {
+        #expect(TranscriptNotice.for(hasTranscript: false, phoneRecording: false, paired: true, staysOnPhone: false, transcribesHere: false) == .nothingHeard)
     }
 }
 

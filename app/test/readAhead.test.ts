@@ -116,7 +116,7 @@ describe('hookReadAhead', () => {
     const store = openStore(join(d, 'yogurt.db'))
     stores.push(store)
     const m = store.createMeeting({ summaryManual: o.summaryManual, title: 'Sync', startedAt: 0, endedAt: null, eventId: null, app: null, attendees: o.attendees ?? [{ name: 'Ann Lee', email: null }, { name: 'Bo Park', email: null }, { name: 'Cy Ross', email: null }], state: 'recording', language: o.language ?? null })
-    let now = 0
+    let now = 0, live = o.live ?? true
     const read: string[] = []
     const chats: string[] = []
     /** reads and chats in the order they happened */
@@ -129,12 +129,13 @@ describe('hookReadAhead', () => {
       },
       readAhead: async (text) => { read.push(text); order.push(`read ${text}`); await o.gate },
     }
+    let loads = 0
     const ticks: Array<() => void> = []
     const starts: Array<(m: Meeting) => void> = []
     const stops: Array<(m: Meeting) => void> = []
     const ahead = hookReadAhead({
-      store, queue: createQueue({ recording: () => true, smallMac: o.smallMac ?? false, backlogMs: o.backlog }), model: { llm: async () => llm },
-      live: o.live ?? true, backlogMs: o.backlog ?? (() => 0), language: () => 'english', transcribed: async () => {},
+      store, queue: createQueue({ recording: () => true, smallMac: o.smallMac ?? false, backlogMs: o.backlog }), model: { llm: async () => { loads++; return llm } },
+      live: () => live, backlogMs: o.backlog ?? (() => 0), language: () => 'english', transcribed: async () => {},
       now: () => now, every: (fn) => { ticks.push(fn); return () => {} }, onStart: (fn) => starts.push(fn), onStop: (fn) => stops.push(fn),
     })
     starts.forEach((f) => f(m))
@@ -149,8 +150,23 @@ describe('hookReadAhead', () => {
       await new Promise((r) => setTimeout(r, 5))
     }
     const stop = async () => { store.updateMeeting(m.id, { state: 'stopped', endedAt: now }); stops.forEach((f) => f({ ...m, endedAt: now })); await new Promise((r) => setTimeout(r, 5)) }
-    return { m, store, read, chats, order, at, stop, ahead, starts }
+    return { m, store, read, chats, order, at, stop, ahead, starts, loads: () => loads, setLive: (on: boolean) => { live = on } }
   }
+
+  // a meeting too short for the first read ahead (about 4 minutes in) had its notes wait ~50 s for a cold model load
+  it('loads the notes model as soon as recording starts, so even a short meeting\'s notes need not wait for it', async () => {
+    const s = setup()
+    await new Promise((r) => setTimeout(r, 5))
+    expect(s.loads()).toBe(1)
+    expect(s.read).toEqual([])
+  })
+  it('loads nothing at the start where it may not read ahead, or the notes are written by hand', async () => {
+    for (const o of [{ live: false }, { summaryManual: true }]) {
+      const s = setup(o)
+      await new Promise((r) => setTimeout(r, 5))
+      expect(s.loads()).toBe(0)
+    }
+  })
 
   it('does no summary read-ahead or final prefill in manual mode', async () => {
     const s = setup({ summaryManual: true })
@@ -176,6 +192,15 @@ describe('hookReadAhead', () => {
     await s.stop()
     expect(s.read.at(-1)).toBe(readAheadText(transcriptText(s.store.segments(s.m.id)).split('\n')))
   })
+  it('a meeting the person stopped as it ended is not read any further: no last read of its transcript', async () => {
+    const s = setup()
+    const segs = talk(12)
+    await s.at(6, segs); await s.at(9, segs); await s.at(12, segs)
+    const read = [...s.read]
+    s.store.updateMeeting(s.m.id, { transcriptionPending: true, transcriptionState: 'stopped' })
+    await s.stop()
+    expect(s.read).toEqual(read)
+  })
   it('one read at a time: checks while one is still going add no second', async () => {
     let open!: () => void
     const s = setup({ gate: new Promise<void>((r) => { open = r }) })
@@ -193,6 +218,17 @@ describe('hookReadAhead', () => {
     for (const t of [4, 8, 12]) await s.at(t, segs)
     await s.stop()
     expect(s.read).toEqual([])
+  })
+  it('another AI picked for notes partway through: nothing more is read ahead, not even at the end', async () => {
+    const s = setup()
+    const segs = talk(12)
+    await s.at(5, segs)
+    expect(s.read).toHaveLength(1)
+    s.setLive(false)
+    for (const t of [8, 12]) await s.at(t, segs)
+    await s.stop()
+    expect(s.read).toHaveLength(1)
+    expect(s.chats).toEqual([])
   })
   it('never on a 16 GB Mac: the queue drops it there', async () => {
     const s = setup({ live: true, smallMac: true })

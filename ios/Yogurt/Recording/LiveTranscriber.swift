@@ -17,6 +17,8 @@ struct TranscriberEvents: Sendable {
 protocol LiveTranscriber: AnyObject, Sendable {
     /// on the audio thread
     func append(_ buffer: AVAudioPCMBuffer)
+    /// the microphone paused: what it heard settles now, not when it hears more
+    func pause()
     /// the last words settle; returns once they have (or soon after)
     func finish() async
 }
@@ -28,6 +30,8 @@ final class TranscriberRelay: @unchecked Sendable {
     private var target: LiveTranscriber?
     private var waiting: [AVAudioPCMBuffer] = []
     private var off = false
+    /// paused since the last buffer waiting: the transcriber is told once it has them
+    private var pausedWaiting = false
     /// about a minute and a half of 4096-frame buffers at 48 kHz
     private let keep = 1000
 
@@ -35,6 +39,7 @@ final class TranscriberRelay: @unchecked Sendable {
         let to: LiveTranscriber? = lock.withLock {
             if let target { return target }
             if !off, let copy = buffer.copied() {
+                pausedWaiting = false
                 waiting.append(copy)
                 // dropped in batches: one at a time would copy the whole list each buffer
                 if waiting.count > keep { waiting.removeFirst(100) }
@@ -45,19 +50,29 @@ final class TranscriberRelay: @unchecked Sendable {
     }
 
     func attach(_ t: LiveTranscriber?) -> Bool {
-        let queued: [AVAudioPCMBuffer]? = lock.withLock {
+        let queued: (buffers: [AVAudioPCMBuffer], paused: Bool)? = lock.withLock {
             guard !Task.isCancelled else { return nil }
             target = t
             off = t == nil
-            defer { waiting = [] }
-            return waiting
+            defer { waiting = []; pausedWaiting = false }
+            return (waiting, pausedWaiting)
         }
         guard let queued else { return false }
-        for b in queued {
+        for b in queued.buffers {
             guard !Task.isCancelled else { return false }
             t?.append(b)
         }
+        if queued.paused { t?.pause() }
         return true
+    }
+
+    /// Pause, by you, the Live Activity or a call: the microphone has stopped.
+    func pause() {
+        let to: LiveTranscriber? = lock.withLock {
+            if target == nil { pausedWaiting = true }
+            return target
+        }
+        to?.pause()
     }
 
     var current: LiveTranscriber? { lock.withLock { target } }
@@ -76,9 +91,9 @@ final class TranscriberRelay: @unchecked Sendable {
 
 enum LiveTranscription {
     /// The best transcriber this iPhone has for the language: SpeechAnalyzer, else the older on-device recogniser.
-    /// nil when neither can run here; the notice then says why.
-    static func start(locale: Locale, events: TranscriberEvents, relay: TranscriberRelay) async {
-        if let analyzer = await AnalyzerTranscriber.make(locale: locale, events: events) {
+    /// nil when neither can run here; the notice then says why. paired: the computer transcribes the recording instead.
+    static func start(locale: Locale, paired: Bool, events: TranscriberEvents, relay: TranscriberRelay) async {
+        if #available(iOS 26, *), let analyzer = await AnalyzerTranscriber.make(locale: locale, events: events) {
             guard relay.attach(analyzer) else { return }
             do {
                 try await analyzer.run()
@@ -95,77 +110,202 @@ enum LiveTranscription {
         }
         guard relay.attach(nil) else { return }
         let speechOff = SFSpeechRecognizer.authorizationStatus() == .denied || SFSpeechRecognizer.authorizationStatus() == .restricted
-        await events.notice(speechOff ? S.transcriptNeedsSpeech : S.transcriptUnavailable)
+        await events.notice(speechOff ? S.transcriptNeedsSpeech : paired ? S.transcriptUnavailablePaired : S.transcriptUnavailable)
     }
+}
+
+// MARK: - SpeechAnalyzer's modules (iOS 26)
+
+/// SpeechTranscriber where it has the language (it's the better one), else DictationTranscriber, which has many more
+/// (Polish, Dutch, Swedish…). Both run on the device.
+@available(iOS 26, *)
+struct OnDeviceSpeech: @unchecked Sendable {
+    let module: any SpeechModule
+    /// what makes another, for the next pass: a module serves one analyzer
+    let again: @Sendable () -> OnDeviceSpeech
+    /// each result's text, time range and whether it is settled, until the analyzer finishes
+    let results: @Sendable (@escaping @Sendable (String, CMTimeRange, Bool) async -> Void) async throws -> Void
+
+    /// nil when neither has the language. supportedLocale(equivalentTo:) also answers for languages a module can't
+    /// transcribe, so its answer is checked against the module's own list.
+    static func best(for locale: Locale, live: Bool) async -> OnDeviceSpeech? {
+        if SpeechTranscriber.isAvailable, let l = await SpeechTranscriber.supportedLocale(equivalentTo: locale),
+           SpokenLanguage.listed(l, in: await SpeechTranscriber.supportedLocales) {
+            return speech(l, live: live)
+        }
+        if let l = await DictationTranscriber.supportedLocale(equivalentTo: locale),
+           SpokenLanguage.listed(l, in: await DictationTranscriber.supportedLocales) {
+            return dictation(l, live: live)
+        }
+        return nil
+    }
+
+    private static func speech(_ locale: Locale, live: Bool) -> OnDeviceSpeech {
+        let t = SpeechTranscriber(locale: locale, transcriptionOptions: [], reportingOptions: live ? [.volatileResults] : [], attributeOptions: [.audioTimeRange])
+        return OnDeviceSpeech(module: t, again: { speech(locale, live: live) }) { each in
+            for try await r in t.results { await each(String(r.text.characters), r.range, r.isFinal) }
+        }
+    }
+
+    private static func dictation(_ locale: Locale, live: Bool) -> OnDeviceSpeech {
+        let t = DictationTranscriber(locale: locale, contentHints: [], transcriptionOptions: [.punctuation],
+                                     reportingOptions: live ? [.volatileResults] : [], attributeOptions: [.audioTimeRange])
+        return OnDeviceSpeech(module: t, again: { dictation(locale, live: live) }) { each in
+            for try await r in t.results { await each(String(r.text.characters), r.range, r.isFinal) }
+        }
+    }
+
+    /// The language's model is on the iPhone, downloaded the first time.
+    func install() async throws {
+        if await AssetInventory.status(forModules: [module]) != .installed,
+           let request = try await AssetInventory.assetInstallationRequest(supporting: [module]) {
+            try await request.downloadAndInstall()
+        }
+    }
+
+    var installed: Bool { get async { await AssetInventory.status(forModules: [module]) == .installed } }
 }
 
 // MARK: - SpeechAnalyzer (iOS 26)
 
+/// SpeechAnalyzer holds back the last words it heard until it hears more. So Pause finishes the analyzer listening, the
+/// way Stop does, and those words settle while paused; the next audio starts another, on the recording's clock. (One
+/// told to finalize mid-run and then fed more audio transcribes what follows badly.)
+@available(iOS 26, *)
 final class AnalyzerTranscriber: LiveTranscriber, @unchecked Sendable {
-    private let transcriber: SpeechTranscriber
-    private let analyzer: SpeechAnalyzer
+    private let speech: OnDeviceSpeech
     private let format: AVAudioFormat
     private let locale: Locale
     private let events: TranscriberEvents
+    /// the first analyzer's audio: the meeting keeps recording while the language downloads, so it waits here (about
+    /// 10 min at most)
     private let stream: AsyncStream<AnalyzerInput>
     private let input: AsyncStream<AnalyzerInput>.Continuation
     private let lock = NSLock()
     private var converter: AVAudioConverter?
-    private var results: Task<Void, Never>?
+    // under the lock
+    /// the language is on the iPhone, so analyzers can start
+    private var ready = false
+    /// paused before then
+    private var pausedEarly = false
+    /// the analyzer hearing the audio; none after a pause until the next audio
+    private var current: Pass?
+    /// analyzers a pause finished: Stop waits for their last words too
+    private var settling: [Task<Void, Never>] = []
+    /// the audio heard so far, in the analyzer's frames: where the next one's clock starts
+    private var heard: Int64 = 0
+    /// Stop: a buffer still on its way starts no analyzer, which would never finish
+    private var stopped = false
 
     static func make(locale: Locale, events: TranscriberEvents) async -> AnalyzerTranscriber? {
-        guard SpeechTranscriber.isAvailable, let supported = await SpeechTranscriber.supportedLocale(equivalentTo: locale) else { return nil }
-        let t = SpeechTranscriber(locale: supported, transcriptionOptions: [], reportingOptions: [.volatileResults],
-                                  attributeOptions: [.audioTimeRange])
-        guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [t]) else { return nil }
-        return AnalyzerTranscriber(transcriber: t, format: format, locale: supported, events: events)
+        guard let speech = await OnDeviceSpeech.best(for: locale, live: true),
+              let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [speech.module]) else { return nil }
+        return AnalyzerTranscriber(speech: speech, format: format, locale: locale, events: events)
     }
 
-    private init(transcriber: SpeechTranscriber, format: AVAudioFormat, locale: Locale, events: TranscriberEvents) {
-        self.transcriber = transcriber
+    private init(speech: OnDeviceSpeech, format: AVAudioFormat, locale: Locale, events: TranscriberEvents) {
+        self.speech = speech
         self.format = format
         self.locale = locale
         self.events = events
-        analyzer = SpeechAnalyzer(modules: [transcriber], options: .init(priority: .userInitiated, modelRetention: .whileInUse))
-        // the meeting keeps recording while the language downloads, so its audio waits here (about 10 min at most)
         (stream, input) = AsyncStream.makeStream(of: AnalyzerInput.self, bufferingPolicy: .bufferingNewest(7_000))
     }
 
     /// Gets the language's model onto the iPhone the first time, then listens until finish().
     func run() async throws {
-        if await AssetInventory.status(forModules: [transcriber]) != .installed {
+        if await !speech.installed {
             await events.notice(S.transcriptDownloading(SpokenLanguage.name(of: locale, in: .current)))
-            if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-                try await request.downloadAndInstall()
-            }
+            try await speech.install()
             await events.notice(nil)
         }
         try Task.checkCancellation()
-        let report = events.result
-        results = Task { [transcriber] in
-            do {
-                for try await r in transcriber.results {
-                    let text = String(r.text.characters)
-                    await report(text, ms(r.range.start), ms(r.range.end), r.isFinal)
-                }
-            } catch {
-                log.error("transcript results ended: \(String(describing: error), privacy: .public)")
-            }
+        let first = Pass(speech, from: 0, rate: format.sampleRate, report: events.result, audio: (stream, input))
+        lock.withLock {
+            ready = true
+            current = first
+            if pausedEarly { settle() }
         }
-        try await analyzer.start(inputSequence: stream)
+        _ = try await first.running.value
     }
 
     func append(_ buffer: AVAudioPCMBuffer) {
         guard let converted = convert(buffer) else { return }
-        input.yield(AnalyzerInput(buffer: converted))
+        lock.withLock {
+            guard !stopped else { return }
+            pausedEarly = false
+            if ready, current == nil {
+                current = Pass(speech.again(), from: heard, rate: format.sampleRate, report: events.result)
+            }
+            (current?.input ?? input).yield(AnalyzerInput(buffer: converted))
+            heard += Int64(converted.frameLength)
+        }
+    }
+
+    func pause() {
+        lock.withLock { settle() }
     }
 
     func finish() async {
-        input.finish()
-        do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
-            log.error("finishing the transcript failed: \(String(describing: error), privacy: .public)")
+        let waits = lock.withLock {
+            settle()
+            stopped = true
+            return settling
         }
-        await results?.value
+        for w in waits { await w.value }
+    }
+
+    /// Under the lock. The analyzer hearing the audio finishes, so what it heard settles now. One that has heard nothing
+    /// is left: it has nothing to settle, and its results would never end.
+    private func settle() {
+        guard ready else { pausedEarly = true; return }
+        guard let pass = current, heard > pass.from else { return }
+        current = nil
+        settling.append(Task { await pass.finish() })
+    }
+
+    /// One analyzer, from Record or Resume until Pause or Stop. Its clock starts at zero, `from` frames into the audio.
+    private final class Pass: Sendable {
+        let from: Int64
+        let input: AsyncStream<AnalyzerInput>.Continuation
+        private let analyzer: SpeechAnalyzer
+        /// starts the analyzer, then gives the task reading its results
+        let running: Task<Task<Void, Never>, any Error>
+
+        init(_ speech: OnDeviceSpeech, from: Int64, rate: Double, report: @escaping @MainActor @Sendable (String, Int, Int, Bool) -> Void,
+             audio: (AsyncStream<AnalyzerInput>, AsyncStream<AnalyzerInput>.Continuation) = AsyncStream.makeStream(of: AnalyzerInput.self)) {
+            let analyzer = SpeechAnalyzer(modules: [speech.module], options: .init(priority: .userInitiated, modelRetention: .whileInUse))
+            let atMs = Int(Double(from) / rate * 1000)
+            self.from = from
+            self.analyzer = analyzer
+            input = audio.1
+            running = Task { [stream = audio.0] in
+                let results = Task {
+                    do {
+                        try await speech.results { text, range, isFinal in
+                            await report(text, atMs + ms(range.start), atMs + ms(range.end), isFinal)
+                        }
+                    } catch {
+                        log.error("transcript results ended: \(String(describing: error), privacy: .public)")
+                    }
+                }
+                do { try await analyzer.start(inputSequence: stream) } catch {
+                    results.cancel()
+                    throw error
+                }
+                return results
+            }
+        }
+
+        /// Its last words settle, as at Stop; returns once they have.
+        func finish() async {
+            input.finish()
+            // one that couldn't start has nothing to settle, and finishing it would wait for good
+            guard let results = try? await running.value else { return }
+            do { try await analyzer.finalizeAndFinishThroughEndOfInput() } catch {
+                log.error("finishing the transcript failed: \(String(describing: error), privacy: .public)")
+            }
+            await results.value
+        }
     }
 
     private func convert(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
@@ -215,6 +355,14 @@ final class RecognizerTranscriber: LiveTranscriber, @unchecked Sendable {
         }
     }
 
+    /// The request ends, so its last words settle now; the next audio starts another.
+    func pause() {
+        lock.withLock {
+            request?.endAudio()
+            request = nil
+        }
+    }
+
     func finish() async {
         let waiting: Bool = lock.withLock {
             request?.endAudio()
@@ -243,14 +391,15 @@ final class RecognizerTranscriber: LiveTranscriber, @unchecked Sendable {
         open += 1
         let report = events.result
         var ended = false
+        var utterances = RecognizerUtterances()
         let task = recognizer.recognitionTask(with: req) { [weak self] result, error in
-            if let result {
+            // a pause settles what was said (metadata, not isFinal) and the next results start over without it
+            if let result, let heard = utterances.take(result.bestTranscription.formattedString,
+                                                         settled: result.isFinal || result.speechRecognitionMetadata != nil) {
                 let segs = result.bestTranscription.segments
                 let start = base + Int((segs.first?.timestamp ?? 0) * 1000)
                 let end = base + Int(((segs.last?.timestamp ?? 0) + (segs.last?.duration ?? 0)) * 1000)
-                let text = result.bestTranscription.formattedString
-                let final = result.isFinal
-                Task { @MainActor in report(text, start, max(start, end), final) }
+                Task { @MainActor in report(heard.text, start, max(start, end), heard.isFinal) }
             }
             guard let self, !ended, error != nil || result?.isFinal == true else { return }
             ended = true
@@ -258,6 +407,44 @@ final class RecognizerTranscriber: LiveTranscriber, @unchecked Sendable {
         }
         tasks.append(task)
         if tasks.count > 3 { tasks.removeFirst() }
+    }
+}
+
+// MARK: - A saved recording
+
+enum FileTranscription {
+    /// The transcript of a recording that arrived as audio (from Apple Watch), in the lines a live one settles into.
+    /// nil when this iPhone doesn't transcribe the language, or speech recognition is turned off for Yogurt.
+    static func lines(of audio: URL, locale: Locale) async throws -> [LocalRecording.Line]? {
+        // Saved Watch audio still syncs to the computer for transcription on older iOS.
+        guard #available(iOS 26, *) else { return nil }
+        let status = SFSpeechRecognizer.authorizationStatus()
+        guard status != .denied, status != .restricted, let speech = await OnDeviceSpeech.best(for: locale, live: false) else { return nil }
+        try await speech.install()
+        let file = try AVAudioFile(forReading: audio)
+        let analyzer = SpeechAnalyzer(modules: [speech.module])
+        let collected = Heard()
+        async let heard: Void = speech.results { text, range, _ in
+            await collected.add(text, startMs: ms(range.start), endMs: ms(range.end))
+        }
+        do {
+            if let end = try await analyzer.analyzeSequence(from: file) {
+                try await analyzer.finalizeAndFinish(through: end)
+            } else {
+                await analyzer.cancelAndFinishNow()
+            }
+        } catch {
+            // the results end, so nothing waits on them
+            await analyzer.cancelAndFinishNow()
+            throw error
+        }
+        try await heard
+        return await collected.transcript.lines
+    }
+
+    private actor Heard {
+        var transcript = LiveTranscript()
+        func add(_ text: String, startMs: Int, endMs: Int) { transcript.update(text, startMs: startMs, endMs: endMs, isFinal: true) }
     }
 }
 

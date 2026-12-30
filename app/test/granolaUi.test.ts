@@ -25,8 +25,8 @@ describe('the import meetings card', () => {
     expect(html).toContain('Added 1 meeting</span>')
     expect(html).not.toContain('3 of 3')
   })
-  it('keeps the import deep link in Storage & backup', () => {
-    expect(sectionFor('import')).toBe('storage')
+  it('lands the import deep link in Import', () => {
+    expect(sectionFor('import')).toBe('import')
   })
 })
 
@@ -42,7 +42,7 @@ it('shows progress, pause, completion and cancellation without losing partial re
   expect(done).not.toContain('progressbar')
   expect(done).toContain('Unavailable')
 })
-it('shares the same method order and checked radio in both entry points', () => {
+it('keeps the onboarding method order and checked radio', () => {
   const html = renderToStaticMarkup(createElement(GranolaMethodPicker, { method: 'csv', onChange() {} }))
   expect(html).toMatch(/Connect.*checked="".*CSV.*API key/)
   expect(html.match(/type="radio"/g)).toHaveLength(3)
@@ -55,10 +55,15 @@ it('renders every supplied row count without empty placeholders', () => {
   }
 })
 
-it('indexes CSV and API key on the Granola disclosure that search can reopen', () => {
-  const html = renderToStaticMarkup(createElement(ImportSettings, { reveal: false }))
-  const header = html.match(/<button[^>]+aria-controls="granola-methods"[^>]*>/)?.[0]
-  expect(header).toContain('settings-label')
-  expect(header).toContain('data-settings-keywords="Import CSV API key"')
-  expect(header).toContain('aria-expanded="false"')
+it('indexes the import methods and keeps all three available without a disclosure', () => {
+  const html = renderToStaticMarkup(createElement(ImportSettings))
+  expect(html).toContain('data-settings-keywords="Granola Import Account CSV API key"')
+  expect(html).toContain('class="settings-label">Account</span>')
+  expect(html).not.toContain('import-source')
+  expect(html).not.toContain('type="radio"')
+  expect(html).not.toContain('Import from')
+  for (const method of ['connect', 'csv', 'key']) expect(html).toContain(`data-testid="granola-${method}"`)
+  expect(html).toContain('>Connect</button>')
+  expect(html).toContain('Choose file')
+  expect(html).toContain('type="password"')
 })

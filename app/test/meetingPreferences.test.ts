@@ -7,7 +7,7 @@ import { loadSettings, updateSettings } from '../src/main/settings'
 
 const handlers = vi.hoisted(() => new Map<string, Function>())
 vi.mock('electron', () => ({ app: { getPreferredSystemLanguages: () => ['en-US'] },
-  ipcMain: { handle: (channel: string, fn: Function) => handlers.set(channel, fn) }, BrowserWindow: {}, nativeTheme: {} }))
+  ipcMain: { handle: (channel: string, fn: Function) => handlers.set(channel, fn) }, BrowserWindow: { getAllWindows: () => [] }, nativeTheme: {} }))
 let dir: string
 afterEach(() => { rmSync(dir, { recursive: true, force: true }); handlers.clear() })
 
@@ -112,4 +112,55 @@ it.each(['off', 'on-call', 'legacy'] as const)('does not overwrite a later %s ch
   else await set(choice)
   resolve('granted'); await waiting
   expect(read().meetingReminders).toBe(choice === 'on-call' ? 'on-call' : 'off')
+})
+
+it.each(['darwin', 'win32', 'linux'])('defaults capture protection off and validates changes on %s', os => {
+  dir = mkdtempSync(join(tmpdir(), 'yogurt-prefs-'))
+  const file = join(dir, 'settings.json'), changed = vi.fn()
+  const deps = { os, file, permissions: {} as Parameters<typeof hookPreferences>[0]['permissions'], ask: false,
+    setLogin: vi.fn(), setTrayVisible: vi.fn(), setShowNextMeeting: vi.fn(), setDockVisible: vi.fn(),
+    loginOn: () => false, macName: () => '', relaunch: () => false, hideWhenSharingChanged: changed }
+  const { read } = hookPreferences(deps)
+  const set = (on: unknown) => handlers.get('settings:hide-when-sharing')!({}, on)
+  expect(read().hideWhenSharing).toBe(false)
+  set('true')
+  expect(changed).not.toHaveBeenCalled()
+  set(true)
+  if (os === 'linux') {
+    expect(changed).not.toHaveBeenCalled()
+    expect(loadSettings(file)).toEqual({})
+    updateSettings(file, { hideWhenSharing: true })
+    expect(read().hideWhenSharing).toBe(false)
+    return
+  }
+  expect(changed).toHaveBeenCalledExactlyOnceWith(true)
+  expect(loadSettings(file)).toEqual({ hideWhenSharing: true })
+  expect(hookPreferences(deps).read().hideWhenSharing).toBe(true)
+  set(false)
+  expect(changed).toHaveBeenLastCalledWith(false)
+  expect(loadSettings(file)).toEqual({})
+})
+
+
+it('saves dictionary words and aliases atomically and keeps the custom-word API compatible', () => {
+  dir = mkdtempSync(join(tmpdir(), 'yogurt-prefs-'))
+  const file = join(dir, 'settings.json')
+  updateSettings(file, { jargon: ['Quillpad'], theme: 'dark' })
+  const prefs = hookPreferences({ file, permissions: {} as Parameters<typeof hookPreferences>[0]['permissions'], ask: false,
+    setLogin() {}, setTrayVisible() {}, setShowNextMeeting() {}, setDockVisible() {}, loginOn: () => false, macName: () => '', relaunch: () => false })
+  const save = (value: unknown) => handlers.get('settings:dictionary')!({}, value)
+  expect(prefs.read().dictionary).toEqual([{ word: 'Quillpad', heardAs: [] }])
+  const entries = [{ word: 'Quillpad', heardAs: ['cool pad'] }]
+  expect(save(entries)).toEqual({ entries })
+  const saved = loadSettings(file)
+  expect(saved).toEqual({ theme: 'dark', jargon: ['Quillpad'], heardAs: [{ from: 'cool pad', to: 'Quillpad' }] })
+  expect(save([...entries, { word: 'Other', heardAs: ['COOL PAD'] }])).toEqual({ error: 'duplicate' })
+  expect(save(null)).toEqual({ error: 'invalid' })
+  expect(loadSettings(file)).toEqual(saved)
+  prefs.setJargon(['Quillpad', 'Zimora'])
+  expect(prefs.read().dictionary).toEqual([...entries, { word: 'Zimora', heardAs: [] }])
+  prefs.setJargon(['Zimora'])
+  expect(prefs.read().dictionary).toEqual([{ word: 'Zimora', heardAs: [] }])
+  expect(save([])).toEqual({ entries: [] })
+  expect(loadSettings(file)).toEqual({ theme: 'dark' })
 })

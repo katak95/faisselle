@@ -37,6 +37,7 @@ All of these are off until you turn them on in Settings. [How to set them up, an
 ## What it does
 
 - **Live transcripts.** Faisselle records calls and turns speech into text as you talk.
+- **Speak wherever you type.** On Mac and Windows, press a shortcut, talk, then press it again. Faisselle types your words in any app. Dictation is unavailable on Linux.
 - **Meeting summaries.** Faisselle writes up the conversation and any notes you add.
 - **Private by default.** Your audio, transcripts and AI processing stay on your computer, unless you turn on Bedrock, Microsoft 365 or Confluence in Faisselle.
 - **Free and open source.** You can use Faisselle without an account.
@@ -56,7 +57,7 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 ## How it works
 
 1. **Record.** Start recording your microphone and call audio; you can add your own notes.
-2. **Transcribe.** Faisselle uses whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
+2. **Transcribe.** Faisselle uses transcribe.cpp, whisper.cpp and, on supported Macs, Apple SpeechAnalyzer.
 3. **Summarize and ask.** A local open-weight model runs through llama.cpp, or Claude on Amazon Bedrock in your AWS account if you choose it in Faisselle.
 
 With the local model, meeting data stays on your computer, and Faisselle goes online only for model downloads and update checks. With Bedrock, transcripts and notes go to Bedrock in your AWS account; with Microsoft 365, Faisselle reads your calendar, emails and documents; with Confluence, it writes the report you send.
@@ -76,6 +77,14 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 <br>
 
 > A Mac with Apple silicon and macOS 14.4 or newer, a 64-bit PC with Windows 10 (version 2004) or newer, or a 64-bit Linux computer with Ubuntu 22.04 or newer. Each needs at least 8 GB of memory. If your computer is too slow, Faisselle tells you during setup. On Windows and Linux, you connect your calendar with a private calendar link.
+
+</details>
+
+<details><summary><strong>Why does Windows say it protected my PC?</strong></summary>
+
+<br>
+
+> Windows shows that blue warning for an installer that few people have run yet, and each new version of Yogurt starts out as one. The installer is signed by Frigade Inc. Click **More info**, check that the publisher is Frigade Inc., then click **Run anyway**.
 
 </details>
 
@@ -131,7 +140,7 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 
 <br>
 
-> At least 8 GB. Faisselle checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Faisselle can usually run a larger notes model that writes better notes.
+> At least 8 GB. Faisselle checks your computer during setup and picks the best transcription and notes models it can run well. With 16 GB or more, Faisselle can usually run a larger notes model that writes better notes. You don’t need a graphics card: without one, Faisselle runs on the processor.
 
 </details>
 
@@ -155,7 +164,7 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 
 <br>
 
-> Faisselle uses NVIDIA's Parakeet for English and 24 other European languages, and Whisper for every other language, so accuracy is close to cloud transcription. Computers too slow for Parakeet get a smaller Whisper model, which makes more mistakes, especially outside English. You can add names and words to a custom vocabulary so they're spelled right.
+> How close Faisselle comes to cloud transcription depends on the language and model. Cohere Transcribe 2 Nano is the first choice for English, Spanish, Dutch, German, French, Italian, Portuguese, Polish, Greek, Japanese, Korean, Chinese, Arabic and Vietnamese. Parakeet is the first choice for 16 other European languages and can fill in for Cohere in the languages they share. Whisper handles the remaining languages, takes over when neither model can be used and listens while the language is still unknown. On slower computers, Faisselle may use a smaller Whisper model that makes more mistakes, especially outside English. You can add names and words to a custom vocabulary so they're spelled right.
 
 </details>
 
@@ -171,7 +180,7 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 
 <br>
 
-> In **Settings → AI apps**, turn on access, copy the helper command, and add it as a local MCP server in your assistant app. Access is off by default. The app can read your meetings (including their calendar details: the event, and attendees' names and emails), notes and transcripts, but cannot change them. It may send what it reads to its own online model. Turn access off in Faisselle to stop further reads.
+> In **Settings → AI apps**, turn on access, copy the helper command, and add it as a local MCP server in your assistant app. Access is off by default. The app can read your meetings (including their calendar details: the event, and attendees' names and emails), notes and transcripts. It can only make changes (filing, renaming, notes, recording) if you also turn on **Let AI apps make changes**, which is off by default. It may send what it reads to its own online model. Turn access off in Faisselle to stop further reads. Each meeting comes with a `yogurt://meeting/<id>` link the app can give you: clicking it opens that meeting in Faisselle.
 
 </details>
 
@@ -179,7 +188,7 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 
 <br>
 
-> Access is off until you enable it in **Settings → AI apps**. Apps get read-only access to meetings (with their calendar event and attendees' names and emails), notes and transcripts. Mac and Linux use a socket in your profile folder with `0600` permissions, so only your user account can open it. Windows uses a named pipe with a new random name each launch, stored only in your profile folder. There is no per-app token, so any app running under your account can read while access is on. Settings shows connected apps by their self-reported names.
+> Access is off until you enable it in **Settings → AI apps**. Apps get read access to meetings (with their calendar event and attendees' names and emails), notes and transcripts, and can make changes only with the separate **Let AI apps make changes** switch, which is off by default. Mac and Linux use a socket in your profile folder with `0600` permissions, so only your user account can open it. Windows uses a named pipe with a new random name each launch, stored only in your profile folder. There is no per-app token, so any app running under your account can read while access is on. Settings shows connected apps by their self-reported names.
 
 </details>
 
@@ -187,7 +196,7 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 
 <br>
 
-> Transcription uses Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) for the 25 languages it covers and Whisper for the rest, both through whisper.cpp; Whisper is large-v3-turbo or a smaller model depending on your computer. On supported Macs, Apple SpeechAnalyzer supplies live words while Parakeet or Whisper produces the saved transcript. After a meeting, the other side's speakers are told apart by voice with TitaNet Large (NVIDIA, CC BY 4.0) through sherpa-onnx and ONNX Runtime. Summaries and answers use a local open-weight model from the Gemma 4, gpt-oss or Qwen3 families, chosen for your hardware and run through llama.cpp, or Claude on Amazon Bedrock (Haiku 5.5 by default) if you choose it. The app uses Electron and needs no account.
+> Faisselle downloads Cohere Transcribe 2 Nano (Apache-2.0) in the background when first needed and runs it through transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) and Whisper both run through whisper.cpp. Depending on your computer, Faisselle uses Whisper large-v3-turbo or a smaller model. On supported Macs, Apple SpeechAnalyzer supplies live words while Cohere, Parakeet or Whisper produces the saved transcript. After a meeting, the other side's speakers are told apart by voice with TitaNet Large (NVIDIA, CC BY 4.0) through sherpa-onnx and ONNX Runtime. Summaries and answers use a local open-weight model from the Gemma 4, gpt-oss or Qwen3 families, chosen for your hardware and run through llama.cpp, or Claude on Amazon Bedrock if you choose it. The app uses Electron and needs no account.
 
 </details>
 
@@ -206,6 +215,14 @@ With the local model, meeting data stays on your computer, and Faisselle goes on
 <br>
 
 > You can record calls in any app because Faisselle captures your microphone and system audio. Call detection covers Zoom, Teams and Meet. On Mac, Faisselle can also read their speaker names with Accessibility permission, when the call app shows who is speaking.
+
+</details>
+
+<details><summary><strong>Does Faisselle do speaker diarization and speaker recognition?</strong></summary>
+
+<br>
+
+> Yes, for in-person meetings. When you record a room on one microphone, Faisselle tells people apart by their voices after the meeting (speaker diarization) and labels them Speaker 1, Speaker 2 and so on. On calls, your side and the other side are already recorded separately, and names come from Zoom, Teams and Meet; when the call app doesn’t say who is talking, the line shows as Them. It all runs on your computer with a small model, about 100 MB, and voices aren’t kept after the meeting. Turn **Tell speakers apart** on or off in **Settings**.
 
 </details>
 

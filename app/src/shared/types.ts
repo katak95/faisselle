@@ -1,3 +1,4 @@
+import type { AppIcon } from './appIcon'
 import type { MeetingReminders, PreCallState } from './preCall'
 import type { ModelInventory, RemoveModelResult } from './models'
 export type TranscriptionTiming = 'live' | 'after-call' | 'manual'
@@ -10,6 +11,8 @@ import type { WidgetLayout, WidgetSurface } from './widgetMorph'
 import type { ContextChip, ContextTarget } from './askContext'
 import type { FolderAppearance } from './folderAppearance'
 import type { LiveWord } from './liveWords'
+import type { RailRow } from './meetingRail'
+import type { Template, TemplateId, TemplateInput, TemplateSaved } from './summaryTemplates'
 import type { Meeting, MeetingCard as StoredMeetingCard, Person, Segment, SnippetPart, Folder } from '../main/store'
 import type { CalEvent, CalendarSource, CalendarStatus } from '../main/calendar'
 /** a connected calendar link, as the window sees it: never its address */
@@ -20,17 +23,30 @@ export type { Access, PermissionKind, PermissionStatus }
 /** one first-run question: a permission, or open at login last */
 export type OnboardingStep = { kind: PermissionKind; status: Access }
 /** the first run: the intro screens (once), then one step per permission still open */
-export type OnboardingPlan = { granola?: boolean; intro: boolean; steps: OnboardingStep[] }
+export type OnboardingPlan = { granola?: boolean; intro: boolean; steps: OnboardingStep[]
+  /** dictation works here and was neither turned on nor put off: its page asks once */
+  dictation?: boolean
+  /** the first run isn't finished: it ends on the page with the download, Open at login and what to do next */
+  finish?: boolean }
 /** a permission still off after the first run, for home's Finish setup */
 export type MissingPermission = { kind: PermissionKind; status: Access; essential: boolean }
 export type DeleteRecordingResult = 'deleted' | 'missing' | 'recording' | 'not-transcribed' | 'kept' | 'failed'
 
 export type Theme = 'light' | 'dark' | 'system'
-export type AppVisibility = 'both' | 'menu-bar' | 'dock'
+export type RecordingIndicator = 'pill' | 'notch' | 'off'
+export const isRecordingIndicator = (value: unknown): value is RecordingIndicator => value === 'pill' || value === 'notch' || value === 'off'
+export type AppVisibility = 'both' | 'menu-bar' | 'dock' | 'none'
 /** The capture has stopped, but its final database state may still need an explicit retry. */
 export type MeetingView = Meeting & { stopSavePending?: true; paused?: true }
 export type FolderMeetingChoice = Pick<Meeting, 'id' | 'title' | 'startedAt'> & { inFolder: boolean }
-export type MeetingCard = StoredMeetingCard & { paused?: true }
+export type MeetingCard = StoredMeetingCard & { paused?: true; summaryStatus?: NoteStatus | 'transcribing'; /** NoteView.held, for the row */ summaryHeld?: NoteView['held'] }
+export type MeetingCursor = { at: number; id: string }
+/** Keep pages newest first. Use from to include the first meeting when jumping or restoring a saved position. */
+export type MeetingCardsRequest = { limit: number; folder?: string } & (
+  | { before?: MeetingCursor; after?: never; from?: never }
+  | { after: MeetingCursor; before?: never; from?: never }
+  | { from: MeetingCursor; before?: never; after?: never }
+)
 
 /** What the window sees of the app: window.yogurt (the preload bridge, contextIsolation on) */
 export type YogurtApi = {
@@ -40,13 +56,28 @@ export type YogurtApi = {
   os: string
   /** what this computer can do (shared/platform.ts): Windows and Linux hide the calendar and names from calls */
   capabilities: Capabilities
+  /** the computer's region as a locale (main/locale.ts regionLocale), for the first day of the week and numeric dates */
+  region: string
   /** test mode: stand-ins for models, audio and calendars */
   fake: boolean
-  /** whether to show iPhone pairing in Settings */
-  phone: boolean
   models: {
     list(): Promise<ModelInventory>
     remove(id: string): Promise<RemoveModelResult>
+    /** a model listed as not on this computer: downloaded on its own; false if it is not one Faisselle would use here */
+    download(id: string): Promise<boolean>
+  }
+  /** Settings → Models → AI model: this computer's model, or another AI the person picked */
+  notesAi: {
+    /** what is chosen, and what this computer offers (looked for each time) */
+    state(): Promise<import('./notesAi').NotesAiState>
+    /** a server's models, for the picker; the key typed, else the one saved for that address */
+    models(url: string, key?: string): Promise<string[]>
+    /** asks the AI a short question first; only if it answers is it saved, and this computer's notes models removed */
+    use(choice: import('./notesAi').NotesAi & { key?: string }): Promise<import('./notesAi').NotesAiResult>
+    /** deletes the local notes models kept as a backup, between jobs: the space freed */
+    deleteLocal(): Promise<number>
+    /** opens a terminal running Claude Code or Codex to sign in; the command to run by hand when it can't */
+    signIn(kind: 'claude' | 'codex'): Promise<string | undefined>
   }
   setup: {
     state(): Promise<SetupState>
@@ -66,7 +97,9 @@ export type YogurtApi = {
   prompt: {
     state(): Promise<PromptView | null>
     onState(cb: (view: PromptView) => void): () => void
-    act(action: PromptAction): void
+    /** A reminder fits its content. The live call offer returns to its fixed width. */
+    size(key: string, width?: number): void
+    act(action: PromptAction, reminderKey?: string): void
   }
   /** the small recording widget */
   widget: {
@@ -93,10 +126,11 @@ export type YogurtApi = {
     /** consumes the initial recording reminder once, never on Resume */
     takeRecordingReminder(): Promise<string | null>
     get(id: string): Promise<MeetingView | undefined>
-    /** past and current meetings for home, newest first, a page at a time (before: the last card already shown) */
-    cards(o: { before?: { at: number; id: string }; limit: number; /** only the meetings in this folder */ folder?: string }): Promise<MeetingCard[]>
+    cards(o: MeetingCardsRequest): Promise<MeetingCard[]>
+    /** A compact preview of each listed meeting in card order, including unloaded pages. */
+    rail(): Promise<RailRow[]>
     /** creates a written note without starting the microphone */
-    createFolderNote(folderId: string): Promise<string>
+    createFolderNote(folderId?: string): Promise<string>
     /** starts notes or opens the event's existing note with a guarded resume request */
     start(eventId: string | null, folderId?: string): Promise<StartResult>
     /** opens the note for this occurrence, creating a prepared note if needed; never records */
@@ -138,7 +172,8 @@ export type YogurtApi = {
     draft(meetingId:string):Promise<Segment[]>
     onDraft(cb:(meetingId:string)=>void):()=>void
     onReplaced(cb:(meetingId:string)=>void):()=>void
-    run(meetingId:string,again:boolean):Promise<boolean>
+    canReread(meetingId:string):Promise<boolean>
+    run(meetingId:string,again:boolean,spoken?:import('./spoken').Spoken):Promise<boolean>
     stop(meetingId:string):Promise<void>
     /** the meeting's lines; hidden: the echo lines hidden after the meeting too (each marked hidden); last: only the latest lines */
     get(meetingId: string, o?: { hidden?: boolean; last?: number }): Promise<Segment[]>
@@ -165,13 +200,35 @@ export type YogurtApi = {
     /** the open note kept its unsaved edits over notes written again for new people */
     keptEdits(meetingId: string): void
     dismissPeopleChange(meetingId: string, membership: string): Promise<void>
-    /** writes the enhanced notes again */
-    writeAgain(meetingId: string, note?: string): Promise<void>
+    /** writes the enhanced notes again, in another template when one is given */
+    writeAgain(meetingId: string, note?: string, template?: TemplateId): Promise<void>
     stop(meetingId: string): Promise<void>
     /** status, the draft as it is written, and the saved notes; returns the way to stop listening */
     onChange(cb: (v: NoteView) => void): () => void
   }
+  /** Settings → Summary options: the shapes a summary can be written in */
+  templates: {
+    list(): Promise<Template[]>
+    /** a new one when it has no id */
+    save(template: TemplateInput): Promise<TemplateSaved>
+    /** any but General */
+    delete(id: TemplateId): Promise<Template[]>
+    /** a built-in one goes back to how it came */
+    reset(id: TemplateId): Promise<Template[]>
+    /** brings back the built-in ones that were deleted */
+    restoreDefaults(): Promise<Template[]>
+    onChange(cb: (templates: Template[]) => void): () => void
+  }
   share: {
+    get(meetingId: string): Promise<import('./sharing').ShareView>
+    list(): Promise<import('./sharing').SharedLink[]>
+    create(meetingId: string, options: import('./sharing').ShareOptions): Promise<import('./sharing').ShareView>
+    update(meetingId: string, options?: import('./sharing').ShareUpdate): Promise<import('./sharing').ShareView>
+    stop(meetingId: string): Promise<import('./sharing').ShareView>
+    copyLink(meetingId: string): Promise<import('./sharing').ShareView>
+    retry(meetingId: string): Promise<import('./sharing').ShareView>
+    onProgress(cb: (id: string, phase: 'encrypting' | 'uploading') => void): () => void
+    onChange(cb: () => void): () => void
     /** opens the Mac share menu for the public Faisselle website, anchored in renderer CSS pixels */
     appLink(x: number, y: number): Promise<boolean>
     /** puts the notes or the transcript on the clipboard as text and HTML; nothing: there was nothing to copy */
@@ -209,7 +266,7 @@ export type YogurtApi = {
     onChange(fn: (v: ExtrasView) => void): () => void
   }
   /** Settings → Summary templates */
-  templates: {
+  legacyTemplates: {
     get(): Promise<TemplatesView>
     setDefault(id: string): Promise<TemplatesView>
     /** no id: a new one */
@@ -248,6 +305,55 @@ export type YogurtApi = {
     show(): void
   }
   /** AI apps on this Mac reading meetings through MCP (Settings) */
+  recordingShortcut: {
+    settings(): Promise<import('./dictation').RecordingShortcutSettings>
+    set(shortcut: string): Promise<import('./dictation').RecordingShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
+  /** Settings: a global shortcut that brings the main window forward */
+  openShortcut: {
+    settings(): Promise<import('./dictation').RecordingShortcutSettings>
+    set(shortcut: string): Promise<import('./dictation').RecordingShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
+  micShortcut: {
+    settings(): Promise<MicShortcutSettings>
+    set(patch: { shortcut: string }): Promise<MicShortcutSettings>
+    pick(start: boolean): void
+    onSettings(fn: () => void): () => void
+  }
+  /** Settings → Dictation and its pill (shared/dictation.ts) */
+  dictation: {
+    offer(): Promise<{ shortcut: string } | null>
+    dismiss(): Promise<void>
+    settings(): Promise<import('./dictation').DictationSettings>
+    pick(start: boolean): void
+    fnSystemAction(): Promise<boolean | null>
+    openKeyboardSettings(): Promise<void>
+    onFnPicked(cb: (valid: boolean) => void): () => void
+    set(patch: { on?: boolean; shortcut?: string; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean; muteOthers?: boolean; showWords?: boolean }): Promise<import('./dictation').DictationSettings>
+    history(): Promise<import('./dictation').Dictation[]>
+    copy(id: string): Promise<boolean>
+    remove(id: string): Promise<import('./dictation').Dictation[]>
+    clear(): Promise<import('./dictation').Dictation[]>
+    /** Mac: asks for Accessibility so Faisselle can press paste; true once it may */
+    allowPaste(): Promise<boolean>
+    pasteExplanation(show: boolean): Promise<import('./dictation').DictationSettings>
+    onSettings(fn: () => void): () => void
+    audio(samples: Float32Array, startedAt: number): void
+    micError(blocked: boolean): void
+    size(problem: import('./dictation').DictationProblem, width: number, height: number): void
+    /** the pill window: where its capsule is (CSS px), so it takes the mouse there, to drag it, and nowhere else */
+    capsule(rect: { x: number; y: number; width: number; height: number }): void
+    /** the pill window: a press on the capsule starts (true) or ends (false) moving the window with the cursor */
+    drag(down: boolean): void
+    onView(fn: (v: import('./dictation').DictationView) => void): () => void
+    onLevel(cb: (packet: MeterPacket) => void): () => void
+    onListen(fn: (on: boolean) => void): () => void
+    onHistory(fn: () => void): () => void
+  }
   mcp: {
     status(): Promise<McpStatus>
     set(on: boolean): Promise<McpStatus>
@@ -269,8 +375,8 @@ export type YogurtApi = {
     set(on: boolean): Promise<UpdateStatus>
     /** the result arrives through onStatus */
     check(): Promise<void>
-    /** quits, installs the downloaded version and reopens; false while recording or with nothing downloaded */
-    restart(): Promise<boolean>
+    /** A live session or a cancelled quit blocks a restart without an error. */
+    restart(): Promise<boolean | 'blocked'>
     /** hides this version in the title bar until the app restarts; installation is unchanged */
     later(): Promise<void>
     onStatus(fn: (s: UpdateStatus) => void): () => void
@@ -358,11 +464,14 @@ export type YogurtApi = {
     targets(query: string): Promise<ContextTarget[]>
     get(id: string): Promise<ConversationView | null>
     /** id null starts a new conversation; resolves to its id once the question is saved (null for an invalid request), or the active recording wait. The answer streams in through onChange */
-    ask(id: string | null, question: string): Promise<string | null | { waitsForMeeting: true } | { waitsForTranscript: true }>
+    ask(id: string | null, question: string, openMeetingId?: string): Promise<string | null | { waitsForMeeting: true } | { waitsForTranscript: true }>
     /** a conversation about one meeting opened: its meeting is read into the model ahead of a question */
     warm(id: string): void
+    decideAction(id: string, turnId: number, approve: boolean): Promise<boolean>
+    undoAction(id: string, turnId: number): Promise<boolean>
     regenerate(id: string, turnId: number): Promise<string | { waitsForMeeting: true } | { waitsForTranscript: true } | null>
-    stop(id: string): void
+    /** With a queued turn, stop only if that question is still next. */
+    stop(id: string, nextTurnId?: number): void
     rename(id: string, title: string): Promise<void>
     delete(id: string): Promise<void>
     onChange(cb: (v: ConversationView) => void): () => void
@@ -375,6 +484,8 @@ export type YogurtApi = {
     setEnabled(id: string, enabled: boolean): Promise<boolean>
     setHideWithoutLink(hide: boolean): Promise<boolean>
     onChange(cb: () => void): () => void
+    /** Background event updates: refresh in place without clearing the current view. */
+    onEventsChange(cb: () => void): () => void
     comingUp(): Promise<{ status: CalendarStatus; events: CalEvent[] }>
     /** not asked yet: asks; turned off: opens the Mac's settings */
     connect(): Promise<CalendarStatus>
@@ -391,6 +502,8 @@ export type YogurtApi = {
     status(): Promise<PermissionStatus>
     request(kind: PermissionKind): Promise<Access>
     open(kind: PermissionKind): Promise<void>
+    accessibilityPanel(show: boolean): void
+    dragApplication(): void
     /** quit and open Faisselle again, for a permission the Mac applies only then; false while recording */
     relaunch(): Promise<boolean>
   }
@@ -399,7 +512,8 @@ export type YogurtApi = {
     plan(): Promise<OnboardingPlan>
     /** the intro was read or skipped: never shown again */
     introSeen(): Promise<void>
-    done(): Promise<void>
+    /** the last page's button: the first run never shows again. openAtLogin: its switch, on unless turned off */
+    done(o?: { openAtLogin: boolean }): Promise<void>
     /** what home's Finish setup lists now (empty: nothing missing, or put away) */
     nudge(): Promise<MissingPermission[]>
     /** put Finish setup away until something else goes missing */
@@ -415,14 +529,19 @@ export type YogurtApi = {
     /** myName: what the person is called in meetings (their Mac's full name, macName, when they never changed it) */
     setMeetingReminders(value: MeetingReminders): Promise<void>
     setDetectMeetingsAutomatically(on: boolean): Promise<void>
-    get(): Promise<{ meetingReminders: MeetingReminders; detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; showRecordingPill: boolean; appVisibility: AppVisibility; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; /** what the person wrote about their organisation */ organisation: string; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
+    get(): Promise<{ meetingReminders: MeetingReminders; detectMeetingsAutomatically: boolean; theme: Theme; openAtLogin: boolean; showInMenuBar: boolean; showNextMeeting: boolean; tellSpeakersApart: boolean; hideWhenSharing: boolean; recordingIndicator: RecordingIndicator; notchAvailable: boolean; /** this Mac has a notch, even while its screen is closed or off */ hasNotch: boolean; appVisibility: AppVisibility; appIcon: AppIcon; /** the language picked; '' follows the Mac */ language: string; /** the language in use */ locale: string; /** the Mac's language, among Faisselle's */ systemLocale: string; myName: string; macName: string; /** a recording stops by itself when its call ends (off: ask first) */ stopWhenCallEnds: boolean; recordingReminder: boolean; liveTranscript: boolean; transcriptionTiming: TranscriptionTiming; summaryTiming: SummaryTiming; /** the notes model was removed in Settings → Models: summaries stay manual */ notesModelRemoved: boolean; includeRecordingCredit: boolean; /** Settings → Beta: which of the things still being worked on are switched on */ beta: Record<import('./beta').BetaKey, boolean>; organisation: string; keepRecordings: boolean; /** personal jargon, spelled as typed */ jargon: string[]; dictionary: import('./dictionary').DictionaryEntry[]; /** the language people speak in meetings */ spoken: import('./spoken').Spoken; /** default summary language; '' follows the meeting */ summaryLanguage: string }>
     /** blank goes back to the Mac's full name */
     setName(name: string): Promise<void>
     setTheme(v: Theme): Promise<void>
     setOpenAtLogin(on: boolean): Promise<void>
     setShowInMenuBar(on: boolean): Promise<void>
     setShowNextMeeting(on: boolean): Promise<void>
-    setShowRecordingPill(on: boolean): Promise<void>
+    setHideWhenSharing(on: boolean): Promise<void>
+    setRecordingIndicator(value: RecordingIndicator): Promise<void>
+    onNotchAvailable(cb: (available: boolean) => void): () => void
+    setAppIcon(value: AppIcon): Promise<void>
+    /** the icon was changed in Settings: every open window hears it */
+    onAppIcon(cb: (value: AppIcon) => void): () => void
     setAppVisibility(choice: AppVisibility): Promise<void>
     setStopWhenCallEnds(on: boolean): Promise<void>
     setLiveTranscript(on: boolean): Promise<void>
@@ -432,11 +551,16 @@ export type YogurtApi = {
     setIncludeRecordingCredit(on: boolean): Promise<void>
     /** switches a beta feature on or off (shared/beta.ts) */
     setBeta(key: import('./beta').BetaKey, on: boolean): Promise<void>
+    /** Tell speakers apart, in Settings → General */
+    setSpeakersApart(on: boolean): Promise<void>
     setKeepRecordings(on: boolean): Promise<void>
     /** saves the whole list; gives back what was kept */
+    setDictionary(entries: import('./dictionary').DictionaryEntry[]): Promise<{ entries: import('./dictionary').DictionaryEntry[]; error?: never } | { error: import('./dictionary').DictionaryProblem; entries?: never }>
+    onDictionary(cb: (entries: import('./dictionary').DictionaryEntry[]) => void): () => void
     setJargon(terms: string[]): Promise<string[]>
     /** Settings → Company context: saved trimmed and cut to its length; returns what was kept */
     setOrganisation(text: string): Promise<string>
+    onJargon(cb: (terms: string[]) => void): () => void
     /** the interface language ('' follows the Mac); gives back the one now in use */
     setLanguage(id: string): Promise<string>
     setSummaryLanguage(id: string): Promise<void>
@@ -446,7 +570,13 @@ export type YogurtApi = {
     setSpoken(v: import('./spoken').Spoken): Promise<void>
   }
   /** finds meetings by date, title, attendees, folders, transcript and notes; nothing typed: the latest. folder: only the meetings in it */
-  search: { query(q: string, folder?: string, people?: Person[]): Promise<SearchResult[]>; people(): Promise<Person[]> }
+  search: {
+    query(q: string, folder?: string, people?: Person[]): Promise<SearchResult[]>
+    page(request: MeetingSearch): Promise<MeetingSearchPage>
+    people(): Promise<Person[]>
+    peopleWithCounts(): Promise<SearchPerson[]>
+    companies(): Promise<{ domain: string; count: number }[]>
+  }
   /** named folders of meetings; a meeting can be in several, and deleting a folder keeps its meetings */
   folders: {
     suggestion(meetingId: string): Promise<Folder | null>
@@ -471,6 +601,11 @@ export type YogurtApi = {
     /** null while the main window is not ready for workspace actions */
     setOpen(open: boolean | null): void
     onToggle(cb: () => void): () => void
+  }
+  pageUndo: {
+    setActive(active: boolean): void
+    onCommand(cb: (direction: 'undo' | 'redo') => void): () => void
+    native(direction: 'undo' | 'redo'): void
   }
   nav: {
     takeAsk(): Promise<boolean>
@@ -515,6 +650,8 @@ export type SetupState = {
   notesRestoreFraction?: number
   notesRestoreTotalBytes?: number
   notesRestoreEtaSec?: number
+  /** The notes model was removed in Settings → Models: summaries and Ask wait until it is downloaded again. */
+  notesRemoved?: boolean
 }
 
 export type { Meeting, Person, Segment, SnippetPart, Folder } from '../main/store'
@@ -524,9 +661,17 @@ export type AgendaEvent = CalEvent & { note?: { id: string; state: Meeting['stat
 /** Start notes: the meeting's id, or why it didn't start (gone: the event left the calendar) */
 export type StartResult = { id: string; alreadyRecording?: true; resumeRequested?: true } | { error: 'gone' | 'failed' }
 /** one meeting found: parts is a piece of its notes or transcript, hit on the words matched */
+export type SearchPerson = Person & { count: number }
+export type SearchField = 'title' | 'mine' | 'summary' | 'transcript'
+export type MeetingSearch = {
+  text: string; people?: Person[]; folders?: string[]; companies?: string[]; date?: import('./searchQuery').SearchDate
+  field?: SearchField; newest?: boolean; offset?: number
+}
+export type MeetingSearchPage = { results: SearchResult[]; total: number }
 export type SearchResult = {
-  meetingId: string; title: string; startedAt: number; attendees: Person[]; folder?: Pick<Folder, 'id' | 'name' | 'color'>
-  preview: string; parts: SnippetPart[]; confident?: boolean
+  meetingId: string; title: string; startedAt: number; attendees: Person[]; folder?: Pick<Folder, 'id' | 'name' | 'color'> & Partial<Pick<Folder, 'icon'>>
+  folders?: MeetingCard['folders']
+  preview: string; parts: SnippetPart[]; confident?: boolean; snippetField?: Exclude<SearchField, 'title'>
 }
 
 /**
@@ -538,20 +683,37 @@ export type AutoExportState = { on: boolean; folder: string | null; failed: bool
 export type NoteStatus = 'idle' | 'waiting' | 'writing' | 'done' | 'failed' | 'empty' | 'stopped'
 export type NoteSide = 'mine' | 'enhanced'
 export type NoteSaveResult = { revision: number; status: 'saved' | 'failed'; retained?: boolean; reason?: 'too-long' }
+/** Parts in transcript order. Only parts before the current one (starting at 1) can have a topic. */
+export type SummaryReading = { current: number; parts: { startMs: number; endMs: number; name?: string }[] }
 export type NoteView = {
   meetingId: string; mine: string; enhanced: string | null; edited: boolean; status: NoteStatus; draft: string
-  /** a long meeting is read in parts before the notes are written: which one */
-  part?: { part: number; of: number }
-  /** Windows and Linux: waiting while the notes model loads (it can take a while there) */
-  step?: 'loading'
-  /** waiting, and why nothing starts: the AWS sign-in ran out (Bedrock), or the notes model is still downloading */
+  /** what the summary is written in (or will be; null while the AI has yet to choose), and what the AI chose for it */
+  template?: TemplateId | null; suggestedTemplate?: TemplateId
+  /** Input being processed by the loaded model, with ranges once a split is known. */
+  reading?: 'transcript' | 'notes' | SummaryReading
+  /**
+   * After Stop, 'transcribing' covers the last words and identifying the speakers. A queued summary
+   * can be behind another job, a recording or a transcription backlog. Only its own job reports loading.
+   */
+  step?: 'transcribing' | 'queued' | 'recording' | 'backlog' | 'loading'
+  /**
+   * A waiting note's work is held for now: the person is dictating, and the summary or the speakers wait for that. Set
+   * only once the dictation has lasted a moment, and gone when the work goes on.
+   */
+  held?: 'dictation'
+  /** failed: why, in plain words, when another AI writes the notes (Settings → Models) */
+  error?: string
+  /** written by the local model kept as a backup because the chosen AI couldn't be reached: the line that says so */
+  fallback?: string
+  /** Show the notice for a changed attendee list until this membership is dismissed. */
   waitingFor?: 'aws-sign-in' | 'notes-model' | 'recording'
-  /** the people at the meeting changed after these edited notes were written, so they may be out of date */
   peopleChanged: boolean
   /** the notes were just written again (for new people): what they replaced, so an open editor with no edits since takes them */
   rewrittenFrom?: string
   /** My notes were just changed from the iPhone: what they replaced, so an open editor with no edits since takes them */
   mineFrom?: string
+  /** Another app replaced this side; an open editor accepts it only if it still shows the replaced text. */
+  replaced?: { side: NoteSide; from: string }
   /** latest acknowledged edit revision on each side; failed text is retained in main and overlaid above */
   saves?: Partial<Record<NoteSide, NoteSaveResult>>
 }
@@ -575,6 +737,7 @@ export type MicDevice = { id: string; name: string; isDefault: boolean }
 /** The mic picker: the mics, the chosen one (null: Auto), the name in use, and the default's name for Auto */
 export type MicsView = { devices: MicDevice[]; choice: string | null; using: string | null; defaultName: string | null }
 
+export type MicShortcutSettings = { shortcut: string; taken: boolean; available: boolean }
 /** What the recording widget shows: recording (time, hints) or the card after stopping */
 export type MicState = 'on' | 'muting' | 'off' | 'unmuting' | 'still-off' | 'unconfirmed' | 'restoring-off'
 export const micIsOff = (state?: MicState) => state === 'off' || state === 'still-off' || state === 'unmuting' || state === 'restoring-off'
@@ -619,7 +782,11 @@ export type LibrarySource = {
 /** One question across meetings and its answer as it is written; sources: what [1], [2]… in the answer point to */
 /** what an answer is doing before its first words: the model loading, searching meetings, or reading what it found */
 export type AskStep = { kind: 'loading' | 'searching' | 'reading' | 'thinking'; title?: string; meetings?: number }
-export type ConversationTurn = { id: number; question: string; answer: string; scope?: ContextTarget[]; status: ChatTurn['status']; sources: LibrarySource[]; step?: AskStep; askBeta?: boolean; startedAt?: number; steps?: import('./askAgent').AgentStep[] }
+export type ConversationTurn = { id: number; canUndo?: boolean; question: string; answer: string; scope?: ContextTarget[]; status: ChatTurn['status']; sources: LibrarySource[]; step?: AskStep; askBeta?: boolean; startedAt?: number; steps?: import('./askAgent').AgentStep[]
+  /** failed: why, in plain words, when another AI writes the answers (Settings → Models) */
+  error?: string
+  /** written by the local model kept as a backup because the chosen AI couldn't be reached: the line that says so */
+  fallback?: string }
 export type ConversationView = {
   askBeta?: boolean
   waitsForTranscript?: boolean
@@ -636,7 +803,8 @@ export type ConversationSummary = { id: string; title: string; updatedAt: number
 /** changes: AI apps may also change meetings, notes and a few settings (off unless turned on) */
 export type McpStatus = { enabled: boolean; changes: boolean; clients: string[]; command: string }
 /** Settings → Updates. available: this build updates itself (not in development or a preview); next: the version found */
-export type UpdateStatus = { version: string; available: boolean; on: boolean; state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'; next?: string; dismissed?: boolean }
+export type UpdateStatus = { version: string; available: boolean; on: boolean; state: 'idle' | 'checking' | 'latest' | 'downloading' | 'ready' | 'error'; next?: string; dismissed?: boolean; restartBlocked?: 'recording' | 'dictation' }
+
 
 /** the AWS sign-in for Bedrock, as Settings shows it */
 export type SsoStatus =

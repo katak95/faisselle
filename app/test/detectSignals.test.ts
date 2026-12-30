@@ -18,6 +18,13 @@ function setup(o: { mic?: unknown[]; title?: string | null; running?: string[] }
 }
 
 describe('createSignals', () => {
+  it('reads only the mic and its owners for hide when sharing: no tab names (an Automation prompt) and no calendar', async () => {
+    const x = setup({ mic: [chrome, webkit], running: ['com.apple.Safari'] })
+    const r = await x.s.read(0, { micOnly: true })
+    expect(r).toEqual({ micApps: [chrome, webkit], events: [], runningApps: ['com.apple.Safari'] })
+    expect(x.titleCalls()).toEqual([])
+    expect(x.events()).toBe(0)
+  })
   it('asks for a browser tab title only while that browser is on the mic, and passes it on', async () => {
     const x = setup({ mic: [chrome] })
     const r = await x.s.read(0)
@@ -90,7 +97,12 @@ describe('createSignals', () => {
 it('checks a shared daemon owner using the native running-apps command', async () => {
   const x = setup({ mic: [{ bundleId: 'com.apple.avconferenced', name: 'avconferenced' }], running: ['com.apple.FaceTime'] })
   expect((await x.s.read(0)).runningApps).toEqual(['com.apple.FaceTime'])
-  expect(x.calls).toContainEqual(['running-apps', 'com.apple.FaceTime'])
+  expect(x.calls).toContainEqual(['running-apps', 'com.apple.FaceTime', 'com.apple.mobilephone'])
+})
+it('asks whether the Phone app or FaceTime runs for FaceTime\'s audio service (#380)', async () => {
+  const x = setup({ mic: [{ bundleId: 'com.apple.avconferenced', name: 'avconferenced' }], running: ['com.apple.mobilephone'] })
+  expect((await x.s.read(0)).runningApps).toEqual(['com.apple.mobilephone'])
+  expect(x.calls).toContainEqual(['running-apps', 'com.apple.FaceTime', 'com.apple.mobilephone'])
 })
 it('does not turn a failed owner lookup into a false call end', async () => {
   const x = createSignals({ helper: async args => args[0] === 'mic-apps' ? [{ bundleId: 'com.apple.avconferenced' }] : null, events: async () => [] })

@@ -1,12 +1,18 @@
-type Floating = { setAlwaysOnTop(on: boolean, level: 'floating'): void; setVisibleOnAllWorkspaces(on: boolean, o: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean }): void }
+type Floating = { setAlwaysOnTop(on: boolean, level: 'floating'): void; setVisibleOnAllWorkspaces(on: boolean, o: { visibleOnFullScreen: boolean; skipTransformProcessType: boolean }): void
+  /** a Mac only: Electron has no such method on Windows or Linux */
+  setHiddenInMissionControl?(hidden: boolean): void }
 
 /**
  * Keeps a small window (the widget, the "Take notes?" card) above other apps, full-screen calls included.
  * skipTransformProcessType: otherwise Electron turns the whole app into a menu-bar-only one and the Dock icon goes.
+ * Kept out of Mission Control and App Exposé: an overlay, not a window to pick. Every level change marks the window as an
+ * ordinary one again, so without this Mission Control lays the notch out among the person's windows. The flag survives
+ * the notch's later switch between the 'status' and 'floating' levels.
  */
 export function floatOverFullScreen(w: Floating): void {
   w.setAlwaysOnTop(true, 'floating')
   w.setVisibleOnAllWorkspaces(true, { visibleOnFullScreen: true, skipTransformProcessType: true })
+  w.setHiddenInMissionControl?.(true)
 }
 
 /**

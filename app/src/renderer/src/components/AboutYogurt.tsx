@@ -6,6 +6,7 @@ import githubBlack from '../assets/github-black.svg?no-inline'
 import githubWhite from '../assets/github-white.svg?no-inline'
 import { onMac } from '../keys'
 import { Swap, SwapText } from './Swap'
+import { SettingsActions } from './SettingsKit'
 
 export function AboutYogurt() {
   const [copied, setCopied] = useState(false)
@@ -48,7 +49,7 @@ export function AboutYogurt() {
         <span role="status" className={error ? 'col-start-1 row-start-1 text-danger' : 'sr-only'}>{message || (copied ? done : '')}</span>
       </p>
       <p data-testid="about-upstream" className="settings-description">{t('Faisselle is a fork of {app}, made by Frigade, under the MIT licence.', { app: 'Yogurt' })} <a className="underline" href={upstreamRepository} target="_blank" rel="noopener noreferrer">{upstreamRepository.replace('https://', '')}</a></p>
-      <div className="settings-backup-actions settings-about-actions">
+      <SettingsActions className="settings-about-actions">
         <div className="flex flex-wrap items-center gap-2">
           <button type="button" className="workspace-button" aria-label={copied ? done : idle} onClick={copy}>
             <Swap show={copied ? 'done' : 'copy'} options={{ copy: <Copy className="flex-none" size={13}/>, done: <Check size={13}/> }}/>
@@ -62,7 +63,7 @@ export function AboutYogurt() {
           <picture className="shrink-0"><source media="(prefers-color-scheme: dark)" srcSet={githubWhite}/>
             <img src={githubBlack} width={20} height={20} alt=""/></picture>{t('View on GitHub')}
         </a>
-      </div>
+      </SettingsActions>
     </div>
   </section>
 }

@@ -20,7 +20,7 @@ Yogurt ghi âm từ micrô và cuộc gọi, sau đó chép lời và tóm tắt
 
 ## Vì sao chúng tôi tạo ra Yogurt
 
-Những cuộc trò chuyện của chúng ta nên được giữ riêng tư. Việc ghi chú hiệu quả không nên đòi hỏi tài khoản hay máy chủ của bên thứ ba. Vì vậy, chúng tôi tạo ra Yogurt để bạn có thể ghi âm, chép lời và tóm tắt ngay trên máy tính của mình. Ứng dụng chỉ kết nối mạng để tải mô hình và kiểm tra bản cập nhật.
+Những cuộc trò chuyện của chúng ta nên được giữ riêng tư. Việc ghi chú hiệu quả không nên đòi hỏi tài khoản hay máy chủ của bên thứ ba. Vì vậy, chúng tôi tạo ra Yogurt để bạn có thể ghi âm, chép lời và tóm tắt ngay trên máy tính của mình. Ứng dụng kết nối mạng để tải mô hình và kiểm tra bản cập nhật, cũng như khi bạn chọn chia sẻ ghi chú.
 
 ## Làm quen với Yogurt
 
@@ -33,12 +33,13 @@ Yogurt miễn phí trên [Mac](https://github.com/FrigadeHQ/yogurt/releases/late
 Trên Mac, bạn cũng có thể cài bằng [Homebrew](https://brew.sh).
 
 ```sh
-brew install --cask frigadehq/yogurt/yogurt
+brew install yogurt
 ```
 
 ## Tính năng
 
 - **Chép lời trực tiếp.** Yogurt ghi âm cuộc gọi và chuyển lời nói thành văn bản ngay khi bạn nói.
+- **Nhập liệu bằng giọng nói trong mọi ứng dụng.** Trên Mac và Windows, hãy nhấn phím tắt, nói rồi nhấn lại. Yogurt sẽ nhập lời bạn nói vào ứng dụng. Tính năng này không có trên Linux.
 - **Tóm tắt cuộc họp.** Yogurt tổng hợp nội dung cuộc trò chuyện cùng những ghi chú bạn thêm vào.
 - **Riêng tư theo mặc định.** Bản ghi âm và bản chép lời được giữ trên máy bạn, mọi xử lý bằng AI cũng diễn ra ngay trên máy.
 - **Miễn phí và mã nguồn mở.** Bạn có thể dùng Yogurt mà không cần tài khoản.
@@ -58,10 +59,10 @@ https://github.com/user-attachments/assets/da16b894-beb1-491a-89e1-fd10666dc9b8
 ## Cách hoạt động
 
 1. **Ghi âm.** Bắt đầu ghi âm từ micrô và cuộc gọi, bạn có thể tự thêm ghi chú trong lúc ghi.
-2. **Chép lời.** Yogurt dùng whisper.cpp và dùng thêm Apple SpeechAnalyzer trên các máy Mac được hỗ trợ.
+2. **Chép lời.** Yogurt dùng transcribe.cpp và whisper.cpp. Yogurt còn dùng Apple SpeechAnalyzer trên các máy Mac được hỗ trợ.
 3. **Tóm tắt và đặt câu hỏi.** Một mô hình có trọng số mở chạy ngay trên máy thông qua llama.cpp.
 
-Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nối mạng để tải mô hình và kiểm tra bản cập nhật.
+Dữ liệu cuộc họp được giữ trên máy trừ khi bạn chia sẻ ghi chú, còn Yogurt kết nối mạng để tải mô hình và kiểm tra bản cập nhật.
 
 <details><summary>Nơi lưu cuộc họp, bản ghi âm, cài đặt và mô hình</summary>
 
@@ -78,6 +79,14 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 <br>
 
 > Bạn cần máy Mac dùng chip Apple silicon chạy macOS 14.4 trở lên, PC 64 bit chạy Windows 10 (phiên bản 2004) trở lên hoặc máy Linux 64 bit chạy Ubuntu 22.04 trở lên. Máy cần có ít nhất 8 GB RAM. Nếu máy không đủ nhanh để chép lời trực tiếp, Yogurt sẽ chép lời ngay sau khi mỗi cuộc họp kết thúc. Trên Windows và Linux, bạn kết nối lịch bằng một liên kết lịch riêng tư.
+
+</details>
+
+<details><summary><strong>Vì sao Windows báo rằng nó đã bảo vệ máy tính của tôi?</strong></summary>
+
+<br>
+
+> Windows hiện cảnh báo màu xanh đó với những trình cài đặt mới có ít người chạy, và mỗi phiên bản Yogurt mới đều bắt đầu như vậy. Trình cài đặt được Frigade Inc. ký. Hãy bấm vào liên kết xem thêm thông tin, kiểm tra nhà phát hành là Frigade Inc., rồi chọn vẫn chạy.
 
 </details>
 
@@ -117,7 +126,7 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 <br>
 
-> Không. Bản ghi âm, bản chép lời và ghi chú đều nằm trên máy bạn, và Yogurt không có máy chủ nào tiếp nhận dữ liệu này nên không ai ở Yogurt đọc được. Các mô hình AI chạy trên máy bạn và không học từ các cuộc họp của bạn. Yogurt chỉ kết nối mạng để tải mô hình, kiểm tra bản cập nhật và đọc lịch nếu bạn thêm liên kết lịch.
+> Không. Bản ghi âm, bản chép lời và ghi chú đều nằm trên máy bạn, và các mô hình AI cũng chạy trên đó nên không học từ các cuộc họp của bạn. Không ai ở Yogurt đọc được những nội dung này. Thứ duy nhất có thể đến với chúng tôi là liên kết chia sẻ mà bạn chọn tạo. Bản sao đó được mã hóa trên máy bạn trước, và khóa không bao giờ đến máy chủ của chúng tôi. Yogurt cũng kết nối mạng để tải mô hình, kiểm tra bản cập nhật, đọc lịch nếu bạn thêm liên kết lịch và lấy ghi chú từ Granola nếu bạn kết nối Granola.
 
 </details>
 
@@ -125,7 +134,7 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 <br>
 
-> Yogurt giữ mọi dữ liệu trên máy bạn, không bao giờ tải bản ghi âm, bản chép lời hay ghi chú lên mạng, đồng thời chép lời và tóm tắt khi ngoại tuyến. Vì vậy, Yogurt phù hợp với các cuộc gọi với khách hàng, buổi trị liệu, công việc pháp lý và cuộc họp hội đồng quản trị khi âm thanh không được phép gửi lên dịch vụ đám mây. Bạn cũng có thể tắt tính năng lưu bản ghi âm trong **Cài đặt**, và vì Yogurt có mã nguồn mở nên ai cũng có thể kiểm tra cách ứng dụng hoạt động. Hãy tuân thủ các quy định áp dụng cho bạn về việc xin phép ghi âm.
+> Yogurt giữ các cuộc họp trên máy bạn. Âm thanh không bao giờ được tải lên mạng, còn việc chép lời và tóm tắt diễn ra khi ngoại tuyến. Không có gì từ cuộc họp đến với chúng tôi trừ khi bạn tạo liên kết chia sẻ cho cuộc họp đó. Vì vậy, Yogurt phù hợp với các cuộc gọi với khách hàng, buổi trị liệu, công việc pháp lý và cuộc họp hội đồng quản trị khi âm thanh không được phép gửi lên dịch vụ đám mây. Bạn cũng có thể tắt tính năng lưu bản ghi âm trong **Cài đặt**, và vì Yogurt có mã nguồn mở nên ai cũng có thể kiểm tra cách ứng dụng hoạt động. Hãy thông báo cho mọi người trước khi ghi âm họ và xin sự đồng ý khi pháp luật yêu cầu. Liên kết chia sẻ không phù hợp với hồ sơ bệnh nhân hay các thông tin khác chịu sự quản lý của pháp luật.
 
 </details>
 
@@ -133,7 +142,7 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 <br>
 
-> Ít nhất 8 GB. Trong lúc thiết lập, Yogurt kiểm tra máy tính và chọn các mô hình chép lời và ghi chú tốt nhất mà máy có thể chạy ổn định. Nếu máy có từ 16 GB RAM trở lên, Yogurt thường có thể chạy mô hình lớn hơn để tạo ghi chú có chất lượng cao hơn.
+> Ít nhất 8 GB. Trong lúc thiết lập, Yogurt kiểm tra máy tính và chọn các mô hình chép lời và ghi chú tốt nhất mà máy có thể chạy ổn định. Nếu máy có từ 16 GB RAM trở lên, Yogurt thường có thể chạy mô hình lớn hơn để tạo ghi chú có chất lượng cao hơn. Bạn không cần card đồ họa: nếu không có, Yogurt chạy bằng bộ xử lý.
 
 </details>
 
@@ -157,7 +166,7 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 <br>
 
-> Yogurt dùng Parakeet của NVIDIA cho tiếng Anh và 24 ngôn ngữ châu Âu khác, còn các ngôn ngữ còn lại dùng Whisper, nên độ chính xác gần bằng các dịch vụ chép lời trên đám mây. Nếu máy không đủ nhanh để chạy Parakeet, Yogurt dùng mô hình Whisper nhỏ hơn và dễ chép sai hơn, nhất là với các ngôn ngữ ngoài tiếng Anh. Bạn có thể thêm tên riêng và từ ngữ vào từ điển tùy chỉnh để Yogurt viết đúng chính tả.
+> Độ chính xác so với dịch vụ chép lời trên đám mây phụ thuộc vào ngôn ngữ và mô hình. Yogurt ưu tiên Cohere Transcribe 2 Nano cho tiếng Anh, tiếng Tây Ban Nha, tiếng Hà Lan, tiếng Đức, tiếng Pháp, tiếng Ý, tiếng Bồ Đào Nha, tiếng Ba Lan, tiếng Hy Lạp, tiếng Nhật, tiếng Hàn, tiếng Trung, tiếng Ả Rập và tiếng Việt. Parakeet là lựa chọn đầu tiên cho 16 ngôn ngữ châu Âu khác và có thể thay Cohere với những ngôn ngữ mà cả hai cùng hỗ trợ. Whisper chép lời cho các ngôn ngữ còn lại và được dùng khi cả hai mô hình kia đều không dùng được hoặc khi chưa xác định được ngôn ngữ. Trên máy chậm hơn, Yogurt có thể dùng mô hình Whisper nhỏ hơn và dễ chép sai hơn, nhất là với các ngôn ngữ ngoài tiếng Anh. Bạn có thể thêm tên riêng và từ ngữ vào từ điển tùy chỉnh để Yogurt viết đúng chính tả.
 
 </details>
 
@@ -189,7 +198,7 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 <br>
 
-> Để chép lời, Yogurt dùng Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) cho 25 ngôn ngữ mà mô hình này hỗ trợ và Whisper cho các ngôn ngữ còn lại, cả hai đều chạy qua whisper.cpp, với phiên bản Whisper là large-v3-turbo hoặc một mô hình nhỏ hơn tùy cấu hình máy. Trên các máy Mac được hỗ trợ, Apple SpeechAnalyzer chép lời trực tiếp, còn Parakeet hoặc Whisper tạo bản chép lời để lưu lại. Sau cuộc họp, Yogurt dùng TitaNet Large (NVIDIA, CC BY 4.0) qua sherpa-onnx và ONNX Runtime để phân biệt người nói ở đầu bên kia dựa vào giọng nói. Để tóm tắt và trả lời câu hỏi, Yogurt chọn một mô hình có trọng số mở thuộc họ Gemma 4, gpt-oss hoặc Qwen3 phù hợp với phần cứng của bạn rồi chạy ngay trên máy qua llama.cpp. Ứng dụng dùng Electron và không yêu cầu tài khoản.
+> Yogurt tải Cohere Transcribe 2 Nano (Apache-2.0) ở chế độ nền khi cần dùng lần đầu và chạy mô hình này qua transcribe.cpp. Parakeet TDT 0.6B v3 (NVIDIA, CC BY 4.0) và Whisper đều chạy qua whisper.cpp. Tùy cấu hình máy, Yogurt dùng Whisper large-v3-turbo hoặc một mô hình nhỏ hơn. Trên các máy Mac được hỗ trợ, Apple SpeechAnalyzer chép lời trực tiếp, còn Cohere, Parakeet hoặc Whisper tạo bản chép lời để lưu lại. Sau cuộc họp, Yogurt dùng TitaNet Large (NVIDIA, CC BY 4.0) qua sherpa-onnx và ONNX Runtime để phân biệt người nói ở đầu bên kia dựa vào giọng nói. Để tóm tắt và trả lời câu hỏi, Yogurt chọn một mô hình có trọng số mở thuộc họ Gemma 4, gpt-oss hoặc Qwen3 phù hợp với phần cứng của bạn rồi chạy ngay trên máy qua llama.cpp. Ứng dụng dùng Electron và không yêu cầu tài khoản.
 
 </details>
 
@@ -208,6 +217,14 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 <br>
 
 > Bạn có thể ghi âm cuộc gọi trong bất kỳ ứng dụng nào vì Yogurt thu cả âm thanh từ micrô lẫn âm thanh hệ thống. Yogurt có thể phát hiện cuộc gọi trên Zoom, Teams và Meet. Trên Mac, nếu bạn cấp quyền Trợ năng, Yogurt còn có thể đọc tên người nói khi ứng dụng gọi điện hiển thị ai đang nói.
+
+</details>
+
+<details><summary><strong>Yogurt có phân tách và nhận diện người nói (speaker diarization và speaker recognition) không?</strong></summary>
+
+<br>
+
+> Có, với các cuộc họp trực tiếp. Khi bạn ghi âm một căn phòng bằng một micro, Yogurt phân biệt mọi người qua giọng nói sau cuộc họp (phân tách người nói) và gắn nhãn Speaker 1, Speaker 2, v.v. Trong cuộc gọi, phía bạn và phía bên kia vốn đã được ghi riêng, và tên lấy từ Zoom, Teams và Meet; khi ứng dụng gọi không cho biết ai đang nói, dòng đó hiện là “Người khác”. Mọi thứ chạy trên máy tính của bạn với một mô hình nhỏ khoảng 100 MB, và giọng nói không được lưu lại sau cuộc họp. Bật hoặc tắt **Phân biệt người nói** trong **Cài đặt**.
 
 </details>
 
@@ -240,4 +257,4 @@ Dữ liệu cuộc họp được giữ trên máy, còn Yogurt chỉ kết nố
 
 ---
 
-Do [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) phát triển theo [giấy phép MIT](LICENSE).
+Do [Frigade](https://frigade.com?utm_source=github&utm_medium=readme&utm_campaign=yogurt) phát triển theo [giấy phép MIT](LICENSE). Yogurt và logo của Yogurt là [nhãn hiệu](TRADEMARKS.md) của Frigade Inc.

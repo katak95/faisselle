@@ -950,7 +950,7 @@ describe('notes on Bedrock', () => {
     const path = c.notesPath()!
     writeFileSync(path, 'x'.repeat(1000))
     expect(c.localNotesBytes()).toBeGreaterThanOrEqual(1000)
-    c.removeLocalNotes()
+    await c.removeLocalNotes()
     expect(existsSync(path)).toBe(false)
     expect(c.notesPath()).toBeUndefined()
     expect(c.localNotesBytes()).toBe(0)

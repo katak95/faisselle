@@ -75,10 +75,11 @@ test('Ask opens one contained panel, keeps the note usable, and restores focus w
     const reading = (await page.locator('.note-reading-area').boundingBox())!, panelBox = (await panel.boundingBox())!
     const composer = (await panel.locator('.chat-composer').boundingBox())!
     expect(await page.getByTestId('note-title').boundingBox()).toEqual(closed)
-    expect(reading.y + reading.height - panelBox.y - panelBox.height).toBeCloseTo(12, 1)
+    // the panel's bottom edge sits where its button's does, 18px up
+    expect(reading.y + reading.height - panelBox.y - panelBox.height).toBeCloseTo(18, 1)
     expect(await page.evaluate(() => innerWidth) - panelBox.x - panelBox.width).toBeCloseTo(24, 1)
     expect(panelBox.y + panelBox.height - composer.y - composer.height).toBeCloseTo(1, 1)
-    await expect(page.locator('.note-footer').getByTestId('chat-open')).toContainText('⌘J')
+    await expect(page.locator('.note-floating-ask').getByTestId('chat-open')).toContainText('⌘J')
     await expect(panel.locator('[data-testid=chat-suggestion]:visible')).toHaveCount(3)
     await expect(page.getByText('Write a follow-up email', { exact: true })).toHaveCount(0)
     await input.fill('A question to come back to')
@@ -159,7 +160,7 @@ test('asking about a finished meeting streams the answer in, word by word, and i
     await expect(page.getByTestId('chat-stop')).toBeVisible()
     await expect(page.getByTestId('chat-stop')).toHaveAccessibleName('Stop')
     // a quiet grey stop with an ink square, so typing ahead never looks ready to send
-    await expect(page.getByTestId('chat-stop')).toHaveCSS('color', 'rgb(41, 41, 44)')
+    await expect(page.getByTestId('chat-stop')).toHaveCSS('color', 'rgb(41, 41, 41)')
     await expect(page.getByTestId('chat-answer').locator('.fw, .answer-word').first()).toBeVisible()
     await expect(turn).toHaveAttribute('data-status', 'done', { timeout: 15_000 })
     const answer = page.getByTestId('chat-answer')
@@ -261,6 +262,8 @@ test('the suggestions can be reached and picked with the keyboard', async () => 
     await page.getByTestId('chat-open').click()
     await expect(page.locator('[data-testid=chat-suggestion]:visible')).toHaveCount(3)
     await expect(page.getByTestId('chat-input')).toBeFocused()
+    // the suggestions are disabled for a moment as the panel opens, and Shift+Tab passes over a disabled one
+    for (const s of await page.locator('[data-testid=chat-suggestion]:visible').all()) await expect(s).toBeEnabled()
     // Suggestions sit above the composer; the scope pill comes after the text.
     await page.keyboard.press('Shift+Tab') // third suggestion
     await page.keyboard.press('Shift+Tab') // second suggestion

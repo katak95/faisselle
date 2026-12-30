@@ -6,14 +6,14 @@ import { CUSTOM_INSTRUCTIONS_MAX, CUSTOM_MAX, CUSTOM_NAME_MAX, templateChoices, 
 import { t } from '../../../shared/i18n'
 import { LoadingContent } from './LoadingContent'
 
-/** Settings → Summary templates: the one new notes follow, and the person's own (a name and how to write the notes) */
+/** Settings → Summary legacy-templates: the one new notes follow, and the person's own (a name and how to write the notes) */
 export function TemplateSettings() {
   const [v, setV] = useState<TemplatesView>()
   const [editing, setEditing] = useState<{ id?: string; name: string; instructions: string }>()
-  useEffect(() => { void window.yogurt.templates.get().then(setV) }, [])
+  useEffect(() => { void window.yogurt.legacyTemplates.get().then(setV) }, [])
   const save = async () => {
     if (!editing?.name.trim() || !editing.instructions.trim()) return
-    setV(await window.yogurt.templates.save(editing)); setEditing(undefined)
+    setV(await window.yogurt.legacyTemplates.save(editing)); setEditing(undefined)
   }
   return <>
     <h2 className="settings-section-heading">{t('Summary templates')}</h2>
@@ -26,7 +26,7 @@ export function TemplateSettings() {
         </div>
         <span className="settings-select-wrap">
           <select id="settings-default-template" data-testid="settings-default-template" aria-describedby="settings-default-template-description" value={v?.defaultId ?? 'general'}
-            onChange={(e) => void window.yogurt.templates.setDefault(e.target.value).then(setV)} className="settings-select">
+            onChange={(e) => void window.yogurt.legacyTemplates.setDefault(e.target.value).then(setV)} className="settings-select">
             {templateChoices(v?.custom ?? []).map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
           </select>
           <ChevronDown size={14} aria-hidden="true" />
@@ -39,7 +39,7 @@ export function TemplateSettings() {
         </div>
         <div className="flex gap-2">
           <button className="workspace-button settings-action" onClick={() => setEditing({ ...c })}>{t('Edit')}</button>
-          <button className="workspace-button settings-action" aria-label={t('Remove {name}', { name: c.name })} onClick={() => void window.yogurt.templates.remove(c.id).then(setV)}><Trash2 size={13} aria-hidden="true" /></button>
+          <button className="workspace-button settings-action" aria-label={t('Remove {name}', { name: c.name })} onClick={() => void window.yogurt.legacyTemplates.remove(c.id).then(setV)}><Trash2 size={13} aria-hidden="true" /></button>
         </div>
       </div>)}
       {editing ? <div className="settings-row">

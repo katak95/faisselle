@@ -41,7 +41,7 @@ const HITS_USED = 8
 type Count = (s: string) => number
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/gu
 /** a safe guess at tokens where the model's count isn't known: Chinese, Japanese and Korean take about one a character */
-const guess: Count = (s) => { const n = s.match(CJK)?.length ?? 0; return n + Math.ceil((s.length - n) / 3) }
+export const guessTokens: Count = (s) => { const n = s.match(CJK)?.length ?? 0; return n + Math.ceil((s.length - n) / 3) }
 
 /** turns as the notes prompt has them, with the lines under each */
 function turnsOf(segments: Segment[]): Array<{ text: string; ids: number[] }> {
@@ -83,7 +83,7 @@ export function chatContext(
   meeting: Pick<Meeting, 'title' | 'attendees'>, notes: Notes, segments: Segment[], maxTokens: number,
   o: { hits?: number[]; count?: Count; spelling?: string; extra?: string } = {},
 ): string {
-  const count = o.count ?? guess
+  const count = o.count ?? guessTokens
   const tail = contextTail(meeting, notes, o.spelling, o.extra)
   const turns = turnsOf(segments)
   const whole = transcriptHead + turns.map((t) => t.text).join('\n') + '\n' + tail
@@ -170,7 +170,8 @@ async function prepare(d: Pick<Deps, 'store'>, llm: Model, m: Meeting, question:
   }
   // the notes take at most a quarter of the room: long ones are cut at a line
   let notes = d.store.notes(m.id)
-  const words = meetingWords(m)
+  const lines = d.store.segments(m.id)
+  const words = meetingWords(m, lines)
   const spelling = spellingLine(words)
   let [tailTokens] = await llm.count([contextTail(m, notes, spelling, extra)])
   if (tailTokens > total / 4) {
@@ -185,12 +186,12 @@ async function prepare(d: Pick<Deps, 'store'>, llm: Model, m: Meeting, question:
   while (recent.length && overhead + tailTokens > total / 2) { recent = recent.slice(1); overhead = await overheadOf() }
   // the turns, heads and tail counted by the model's own tokenizer, so a transcript that fits is read whole
   // lines saved before the meeting had these people get their spellings too
-  const segments = d.store.segments(m.id).map((x) => ({ ...x, text: respell(x.text, words) }))
+  const segments = lines.map((x) => ({ ...x, text: respell(x.text, words) }))
   const tail = contextTail(m, notes, spelling, extra)
   const texts = [...new Set([transcriptHead, excerptHead, tail, ...transcriptText(segments).split('\n')])]
   const counted = await llm.count(texts)
   const known = new Map(texts.map((l, k) => [l, counted[k]]))
-  const count: Count = (s) => known.get(s) ?? guess(s)
+  const count: Count = (s) => known.get(s) ?? guessTokens(s)
   const hits = question.trim() ? d.store.segmentHits(m.id, question) : []
   return { context: chatContext(m, notes, segments, total - overhead, { hits, count, spelling, extra }), recent }
 }
@@ -222,7 +223,7 @@ export function warm(d: Deps, meetingId: string): Promise<void> {
 const CONTEXT_WAIT_MS = 15_000
 
 export async function* ask(d: Deps, meetingId: string, question: string, history: History,
-  o: { signal?: AbortSignal; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
+  o: { signal?: AbortSignal; onStart?: () => void; onRestart?: () => void; onComplete?: (answer: string, fallback?: string) => void; onStep?: (step: AskStep) => void } = {}): AsyncIterable<string> {
   const buf: string[] = []
   let wake: (() => void) | undefined
   let done = false, failed: unknown
@@ -249,7 +250,7 @@ export async function* ask(d: Deps, meetingId: string, question: string, history
       o.onStep?.({ kind: 'reading', title: m.title })
       // the engine ends an answer it is told to stop and returns what it had (no error)
       const answer = await llm.chat(chatPrompt({ context, question, history: recent, recording }), (t) => { if (!signal.aborted) push(t) }, { maxTokens: ANSWER_TOKENS, use: 'ask' })
-      if (!signal.aborted) o.onComplete?.(answer)
+      if (!signal.aborted) o.onComplete?.(answer, llm.fallback?.())
     } catch (e) {
       // stopped by the person: what was written stands
       if (o.signal?.aborted && !stop.aborted) return

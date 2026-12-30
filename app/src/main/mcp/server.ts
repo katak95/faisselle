@@ -9,6 +9,7 @@ import type { Meeting, Person, Store } from '../store'
 import { Refusal, str, list, oneOf, day, type Args } from './args'
 import { changeTools, changeHandlers } from './changes'
 import { importTools, importHandlers } from './importMeeting'
+import { meetingLink } from '../meetingLink'
 
 /**
  * Faisselle as an MCP server, so an AI app on this Mac (Claude, Cursor, …) can use the person's meetings: JSON-RPC
@@ -34,6 +35,8 @@ export type McpApp = {
   rename(id: string, title: string): boolean
   setAttendees(id: string, people: Person[]): boolean
   linkEvent(id: string, eventId: string, day?: number): Promise<boolean>
+  /** the note for a calendar event before it happens, made or the one there is; null when the event isn't on the calendar */
+  prepare(eventId: string, day?: number): Promise<string | null>
   unlinkEvent(id: string): boolean
   trash(id: string): 'trashed' | 'recording' | 'missing' | 'failed' | 'save-pending'
   restore(id: string): boolean
@@ -83,15 +86,17 @@ const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: fa
 const readTools = (platform: string): Tool[] => [
   { name: 'list_folders', description: 'The folders the person files meetings in: id, name and how many meetings each holds. Pass a folder to list_meetings or search to read only its meetings.',
     inputSchema: { type: 'object', properties: {} } },
-  { name: 'list_meetings', description: 'Meetings recorded in Faisselle, newest first: id, title, start and end (ISO times), people invited (attendees: name and email from the calendar), call app, and the folders it is in. Optional query finds meetings by words in their title, transcript or notes; optional folder keeps only that folder\'s meetings; optional person keeps only meetings with them.',
+  { name: 'list_meetings', description: 'Meetings recorded in Faisselle, newest first: id, link (yogurt://meeting/<id>: give it to the person to open the meeting in Faisselle), title, start and end (ISO times), people invited (attendees: name and email from the calendar), call app, and the folders it is in. Optional query finds meetings by words in their title, transcript or notes; optional folder keeps only that folder\'s meetings; optional person keeps only meetings with them.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' }, folder: inFolder, person, limit: { type: 'number', description: 'Most to return (default 20, at most 100)' }, before: { type: 'string', description: 'Only meetings that started before this ISO time, to page back' } } } },
-  { name: 'get_meeting', description: "One meeting: its details, its attendees with their emails, the calendar event it is linked to (calendar_event: title, start, end, calendar; null when none), the folder Faisselle suggests for it (suggested_folder, null when none), the notes the person typed (myNotes) and Faisselle's written summary (Markdown).",
+  { name: 'get_meeting', description: "One meeting: its details, the link that opens it in Faisselle, its attendees with their emails, the calendar event it is linked to (calendar_event: title, start, end, calendar; null when none), the folder Faisselle suggests for it (suggested_folder, null when none), the notes the person typed (myNotes) and Faisselle's written summary (Markdown).",
     inputSchema: { type: 'object', properties: { id: idArg }, required: ['id'] } },
   { name: 'get_transcript', description: 'What was said in a meeting, line by line with who said it. format "text" (default): "[mm:ss] Name: words" lines. format "lines": JSON with start_ms, end_ms, speaker, is_me and text. "Them" is the other side of the call when the call app gave no name.',
     inputSchema: { type: 'object', properties: { id: idArg, format: { type: 'string', enum: ['text', 'lines'] } }, required: ['id'] } },
-  { name: 'search', description: 'Finds words across every meeting (titles, transcripts, notes): meeting id, title, start and a snippet with the matched words in **bold**. Optional person keeps only meetings with them.',
+  { name: 'live_transcript', description: 'What is being said in the meeting Faisselle is recording right now, so you can follow it and answer questions about it while it happens: the meeting (no id needed) and its lines so far. Pass since_ms (next_since_ms from the last call) to get only the lines said since. Lines come in a few seconds after they are said, and only when Faisselle transcribes live.',
+    inputSchema: { type: 'object', properties: { since_ms: { type: 'number', description: 'next_since_ms from the last call: only lines that end after it' } } } },
+  { name: 'search', description: 'Finds words across every meeting (titles, transcripts, notes): meeting id, the link that opens it in Faisselle, title, start and a snippet with the matched words in **bold**. Optional person keeps only meetings with them.',
     inputSchema: { type: 'object', properties: { query: { type: 'string' }, folder: inFolder, person, limit: { type: 'number', description: 'Most meetings to return (default 20, at most 100)' } }, required: ['query'] } },
-  { name: 'ask', description: "Faisselle answers a question from the person's meetings itself, on this computer, with numbered sources ([1], [2]) naming the meeting and the moment. Optional folder or meeting_ids limit what it reads. Slower than search (it writes an answer); use it for questions that need meetings read and put together.",
+  { name: 'ask', description: "Faisselle answers a question from the person's meetings itself, on this computer, with numbered sources ([1], [2]) naming the meeting (with the link that opens it in Faisselle) and the moment. Optional folder or meeting_ids limit what it reads. Slower than search (it writes an answer); use it for questions that need meetings read and put together.",
     inputSchema: { type: 'object', properties: { question: { type: 'string' }, folder: { type: 'string', description: 'Only meetings in this folder' }, meeting_ids: { type: 'array', items: { type: 'string' }, description: 'Only these meetings (at most 40)' } }, required: ['question'] } },
   { name: 'list_people', description: "The people in the person's meetings: name and email (null when the calendar gave none). Pass one as person to list_meetings or search.",
     inputSchema: { type: 'object', properties: { limit: { type: 'number', description: 'Most to return (default 200, at most 1000)' } } } },
@@ -136,7 +141,7 @@ export function createMcp(d: McpDeps): Mcp {
   const listed = mcpTools(d.platform ?? 'darwin')
   const log = d.log ?? ((line: string) => console.info('MCP', line))
   // the calendar's people with their emails (null when the calendar gave none): another app can write to them or match them
-  const summary = (m: Meeting) => ({ id: m.id, title: m.title, start: iso(m.startedAt), end: iso(m.endedAt), people: m.attendees.map((a) => a.name),
+  const summary = (m: Meeting) => ({ id: m.id, link: meetingLink(m.id), title: m.title, start: iso(m.startedAt), end: iso(m.endedAt), people: m.attendees.map((a) => a.name),
     attendees: m.attendees.map((a) => ({ name: a.name, email: a.email ?? null })), app: m.app, recording: m.state === 'recording',
     ...(m.source === 'import' ? { imported: true } : {}),
     folders: d.store.foldersOf(m.id).map((f) => ({ id: f.id, name: f.name })) })
@@ -220,13 +225,27 @@ export function createMcp(d: McpDeps): Mcp {
       if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: isMine(s), text: s.text })), null, 2)
       return lines.map((s) => `[${clock(s.startMs)}] ${who(s.speaker, s.track)}: ${s.text}`).join('\n') || 'Nothing was transcribed in this meeting.'
     },
+    async live_transcript(a) {
+      const m = d.app.recording()
+      if (!m) return 'Nothing is recording right now. get_transcript reads a meeting once it is recorded.'
+      const since = a.since_ms
+      if (since !== undefined && (typeof since !== 'number' || !Number.isFinite(since) || since < 0)) throw new Refusal('since_ms must be a number of milliseconds (next_since_ms from the last call).')
+      const all = d.store.segments(m.id)
+      const live = d.app.settings().transcriptionTiming === 'live'
+      return JSON.stringify({
+        meeting_id: m.id, title: m.title, start: iso(m.startedAt), transcribing_live: live,
+        ...(live ? {} : { note: "Faisselle transcribes this meeting after it ends (Settings, Recording & notes), so there are no lines yet. get_transcript reads it then." }),
+        lines: all.filter((x) => since === undefined || x.endMs > since).map((x) => ({ start_ms: x.startMs, end_ms: x.endMs, speaker: who(x.speaker, x.track), is_me: isMine(x), text: x.text })),
+        next_since_ms: Math.max(typeof since === 'number' ? since : 0, ...all.map((x) => x.endMs)),
+      }, null, 2)
+    },
     async search(a) {
       const q = text(a.query)
       if (!q) throw new Refusal('search needs a query.')
       const limit = limitOf(a.limit)
       return JSON.stringify(searchIn(q, limit, folderOf(a.folder)?.id, personOf(a.person)).slice(0, limit).flatMap((h) => {
         const m = d.store.meeting(h.meetingId)
-        return m ? [{ meeting_id: m.id, title: m.title, start: iso(m.startedAt), snippet: h.parts.map((p) => (p.hit ? `**${p.text}**` : p.text)).join('') || h.snippet }] : []
+        return m ? [{ meeting_id: m.id, link: meetingLink(m.id), title: m.title, start: iso(m.startedAt), snippet: h.parts.map((p) => (p.hit ? `**${p.text}**` : p.text)).join('') || h.snippet }] : []
       }), null, 2)
     },
     async ask(a) {
@@ -242,7 +261,7 @@ export function createMcp(d: McpDeps): Mcp {
       }
       return JSON.stringify({
         answer: got.answer, ...(got.stopped ? { note: 'The answer took too long and was stopped; this is what was written.' } : {}),
-        sources: got.sources.map((s) => ({ n: s.n, meeting_id: s.meetingId, title: s.title, start: iso(s.startedAt), at: s.atMs == null ? null : clock(s.atMs), excerpt: s.excerpt?.slice(0, 600) ?? null })),
+        sources: got.sources.map((s) => ({ n: s.n, meeting_id: s.meetingId, link: meetingLink(s.meetingId), title: s.title, start: iso(s.startedAt), at: s.atMs == null ? null : clock(s.atMs), excerpt: s.excerpt?.slice(0, 600) ?? null })),
       }, null, 2)
     },
     async list_people(a) {
@@ -297,8 +316,8 @@ export function createMcp(d: McpDeps): Mcp {
           protocolVersion: VERSIONS.includes(String(asked)) ? asked : VERSIONS[0],
           capabilities: { tools: {} },
           serverInfo: { name: 'yogurt', title: 'Faisselle', version: d.version },
-          instructions: `Faisselle holds the person's meeting notes, transcripts and recordings on this ${mac ? 'Mac' : 'computer'}. Use list_meetings or search to find a meeting, then get_meeting, get_transcript or get_audio.`
-            + " With changes allowed in Faisselle's Settings, it can also file and edit meetings, take notes of a call, and bring in meetings from other notes apps (create_meeting).",
+          instructions: `Faisselle holds the person's meeting notes, transcripts and recordings on this ${mac ? 'Mac' : 'computer'}. Use list_meetings or search to find a meeting, then get_meeting, get_transcript or get_audio. During a meeting, live_transcript follows what is being said. Each meeting comes with a link (yogurt://meeting/<id>) that opens it in Faisselle: give it to the person when you point them to a meeting.`
+            + " With changes allowed in Faisselle's Settings, it can also file and edit meetings, take notes of a call, write a meeting's summary or the person's notes (set_summary, set_my_notes), and bring in meetings from other notes apps (create_meeting).",
         })
       }
       if (method === 'ping') return ok(msgId, {})

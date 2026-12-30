@@ -1,4 +1,5 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
+import { ModelLoad } from './notes/modelLoad'
 import { CANCEL_MODEL, outOfGraphicsMemory, type EngineEvent, type EngineMessage, type EngineRequest } from '../shared/engine-protocol'
 export { outOfGraphicsMemory }
 import type { GpuProbe } from './hardware'
@@ -66,6 +67,7 @@ export interface Engine {
 
 /** load: checking the graphics or loading a model, where a graphics driver can crash the engine */
 type Pending = { resolve(v: unknown): void; reject(e: Error): void; onToken?: (t: string) => void; load?: boolean; model?: boolean; timer?: NodeJS.Timeout }
+type Loaded = { contextSize: number; gpu?: string | false; gpuLayers?: number }
 type Req = EngineRequest extends infer R ? (R extends { id: number } ? Omit<R, 'id'> : never) : never
 
 /** The notes model's worker (src/engine/worker.ts) in an Electron utility process, started on first use */
@@ -73,6 +75,7 @@ export class UtilityEngine implements Engine {
   private proc: UtilityProcess | undefined
   private nextId = 1
   private pending = new Map<number, Pending>()
+  private loading = new ModelLoad<Loaded>()
   private exitListeners: (() => void)[] = []
   private disposed = false
   /**
@@ -151,6 +154,7 @@ export class UtilityEngine implements Engine {
   private drop(error: () => Error) {
     const proc = this.proc
     this.proc = undefined
+    this.loading.clear()
     this.onCard = undefined
     const waiting = [...this.pending.values()]
     this.pending.clear()
@@ -198,12 +202,14 @@ export class UtilityEngine implements Engine {
       // stopped as stuck (drop): already dealt with
       if (this.proc !== proc) return
       this.proc = undefined
+      this.loading.clear()
       this.onCard = undefined
       const loading = !!this.opts.gpuFallback && !this.loaded && [...this.pending.values()].some((p) => p.load)
-      const starting = loading && !this.cpuOnly
+      // quitting (dispose) is not the card failing: a GraphicsGaveUpError would load the model again on the processor (#241)
+      const starting = loading && !this.cpuOnly && !this.disposed
       // it died starting without the card too (Linux, code 132): staying off the card would only crash again, so the
       // next try uses the card, with a fresh look at it (the first look sometimes finds no card at all)
-      const backToCard = loading && this.cpuOnly
+      const backToCard = loading && this.cpuOnly && !this.disposed
       if (starting) this.cpuOnly = true
       if (backToCard) this.cpuOnly = false
       if (!this.disposed) console.error(`notes engine stopped (code ${code})${starting ? '; starting it again without the graphics card' : backToCard ? ' without the graphics card too; the next try uses the card again' : ''}`)
@@ -217,14 +223,18 @@ export class UtilityEngine implements Engine {
   private call<T>(req: Req, onToken?: (t: string) => void, signal?: AbortSignal): { id: number; done: Promise<T> } {
     const id = this.nextId++
     if (signal?.aborted) return { id, done: Promise.reject(new Error('Stopped')) }
+    // after dispose (quitting) no engine starts again, or it outlives Faisselle (#241)
+    if (this.disposed) return { id, done: Promise.reject(new Error('The notes engine has stopped')) }
     const model = req.type === 'load', load = model || req.type === 'probe'
     const done = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onToken, ...(load ? { load, model } : {}) }))
     this.ensure().postMessage({ ...req, id })
-    // Native evaluation may not yield to an abort message; stopping its process releases the model too.
+    // Native evaluation may not yield to an abort message; stopping its process releases the model too. A load or a
+    // count paused for other work finishes instead: the next job needs the same model, and killing it meant loading
+    // the whole model again at the end of every meeting.
     const abort = () => {
       if (!this.pending.has(id)) return
-      if (signal?.reason === CANCEL_MODEL || req.type === 'load' || req.type === 'count') this.drop(() => new Error('Stopped'))
-      else this.call({ type: 'abort', targetId: id }).done.catch(() => {})
+      if (signal?.reason === CANCEL_MODEL) this.drop(() => new Error('Stopped'))
+      else if (req.type !== 'load' && req.type !== 'count') this.call({ type: 'abort', targetId: id }).done.catch(() => {})
     }
     signal?.addEventListener('abort', abort, { once: true })
     return { id, done: signal ? done.finally(() => signal.removeEventListener('abort', abort)) : done }
@@ -262,11 +272,15 @@ export class UtilityEngine implements Engine {
     return done
   }
   load(modelPath: string, contextSize: number, minContext: number, signal?: AbortSignal) {
+    return this.loading.run(JSON.stringify([modelPath, contextSize, minContext]), signal,
+      stop => this.loadModel(modelPath, contextSize, minContext, stop))
+  }
+  private loadModel(modelPath: string, contextSize: number, minContext: number, signal: AbortSignal) {
     const model = this.model = fileName(modelPath)
     this.onCard = undefined
     const cap = this.capFor(model)
     console.info('NOTES', `loading the notes model ${model}${this.opts.gpuFallback ? (this.cpuOnly || cap === 0 ? ' without the graphics card' : ` (graphics card allowed${cap ? `, at most ${cap} layers: it ran out of memory with more` : ''})`) : ''}`)
-    const { id, done } = this.call<{ contextSize: number; gpu?: string | false; gpuLayers?: number }>({ type: 'load', modelPath, contextSize, minContext, ...(cap !== undefined ? { gpuLayers: cap } : {}) }, undefined, signal)
+    const { id, done } = this.call<Loaded>({ type: 'load', modelPath, contextSize, minContext, ...(cap !== undefined ? { gpuLayers: cap } : {}) }, undefined, signal)
     this.watch(id, 'loading the model', this.limits.loadMs, this.limits.cpuLoadMs)
     return done.then((r) => {
       if (this.model === model && r.gpu !== undefined) this.onCard = { model, layers: r.gpu ? r.gpuLayers ?? 0 : 0 }
@@ -274,6 +288,8 @@ export class UtilityEngine implements Engine {
       return r
     })
   }
+  /** the loaded notes model runs on the processor alone: its replies take minutes (#272) */
+  onProcessor() { return this.onCard?.model === this.model && this.onCard.layers === 0 }
   async unload() { if (this.proc) await this.call({ type: 'unload' }).done }
   count(texts: string[], signal?: AbortSignal) { return this.call<number[]>({ type: 'count', texts }, undefined, signal).done }
   chat(req: ChatRequest, onToken: (text: string) => void, signal?: AbortSignal) {

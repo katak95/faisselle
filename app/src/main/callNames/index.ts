@@ -1,7 +1,6 @@
 import type { RecordingStart } from '../meeting'
 import type { Meeting, Store } from '../store'
-import { matchingEmailAttendee, personEmail } from '../../shared/people'
-import { markedOther, nameFor, norm, othersIn, type CallSample } from './attribute'
+import { onlyOther, fillFromLast, markedOther, nameFor, norm, othersIn, type CallSample } from './attribute'
 import { readCall, summarize, type AxWindow, type CallKind } from './parse'
 
 /**
@@ -68,10 +67,10 @@ const LOGGED_CHANGES = 30
 const LOOK_BACK_MS = 2 * 60_000
 
 type Sample = Omit<CallSample, 'ms'> & { t: number }
-type Session = { app: string | null; ids: string[]; pids?: number[]; heardAt: number; quietMs: number; restarts: number; samples: Sample[]; priorLines: Set<number>; watch?: { stop(): void }; everyApp: boolean; offset?: number; startedAt: number; pictured: boolean; missPictured?: boolean; picturedPeople?: boolean; picturedTalking?: boolean; picturedUnmarked?: boolean; errors: Set<string>; last: string; logged: number; /** a call window with people was read (Zoom, Teams) */ windowSeen?: CallKind; /** since when the readings say that window is gone, and the last one that said so */ goneSince?: number; goneAt?: number }
+type Session = { app: string | null; ids: string[]; pids?: number[]; heardAt: number; quietMs: number; restarts: number; samples: Sample[]; /** the app's name for each line heard so far, by its start */ said: Map<number, string | null>; priorLines: Set<number>; watch?: { stop(): void }; everyApp: boolean; offset?: number; startedAt: number; pictured: boolean; missPictured?: boolean; picturedPeople?: boolean; picturedTalking?: boolean; picturedUnmarked?: boolean; picturedLost?: boolean; errors: Set<string>; last: string; logged: number; /** a call window with people was read (Zoom, Teams, a Meet tab) */ windowSeen?: CallKind; /** since when the readings say that window is gone, and the last one that said so */ goneSince?: number; goneAt?: number }
 
 export function hookCallNames(p: {
-  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers' | 'hasPersonDisplayName'>
+  store: Pick<Store, 'meeting' | 'segments' | 'setSegmentSpeakers' | 'updateMeeting' | 'saveRecordingSpeakers' | 'recordingSpeakers'>
   watch: Watch
   /** the person's own names (Settings, the Mac's full name): never given to the other side */
   myNames: () => string[]
@@ -151,11 +150,15 @@ export function hookCallNames(p: {
     const people = r.participants.length > 0
     const talking = r.speaking.length > 0
     const unmarked = r.participants.length >= 3 && !talking
-    if (!s.pictured || (people && !s.picturedPeople) || (talking && !s.picturedTalking) || (unmarked && !s.picturedUnmarked)) {
+    // A call window read with people and then with nobody (#392: Meet in Safari, the lobby read and then nobody for most of
+    // the call) goes there once more, at length, so the log shows the call's page and not only its lobby.
+    const lost = !people && !!s.picturedPeople && !s.picturedLost
+    if (!s.pictured || (people && !s.picturedPeople) || (talking && !s.picturedTalking) || (unmarked && !s.picturedUnmarked) || lost) {
       s.pictured = true; s.picturedPeople ||= people
       if (talking) s.picturedTalking = true
       if (unmarked) s.picturedUnmarked = true
-      log(`call names: reading ${l.app} (${kind}), its window in short:\n${summarize(l.windows, talking || unmarked ? 200 : 60)}`)
+      if (lost) s.picturedLost = true
+      log(`call names: reading ${l.app} (${kind}), its window in short:\n${summarize(l.windows, lost ? 400 : talking || unmarked ? 200 : 60)}`)
     }
     // A stage can show fewer people than are in the call (a screen share, another layout: #83 went "0 of 13", "0 of 2").
     // The most seen in the last minute stands for the call, so me and one other is no call of two, and who is muted
@@ -163,9 +166,10 @@ export function hookCallNames(p: {
     const most = Math.max(r.participants.length, ...s.samples.filter((x) => x.ok !== false && l.t - x.t <= RECENT_MS).map((x) => x.participants.length))
     if (byMute && most > r.participants.length) r.speaking = []
     s.samples.push({ t: l.t, ...r, most })
-    // Zoom's meeting window and Teams' Leave button are there only during a call. A Meet tab is not followed: switching
-    // tabs hides it from the reader, and the browser lets go of the mic as soon as its call ends.
-    if (kind === 'zoom' || kind === 'teams') {
+    // Zoom's meeting window, Teams' Leave button and a Meet tab are there only during a call. Another tab in front hides
+    // a Meet tab too while its call goes on, so callWindow says it is a tab, and watch.ts counts it gone only while the
+    // browser is off the mic as well (12-09: with the browser's mic alone, an ended Meet call waited for a quiet minute).
+    if (kind === 'zoom' || kind === 'teams' || kind === 'meet') {
       if (r.participants.length) s.windowSeen ??= kind
       windowBack(s)
     }
@@ -189,7 +193,7 @@ export function hookCallNames(p: {
   p.onStart((m) => {
     for (const end of [...looks]) end()
     const ids = watchIds(m.app)
-    const s: Session = { app: m.app, ids, heardAt: now(), quietMs: QUIET_MS, restarts: 0, everyApp: !m.app, samples: [], priorLines: new Set(p.store.segments(m.id, { hidden: true }).map((line) => line.id)), startedAt: m.resume ? m.resume.startedAt - m.resume.startMs : m.startedAt, pictured: false, errors: new Set(), last: '', logged: 0 }
+    const s: Session = { app: m.app, ids, heardAt: now(), quietMs: QUIET_MS, restarts: 0, everyApp: !m.app, samples: [], said: new Map(), priorLines: new Set(p.store.segments(m.id, { hidden: true }).map((line) => line.id)), startedAt: m.resume ? m.resume.startedAt - m.resume.startMs : m.startedAt, pictured: false, errors: new Set(), last: '', logged: 0 }
     sessions.set(m.id, s)
     if (!ids.length) { log(`call names: ${m.app} can't be read, the other side is Them`); return }
     begin(m.id, s)
@@ -231,7 +235,8 @@ export function hookCallNames(p: {
     const final = (async () => {
       await p.transcribed(m.id)
       const tl = timeline(s)
-      if (m.transcriptionDeferred) p.store.saveRecordingSpeakers(m.id, tl)
+      // kept with the meeting: a deferred transcript names lines from them, and the voices pass names voices (#230)
+      p.store.saveRecordingSpeakers(m.id, tl)
       const cur = p.store.meeting(m.id)
       const o = { myNames: [...p.myNames(), cur?.ownEmail ?? ''] }
       // every line of the other side again, now that the whole call is known
@@ -242,21 +247,11 @@ export function hookCallNames(p: {
       // everyone seen in the call is one of the people at the meeting
       // the same name the calendar already gave: "Okafor, Riley" from Exchange is the "Riley Okafor" the call shows
       const known = new Set(cur?.attendees.map((a) => norm(a.name)) ?? [])
-      const attendees = [...cur?.attendees ?? []]
-      const candidates = attendees.filter(a => a.email && personEmail(a.email) !== personEmail(cur?.ownEmail ?? '') && !p.store.hasPersonDisplayName(a.email))
-      const claimed = new Set<string>()
-      let added = 0, merged = 0
-      for (const name of othersIn(tl, o)) {
-        if (known.has(norm(name))) continue
-        // Match against the original candidates: claiming one must not make an ambiguous name unique.
-        const match = matchingEmailAttendee(name, candidates)
-        if (match && !claimed.has(personEmail(match.email!))) {
-          attendees[attendees.indexOf(match)] = { ...match, name }
-          claimed.add(personEmail(match.email!)); merged++
-        } else { attendees.push({ name, email: null }); added++ }
-        known.add(norm(name))
-      }
-      if (cur && (added || merged)) p.store.updateMeeting(m.id, { attendees })
+      const heard: string[] = []
+      for (const name of othersIn(tl, o)) if (!known.has(norm(name))) { known.add(norm(name)); heard.push(name) }
+      // the store folds a name into the invite's bare address it matches: "Marina Costa de Souza" is mcostadesouza@
+      if (cur && heard.length) p.store.updateMeeting(m.id, { attendees: [...cur.attendees, ...heard.map((name) => ({ name, email: null }))] })
+      const added = cur && heard.length ? (p.store.meeting(m.id)?.attendees.length ?? 0) - cur.attendees.length : 0, merged = heard.length - added
       // A call that stayed Them throughout says nothing about why, and the readings are gone once the session ends.
       // Counts only, no names: main.log is pasted into public issues. Enough to tell "the app was never read" from
       // "it was read, and it marked nobody on the other side". Left off when nothing was read at all, where the
@@ -301,23 +296,31 @@ export function hookCallNames(p: {
     savedNames(id: string) {
       const samples = p.store.recordingSpeakers(id)
       if (!samples.length) return undefined
-      const myNames = p.myNames()
+      // the same names as when the call ended (the stop hook above), so a line read later gets the name it would have had
+      const myNames = [...p.myNames(), p.store.meeting(id)?.ownEmail ?? '']
       return (startMs: number, endMs: number) => nameFor({ startMs, endMs }, samples, { myNames })
     },
     /** the name for a line of the other side just heard, or null for Them */
     nameFor(meetingId: string, startMs: number, endMs: number): string | null {
       const s = sessions.get(meetingId)
-      return s?.samples.length ? nameFor({ startMs, endMs }, timeline(s), { myNames: p.myNames() }) : null
+      if (!s?.samples.length) return null
+      // each line once, by where it starts: a line is asked about again as more of it is heard
+      s.said.set(startMs, nameFor({ startMs, endMs }, timeline(s), { myNames: p.myNames() }))
+      // a line the app marks no one for takes the last speaker's name as it is heard, by the same rule as when the
+      // call has ended (attribute.ts fillFromLast). The names are worked out again from the whole call then.
+      const lines = [...s.said].sort((a, b) => a[0] - b[0])
+      return fillFromLast(lines.map(([, name]) => name))[lines.findIndex(([at]) => at === startMs)]
     },
     /**
      * The meeting's call window (watch.ts ends the call when it has been gone a while): null until one with people was
-     * read; goneMs 0 while it is there, hidden, or the reader has said nothing lately (no evidence is not gone).
+     * read; goneMs 0 while it is there, hidden, or the reader has said nothing lately (no evidence is not gone). tab: a Meet
+     * tab, which another tab in front hides as well.
      */
-    callWindow(meetingId: string): { goneMs: number } | null {
+    callWindow(meetingId: string): { goneMs: number; tab?: boolean } | null {
       const s = sessions.get(meetingId)
       if (!s?.windowSeen) return null
       const fresh = s.goneSince !== undefined && s.goneAt !== undefined && now() - s.goneAt <= s.quietMs
-      return { goneMs: fresh ? now() - s.goneSince! : 0 }
+      return { goneMs: fresh ? now() - s.goneSince! : 0, ...(s.windowSeen === 'meet' ? { tab: true } : {}) }
     },
     /**
      * After a recording stopped because its call window looked gone while the app still held the mic: the window read
@@ -347,6 +350,30 @@ export function hookCallNames(p: {
     },
     /** resolves when the names after the meeting are in */
     finished: (id: string): Promise<void> => finals.get(id) ?? Promise.resolve(),
+    /**
+     * The last step of a call's names, after the voices had their say (voices/index.ts): the lines of the other side
+     * still with no name take the last speaker's (attribute.ts fillFromLast). Only where the call app showed who was
+     * in the call; a line that has a name keeps it.
+     */
+    fill(id: string) {
+      const tl = p.store.recordingSpeakers(id), o = { myNames: p.myNames() }
+      if (!othersIn(tl, o).length) return
+      const lines = p.store.segments(id, { hidden: true }).filter((x) => x.track === 'them')
+      // a call of two: the other side was always that one person
+      const one = onlyOther(tl, o)
+      // only while the app was read: someone could have joined in a stretch it was not, so lines after its last
+      // reading keep their Them
+      const lastRead = Math.max(...tl.filter((x) => x.ok !== false && x.participants.length).map((x) => x.ms))
+      const names = one ? lines.map((x) => x.speaker ?? (x.startMs <= lastRead ? one : null)) : fillFromLast(lines.map((x) => x.speaker))
+      const moved = lines.flatMap((x, i) => (x.speaker === null && names[i] ? [{ id: x.id, speaker: names[i]! }] : []))
+      if (!moved.length) return
+      p.store.setSegmentSpeakers(moved)
+      // counts only: main.log is pasted into public issues
+      log(one
+        ? `call names: ${moved.length} of ${lines.length} lines of the other side had no name; the call had one other person, so they took theirs`
+        : `call names: ${moved.length} of ${lines.length} lines of the other side had no name and took the last speaker's`)
+      p.changed(id)
+    },
   }
 }
 export type CallNames = ReturnType<typeof hookCallNames>

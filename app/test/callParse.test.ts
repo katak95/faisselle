@@ -14,13 +14,13 @@ const zoomWindow = (tiles: string[], rows: string[] = [], extra: AxNode[] = []) 
   node('AXButton', { d: 'Mute my audio', i: 'audio' }), ...extra))
 
 describe('Zoom', () => {
-  it('reads a tile: the name, and whether it carries the active-speaker mark', () => {
-    expect(zoomTile('Ana Ruiz, Computer audio unmuted, Video off, Active speaker')).toEqual({ name: 'Ana Ruiz', talking: true })
-    expect(zoomTile('Ana Ruiz, Computer audio muted, Video on')).toEqual({ name: 'Ana Ruiz', talking: false })
+  it('reads a tile: the name, whether it carries the active-speaker mark, and whether it is muted', () => {
+    expect(zoomTile('Ana Ruiz, Computer audio unmuted, Video off, Active speaker')).toEqual({ name: 'Ana Ruiz', talking: true, muted: false })
+    expect(zoomTile('Ana Ruiz, Computer audio muted, Video on')).toEqual({ name: 'Ana Ruiz', talking: false, muted: true })
     // a comma in a name stays; a role tag goes
-    expect(zoomTile('Smith, Dana (Host), Computer audio unmuted')).toEqual({ name: 'Smith, Dana', talking: false })
+    expect(zoomTile('Smith, Dana (Host), Computer audio unmuted')).toEqual({ name: 'Smith, Dana', talking: false, muted: false })
     // another language Zoom speaks
-    expect(zoomTile('Ana Ruiz, Audio de la computadora no silenciado, Orador activo')).toEqual({ name: 'Ana Ruiz', talking: true })
+    expect(zoomTile('Ana Ruiz, Audio de la computadora no silenciado, Orador activo')).toEqual({ name: 'Ana Ruiz', talking: true, muted: false })
     // not a tile: buttons and anything without Zoom's status words
     expect(zoomTile('Mute my audio')).toBeNull()
     expect(zoomTile('Share screen, Alt+S')).toBeNull()
@@ -31,17 +31,17 @@ describe('Zoom', () => {
       ['Alex Morgan, Computer audio unmuted, Video on', 'Dana Smith, Computer audio unmuted, Video off, Active speaker', 'Ann Lee, Computer audio muted, Video off'],
       ['Alex Morgan (me)', 'Dana Smith (Host)', 'Ann Lee'],
     )])
-    expect(r).toEqual({ speaking: ['Dana Smith'], participants: ['Alex Morgan', 'Dana Smith', 'Ann Lee'], me: 'Alex Morgan' })
+    expect(r).toMatchObject({ speaking: ['Dana Smith'], participants: ['Alex Morgan', 'Dana Smith', 'Ann Lee'], me: 'Alex Morgan' })
   })
 
   it('the host using Faisselle: "(Host, me)" is one tag group, so the name is clean and known to be "me"', () => {
     const r = readCall('zoom', [zoomWindow(['Alex Morgan, Computer audio unmuted'], ['Alex Morgan (Host, me)', 'Ann Lee (Co-host)'])])
-    expect(r).toEqual({ speaking: [], participants: ['Alex Morgan', 'Ann Lee'], me: 'Alex Morgan' })
+    expect(r).toMatchObject({ speaking: [], participants: ['Alex Morgan', 'Ann Lee'], me: 'Alex Morgan' })
   })
 
   it('with the list closed nobody is known to be "me"; with nobody marked nobody talks', () => {
     const r = readCall('zoom', [zoomWindow(['Alex Morgan, Computer audio unmuted', 'Dana Smith, Computer audio unmuted'])])
-    expect(r).toEqual({ speaking: [], participants: ['Alex Morgan', 'Dana Smith'], me: null })
+    expect(r).toMatchObject({ speaking: [], participants: ['Alex Morgan', 'Dana Smith'], me: null })
   })
 
   it('the small floating window says who is talking', () => {
@@ -66,6 +66,35 @@ describe('Zoom', () => {
     expect(readCall('zoom', [zoomWindow([], [], [captions, label])]).speaking).toEqual(['李明'])
   })
 
+  // Zoom 7.2.5 says only name, audio and video on each tile, but it keeps the tile of whoever is talking last in the
+  // window's list (it draws the green border on top).
+  describe('who is talking is the last tile, when Zoom marks no one in words', () => {
+    const tile = (name: string, audio = 'unmuted') => `${name}, Computer audio ${audio}, Video on`
+    it('the last of three or more tiles is the one talking', () => {
+      const r = readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Dana Smith'), tile('Ana Ruiz'), tile('Ann Lee')])])
+      expect(r.speaking).toEqual(['Ann Lee'])
+      expect(r.byMute).toBeUndefined()
+      const next = readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Ana Ruiz'), tile('Ann Lee'), tile('Dana Smith')])])
+      expect(next.speaking).toEqual(['Dana Smith'])
+    })
+    it('a last tile that is muted, or has no audio, is no one talking: the order is left from before', () => {
+      const r = readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Dana Smith'), tile('Ana Ruiz', 'muted')])])
+      expect(r.speaking).toEqual([])
+      expect(readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Dana Smith'), 'Ana Ruiz, No audio connected, Video off'])]).speaking).toEqual([])
+    })
+    it('with two tiles the order says nothing: a call of two is named without it', () => {
+      expect(readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Dana Smith')])]).speaking).toEqual([])
+    })
+    it("Zoom's own words win where it still says them", () => {
+      const r = readCall('zoom', [zoomWindow([tile('Alex Morgan'), `${tile('Dana Smith')}, Active speaker`, tile('Ana Ruiz')])])
+      expect(r.speaking).toEqual(['Dana Smith'])
+    })
+    it('other tab groups in the window (a chat tab) are not tiles and do not count', () => {
+      const r = readCall('zoom', [zoomWindow([tile('Alex Morgan'), tile('Dana Smith'), tile('Ana Ruiz')], [], [node('AXTabGroup', { d: 'Chat' })])])
+      expect(r.speaking).toEqual(['Ana Ruiz'])
+    })
+  })
+
   it('a Zoom that changed its window reads as nothing, never a wrong name', () => {
     const r = readCall('zoom', [win(node('AXWindow', {}, node('AXGroup', { d: 'Dana Smith' }), node('AXTabGroup', { d: 'Chat' }), node('AXStaticText', { v: 'Dana Smith' })))])
     expect(r).toEqual({ speaking: [], participants: [], me: null })
@@ -76,14 +105,52 @@ describe('Zoom', () => {
       node('page tab', { d: 'Ana Ruiz, Computer audio unmuted, Active speaker' }),
       node('label', { t: 'Talking: Ann Lee' }),
       node('tree table', { t: 'Participants list' }, node('table row', {}, node('label', { t: 'Alex Morgan (me)' }))))
-    expect(readCall('zoom', [win(tree)])).toEqual({ speaking: ['Ana Ruiz', 'Ann Lee'], participants: ['Ana Ruiz', 'Alex Morgan'], me: 'Alex Morgan' })
+    expect(readCall('zoom', [win(tree)])).toMatchObject({ speaking: ['Ana Ruiz', 'Ann Lee'], participants: ['Ana Ruiz', 'Alex Morgan'], me: 'Alex Morgan' })
   })
 
   it('reads a tile whose words are its name (UI Automation on Windows has no separate description)', () => {
     const tree = node('frame', { t: 'Zoom Meeting' },
       node('page tab', { t: 'Ana Ruiz, Computer audio unmuted, Active speaker' }),
       node('page tab', { t: 'Chat' }))
-    expect(readCall('zoom', [win(tree)])).toEqual({ speaking: ['Ana Ruiz'], participants: ['Ana Ruiz'], me: null })
+    expect(readCall('zoom', [win(tree)])).toMatchObject({ speaking: ['Ana Ruiz'], participants: ['Ana Ruiz'], me: null })
+  })
+
+  // Zoom 7.2.5 on Windows (#459): each tile is a panel of class VideoRenderWndClass inside the VideoContainerWndClass
+  // panel, its words its name; the window has dozens of other panels, which must stay nobody
+  describe('Windows tiles: panels in the video container', () => {
+    const tile = (t: string) => node('panel', { i: '156513728', t, c: ['VideoRenderWndClass'] }, node('push button', { t: 'Ana Ruiz' }))
+    const meeting = (...k: AxNode[]) => win(node('window', { t: 'Zoom Meeting' },
+      node('frame', { t: 'Zoom Meeting', c: ['ConfMultiTabContentWndClass'] },
+        node('panel', { t: 'Ana Ruiz', c: ['ConfToolbarWndClass'] }),
+        node('panel', { i: '160402656', t: 'Gallery', c: ['VideoContainerWndClass'] }, ...k))), 'Zoom Meeting')
+
+    it('reads each tile as a person', () => {
+      expect(readCall('zoom', [meeting(tile('Ana Ruiz, Computer audio unmuted,Video off'), tile('Dana Smith, Computer audio muted,Video on'))]))
+        .toMatchObject({ participants: ['Ana Ruiz', 'Dana Smith'], unmuted: ['Ana Ruiz'] })
+    })
+
+    it('reads no panel outside the video container, nor one of another class', () => {
+      const tree = win(node('frame', { t: 'Zoom Meeting' },
+        node('panel', { t: 'Ana Ruiz, Computer audio unmuted', c: ['VideoRenderWndClass'] }),
+        node('panel', { c: ['VideoContainerWndClass'] }, node('panel', { t: 'Dana Smith, Computer audio unmuted', c: ['ZoomShareWndClass'] }))))
+      expect(readCall('zoom', [tree]).participants).toEqual([])
+    })
+
+    it('reads the name from a long "Name | Title | Org, credentials" display name', () => {
+      const r = readCall('zoom', [meeting(tile('Dana Smith-Okafor | Director | Example Health, MD, MPH, Computer audio unmuted,Video off'))])
+      expect(r.participants).toEqual(['Dana Smith-Okafor'])
+    })
+  })
+
+  it('a long Zoom display name keeps the name part; UI words stay out', () => {
+    expect(zoomTile('Dana Smith-Okafor | Senior Director of Things | Example Health, Computer audio muted')?.name).toBe('Dana Smith-Okafor')
+    // no bar: the first comma-separated part, when it is a name
+    expect(zoomTile('Dana Smith-Okafor, Senior Director of Clinical Operations Research, Example Health Group, Computer audio muted')?.name)
+      .toBe('Dana Smith-Okafor')
+    // a short display name stays whole, as the participants panel writes it
+    expect(zoomTile('Ana Ruiz | Acme, Computer audio muted')?.name).toBe('Ana Ruiz | Acme')
+    // a long run of words with no name part before it is still nobody
+    expect(zoomTile('This meeting is being recorded. By staying you consent to being recorded, Computer audio muted')).toBeNull()
   })
 
   it('reads the Linux Zoom Workplace tile: a push button named "video item <name>"', () => {
@@ -113,6 +180,13 @@ const meetTile = (name: string, classes: string[] = []) => {
   let n = node('AXStaticText', { v: name })
   for (let i = 0; i < 6; i++) n = node('AXGroup', i === 3 ? { c: ['notranslate'] } : {}, n)
   return node('AXGroup', { c: ['oZRSLe', ...classes] }, node('AXGroup', { d: 'More options for ' + name }), n)
+}
+/** Meet's own text in a box of its own, as deep as a tile's name: Google marks only what people typed "notranslate",
+ * never its own words, which it translates */
+const meetLabel = (text: string, role = 'AXGroup') => {
+  let n = node('AXStaticText', { v: text })
+  for (let i = 0; i < 7; i++) n = node(i === 0 ? role : 'AXGroup', {}, n)
+  return n
 }
 const meetWindow = (tiles: AxNode[], title = 'Meet - abc-defg-hij') => win(node('AXWindow', { t: title },
   node('AXGroup', {}, node('AXWebArea', { t: title }, node('AXGroup', {}, node('AXGroup', {}, ...tiles)),
@@ -155,6 +229,57 @@ describe('Google Meet', () => {
     expect(r.participants).toEqual(['Dana Smith'])
   })
 
+  // https://github.com/katak95/faisselle/issues/392: a Meet call of three in Polish added six people: "Dołącza <name>"
+  // (is joining), "<name> (Prezentowanie)" (presenting) and "Zamknij" (Close). Meet's own words, in any language, are
+  // no name: only text Google marks as typed by someone is, and a button's text never is
+  it("Meet's own words in any language are never people, and a status in brackets is no part of a name (#392)", () => {
+    const tiles = [meetTile('Dana Smith (Prezentowanie)'), meetTile('Ann Lee (she/her)'), meetLabel('Dołącza Bo Park'), meetLabel('Zamknij'), meetLabel('Close', 'AXButton')]
+    expect(readCall('meet', [meetWindow(tiles)]).participants).toEqual(['Dana Smith', 'Ann Lee'])
+  })
+
+  it('a page that gives no classes is read by its words, never its buttons', () => {
+    const plain = (t: string, role?: string) => meetLabel(t, role)
+    const r = readCall('meet', [meetWindow([plain('Dana Smith'), plain('Zamknij', 'AXButton'), plain('Ann Lee', 'push button')])])
+    expect(r.participants).toEqual(['Dana Smith'])
+  })
+
+  // the name mark is used only where the page shows it uses it: a Meet that marks no name still reads its tiles
+  it('a page with classes but no name mark anywhere still reads its tiles, never a button', () => {
+    const tile = (name: string, classes: string[] = []) => node('AXGroup', { c: ['oZRSLe', ...classes] }, meetLabel(name).k![0])
+    const r = readCall('meet', [meetWindow([tile('Dana Smith', ['v5h6Xc']), tile('Ann Lee (Prezentowanie)'), meetLabel('Zamknij', 'AXButton')])])
+    expect(r).toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith', 'Ann Lee'], me: null })
+  })
+
+  // until the name mark is seen in a real tree, a page without it keeps the English word list (#355, 12-09)
+  it("a page with no name mark still drops Meet's own words: the People panel's headings and a tile's controls", () => {
+    const tile = (name: string, classes: string[] = []) => node('AXGroup', { c: ['oZRSLe', ...classes] }, meetLabel(name).k![0])
+    const words = ['IN THE MEETING', 'Contributors', 'Mute', 'Unmute', 'Unpin', 'Admit']
+    const r = readCall('meet', [meetWindow([tile('Dana Smith', ['v5h6Xc']), ...words.map((w) => tile(w, ['v5h6Xc']))])])
+    expect(r).toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith'], me: null })
+  })
+
+  it('a page that marks names reads only the marked text in a tile, never an unmarked label beside it', () => {
+    const label = node('AXGroup', { c: ['oZRSLe'] }, meetLabel('Dołącza Bo Park').k![0])
+    expect(readCall('meet', [meetWindow([meetTile('Dana Smith'), label])]).participants).toEqual(['Dana Smith'])
+  })
+
+  // 12-09: "IN THE MEETING" was added to a Meet call's people. The People panel's section headings sit in boxes of their
+  // own like a name, and Meet writes them in capitals, so every word starts with one
+  it("the People panel's own labels are never people: its section headings, in capitals or not, and the words on its rows", () => {
+    const labels = ['IN THE MEETING', 'In the meeting', 'Contributors', 'CONTRIBUTORS', 'WAITING TO JOIN', 'Admit', 'Deny', 'RAISED HANDS',
+      'Hands raised', 'Viewers', 'Meeting host', 'MEETING HOST', 'Host', 'Co-host', '2']
+    const panel = node('AXGroup', { d: 'People' }, ...[...labels, 'Dana Smith', 'Theo Lane (You)'].map((t) => meetTile(t)))
+    expect(readCall('meet', [meetWindow([meetTile('Dana Smith', ['v5h6Xc']), panel])])).toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith', 'Theo Lane'], me: 'Theo Lane' })
+  })
+
+  // #355: on a six-person call "Mute" was added to the people and given four lines for about 15 seconds. The words on
+  // a tile's own controls stand alone like a name
+  it("the words on a tile's controls are never people", () => {
+    const controls = ['Mute', 'Unmute', 'Muted', 'MUTE', 'Unpin', 'Remove']
+    const tiles = [meetTile('Dana Smith', ['v5h6Xc']), meetTile('Theo Lane (You)'), ...controls.map((t) => meetTile(t, ['v5h6Xc']))]
+    expect(readCall('meet', [meetWindow(tiles)])).toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith', 'Theo Lane'], me: 'Theo Lane' })
+  })
+
   it('a name in a toast or status area is not a tile (#71)', () => {
     const toast = node('AXGroup', { s: 'AXApplicationStatus' }, meetTile('Ann Lee'))
     const alert = node('alert', {}, meetTile('Bo Park'))
@@ -172,8 +297,45 @@ describe('Google Meet', () => {
     expect(r).toEqual({ speaking: ['Theo Lane', 'Dana Smith'], participants: ['Theo Lane', 'Dana Smith'], me: 'Theo Lane' })
   })
 
+  // #392: Safari leaves out the boxes Chrome shows, so a Meet name sits four levels under the page, not seven under its
+  // tile. Seven up from a name was the whole page: every name shared one "tile", and a call of three read at most one person
+  it('Meet in Safari: each tile is read on its own, though its name sits only a few levels under the page (#392)', () => {
+    const tile = (name: string, classes: string[] = []) => node('AXGroup', { c: ['oZRSLe', ...classes] },
+      node('AXGroup', {}, node('AXPopUpButton', { d: `${name} – more options` }), node('AXButton', { d: 'Pin' }), node('AXStaticText', { v: name })))
+    const safari = (...tiles: AxNode[]) => win(node('AXWindow', { t: 'Meet – abc-defg-hij' },
+      node('AXGroup', { i: 'BrowserView' }, node('AXGroup', {}, node('AXScrollArea', {}, node('AXWebArea', { t: 'Meet – abc-defg-hij' },
+        node('AXGroup', { c: ['P9KVBf'] }, node('AXGroup', {}, ...tiles))))))), 'Meet – abc-defg-hij')
+    expect(readCall('meet', [safari(tile('Dana Smith', ['v5h6Xc']), tile('Ann Lee'), tile('Theo Lane (You)'))]))
+      .toEqual({ speaking: ['Dana Smith'], participants: ['Dana Smith', 'Ann Lee', 'Theo Lane'], me: 'Theo Lane' })
+  })
+
   it('only windows showing a Meet call are read', () => {
     expect(readCall('meet', [meetWindow([meetTile('Dana Smith', ['v5h6Xc'])], 'Inbox - Gmail')]).participants).toEqual([])
+  })
+
+  // A Windows user's Meet call of three added "Mail", "Labels", "More", "World Clock", "Timer", "London" and more as
+  // people: the pages of other tabs they opened during the call. The window's title said Meet when it was listed, but the
+  // tree read was another tab's page. Only the page that is the Meet call is read, by its own title.
+  const winTile = (name: string) => {
+    let n = node('label', { t: name })
+    for (let i = 0; i < 7; i++) n = node('panel', {}, n)
+    return n
+  }
+  const page = (title: string | undefined, texts: string[]) => node('document web', { i: 'RootWebArea', ...(title ? { t: title } : {}) }, ...texts.map(winTile))
+  const chrome = (...pages: AxNode[]) => win(node('frame', { t: 'Meet - abc-defg-hij - Google Chrome' }, node('panel', {}, ...pages)), 'Meet - abc-defg-hij - Google Chrome')
+  const otherTabs = ['Mail', 'Labels', 'More', 'Conversations', 'World Clock', 'Timer', 'London', 'Customise']
+
+  it("never reads another tab's page as people, though the window's title says Meet", () => {
+    expect(readCall('meet', [chrome(page('Meet - abc-defg-hij', ['Dana Smith', 'Ann Lee']), page('Inbox - Gmail', otherTabs.slice(0, 4)), page('World clock', otherTabs.slice(4)))]).participants)
+      .toEqual(['Dana Smith', 'Ann Lee'])
+    // the tab switched while the window was read: the only page is another one
+    expect(readCall('meet', [chrome(page('Inbox - Gmail', otherTabs))]).participants).toEqual([])
+    // a page with no title of its own is read as before
+    expect(readCall('meet', [chrome(page(undefined, ['Dana Smith']))]).participants).toEqual(['Dana Smith'])
+  })
+
+  it("Meet's own badges are never people: Transcribing, Recording", () => {
+    expect(readCall('meet', [chrome(page('Meet - abc-defg-hij', ['Dana Smith', 'Transcribing', 'Recording']))]).participants).toEqual(['Dana Smith'])
   })
 })
 
@@ -616,6 +778,14 @@ describe('summarize: a short picture of the tree for the log', () => {
     expect(s).toContain('AXOutline "Participants list"')
     expect(s).toContain('AXGroup#captions')
     for (const secret of ['Dana', 'Alex', 'renewal', 'Acme', 'Friday']) expect(s).not.toContain(secret)
+  })
+  // #392: a Safari dump could not tell whether a name sat under Meet's name mark, since a wrapper with no words was left
+  // out, nor whether the copy stopped at the helper's depth limit (40)
+  it("shows where Meet's name mark sits, words or not, and how deep the tree goes", () => {
+    const s = summarize([meetWindow([meetTile('Dana Smith')])])
+    expect(s.split('\n')[0]).toMatch(/^roles: .*; deepest 12$/)
+    expect(s).toMatch(/AXGroup \.notranslate/)
+    expect(s).not.toContain('Dana')
   })
   it('keeps at most max lines, and a window title only as words the app owns', () => {
     const s = summarize([win(node('AXWindow', {}, node('AXButton', { d: 'Leave' }), node('AXStaticText', { v: 'Budget review' })), 'Meet - abc-defg-hij')], 2)

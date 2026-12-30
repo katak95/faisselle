@@ -21,3 +21,21 @@ export function createSwitchingNotesModel(o: { local: Model; bedrock: Model; pro
     async switched() { if (o.provider() === 'bedrock') await o.local.unload() },
   }
 }
+
+/** Bedrock is an explicit choice independent of Faisselle's optional notes providers.
+ * Never fall back to another provider when the AWS sign-in is unavailable. */
+export function withBedrock<T extends Model & { local(): boolean; ready(): boolean }>(o: {
+  upstream: T; bedrock: Model; selected: () => boolean; ready: () => boolean
+}) {
+  const { upstream, bedrock, selected } = o
+  return {
+    ...upstream,
+    local: () => !selected() && upstream.local(),
+    ready: () => selected() ? o.ready() : upstream.ready(),
+    llm: (signal?: AbortSignal) => selected() ? bedrock.llm(signal) : upstream.llm(signal),
+    needsLoad: () => !selected() && upstream.needsLoad(),
+    loaded: () => upstream.loaded(),
+    unload: () => upstream.unload(),
+    switched: () => upstream.unload(),
+  }
+}

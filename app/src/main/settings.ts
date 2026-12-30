@@ -1,9 +1,9 @@
+import type { AppIcon } from '../shared/appIcon'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-import { betaOn } from '../shared/beta'
 import { isLocale } from '../shared/i18n'
 import { spokenOf, type Spoken } from '../shared/spoken'
-import type { TranscriptionTiming, SummaryTiming } from '../shared/types'
+import { isRecordingIndicator, type RecordingIndicator, type TranscriptionTiming, type SummaryTiming } from '../shared/types'
 import type { MeetingReminders } from '../shared/preCall'
 
 /** theme: light or dark regardless of the system; follows the system when left out. language: the interface's, the computer's when left out */
@@ -15,6 +15,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** Windows and Linux: private calendar addresses (iCal), sealed with the system's keychain where it has one (calendarLink) */
   calendarLinks?: Array<{ id: string; name: string; host: string; url: string }>
   granolaPromptHidden?: boolean
+  /** Set once dictation has been enabled, onboarding has offered it, or its announcement has been dismissed. */
+  dictationPromptHidden?: boolean
   /** Ciphertext from Electron safeStorage. Never returned to the renderer. */
   granolaKey?: string
   granolaConnection?: string
@@ -22,6 +24,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   granolaResumeAt?: number
   /** the intro screens were read or skipped (kept apart, so a restart halfway through goes on with the permissions) */
   introSeen?: boolean
+  /** another AI writes the notes (Settings → Models); left out: this computer's model. A server's key is sealed like a calendar link */
+  notesAi?: import('../shared/notesAi').NotesAi & { key?: string }
   /** The optional bigger notes model stays off until explicitly downloaded again. */
   notesUpgradeSkipped?: boolean
   /** no screen sets this: "whisper" turns Parakeet off and transcribes as before it existed (also YOGURT_ASR=whisper) */
@@ -30,6 +34,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   asrWhisperWanted?: boolean
   /** meetings the small whisper read while the bigger one was still downloading: read again from their recordings once it is in (asr/reread.ts) */
   asrReread?: string[]
+  /** meetings read without Cohere while it was still downloading: read again from their recordings once it is in (asr/reread.ts) */
+  asrRereadCohere?: string[]
   /** Windows and Linux: the notes engine found the graphics card with Vulkan, not its default (CUDA) build (#32) */
   notesGpuBackend?: 'vulkan'
   /** Windows and Linux: the most layers this notes model may put on the graphics card, after it ran out of memory with more (#165); 0: the processor */
@@ -42,10 +48,17 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   showInMenuBar?: boolean
   /** Show a meeting title beside the icon or in its tooltip. Defaults on. */
   showNextMeeting?: boolean
-  /** the floating recording control; on by default */
+  /** Request capture protection for every window; off unless enabled. */
+  hideWhenSharing?: boolean
+  recordingIndicator?: RecordingIndicator
+  /** This Mac's notch has been seen: Settings keeps the option in view while the built-in screen is closed. */
+  notchSeen?: true
+  /** The switch saved by earlier versions. */
   showRecordingPill?: boolean
   /** the Dock icon; on unless turned off */
   showInDock?: boolean
+  /** The running Mac Dock icon; Dynamic follows the system appearance. */
+  appIcon?: AppIcon
   /** Legacy notification registration fields; current access is read from macOS. */
   notificationsAsked?: boolean
   notificationsAskedFor?: string[]
@@ -64,6 +77,8 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   liveTranscript?: boolean
   transcriptionTiming?: TranscriptionTiming
   summaryTiming?: SummaryTiming
+  /** the notes model was removed in Settings → Models: it isn't downloaded again, and summaries stay manual until it is */
+  notesModelRemoved?: boolean
   /** beta (shared/beta.ts): after a meeting the speakers are told apart by voice (voices/); off unless turned on */
   tellSpeakersApart?: boolean
   /** Beta Ask, off unless enabled in Settings. */
@@ -75,6 +90,11 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   recordingsOffAt?: number
   /** the mic to record with (its Core Audio UID); Auto, the Mac's own input, when left out or not plugged in */
   mic?: string
+  micShortcut?: string
+  /** An optional global start/stop binding; absent means off. */
+  recordingShortcut?: string
+  /** An optional global binding that brings the main window forward; absent means off. */
+  openShortcut?: string
   /** Calendars excluded from Faisselle's agenda and meeting detection. Others stay visible. */
   hiddenCalendarIds?: string[]
   /** Hide events without a call link; off unless enabled. */
@@ -83,6 +103,11 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   organisation?: string
   /** names, products and acronyms to spell right in transcripts and notes (shared/jargon.ts) */
   jargon?: string[]
+  heardAs?: Array<{ from: string; to: string }>
+  /** Settings → Summary options: the built-in ones that were changed or deleted, and the person's own (shared/summaryTemplates.ts) */
+  summaryTemplates?: import('../shared/summaryTemplates').SavedTemplate[]
+  /** Settings → Dictation: off until turned on; the shortcut as an Electron accelerator (shared/dictation.ts) */
+  dictation?: { on?: boolean; shortcut?: string; pasteDeferred?: boolean; playSounds?: boolean; pasteAutomatically?: boolean; restoreClipboard?: boolean; muteOthers?: boolean; showWords?: boolean }
   /** the language people speak in meetings: English only unless 'multi' or another language's code (shared/spoken.ts) */
   spoken?: Spoken
   /** the default for newly written summaries; the meeting's language when left out */
@@ -113,9 +138,12 @@ export type Settings = { theme?: 'light' | 'dark'; language?: string; /** what t
   /** when the updater last fetched latest*.yml (ms): checks happen about once a day (updates.ts) */
   lastUpdateCheck?: number }
 
-/** A missing welcome flag is not a fresh install; a profile with either settings or notes is already in use. */
+/**
+ * A missing welcome flag is not a fresh install; a profile with either settings or notes is already in use. A fresh
+ * install also starts with dictation's "Show what you're saying" on; people who already use dictation keep their choice.
+ */
 export function beginReminderOnboarding(file: string): void {
-  if (!existsSync(file) && !existsSync(join(dirname(file), 'yogurt.db'))) updateSettings(file, { reminderOnboarding: 'pending' })
+  if (!existsSync(file) && !existsSync(join(dirname(file), 'yogurt.db'))) updateSettings(file, { reminderOnboarding: 'pending', tellSpeakersApart: true, dictation: { showWords: true } })
 }
 
 /** "English only" unless Multi-language or another language was picked */
@@ -123,7 +151,8 @@ export const spokenSetting = (s: Settings): Spoken => spokenOf(s.spoken)
 
 export const transcriptionTimingSetting = (s: Settings): TranscriptionTiming =>
   s.transcriptionTiming === 'manual' || s.transcriptionTiming === 'after-call' || s.transcriptionTiming === 'live' ? s.transcriptionTiming : s.liveTranscript === false ? 'after-call' : 'live'
-export const summaryTimingSetting = (s: Settings): SummaryTiming => s.summaryTiming === 'manual' ? 'manual' : 'after-call'
+/** with the notes model removed nothing is written after a call; the saved choice comes back with the model */
+export const summaryTimingSetting = (s: Settings): SummaryTiming => s.summaryTiming === 'manual' || s.notesModelRemoved ? 'manual' : 'after-call'
 
 export const summaryLanguageSetting = (s: Settings): string => isLocale(s.summaryLanguage) ? s.summaryLanguage : ''
 
@@ -134,8 +163,9 @@ export const meetingRemindersSetting = (s: Settings): MeetingReminders =>
     ? s.meetingReminders : s.detectMeetingsAutomatically === false ? 'off' : 'on-call'
 export const detectsMeetings = (s: Settings): boolean => meetingRemindersSetting(s) !== 'off'
 export const includesRecordingCredit = (s: Settings): boolean => s.includeRecordingCredit !== false
-/** "Tell speakers apart", in Settings → Beta: off unless the person turned it on */
-export const tellsSpeakersApart = (s: Settings): boolean => betaOn(s, 'tellSpeakersApart')
+/** "Tell speakers apart", in Settings → General: on when stored on. A new profile starts with it on
+ * (beginReminderOnboarding); a profile from before it left Beta keeps what it had, off unless turned on. */
+export const tellsSpeakersApart = (s: Settings): boolean => s.tellSpeakersApart === true
 export const recordingReminderOn = (s: Settings): boolean => s.recordingReminder !== false
 /** Old recordings stay, even if their summaries are saved or rewritten after opting out. */
 export const keepsRecording = (s: Settings, endedAt: number | null): boolean =>
@@ -143,13 +173,22 @@ export const keepsRecording = (s: Settings, endedAt: number | null): boolean =>
 
 export const autoUpdateOn = (s: Settings): boolean => s.autoUpdate !== false
 
-/** The Dock icon and the menu bar icon, as the person sees them: at least one stays visible, so the app always has an entry point. */
-export type Visibility = { showInMenuBar: boolean; showInDock: boolean; showRecordingPill: boolean }
-/** Restore the Dock if both entry points are hidden. Only the Mac menu bar can replace the recording pill. */
+/** The Dock icon and the menu bar icon, as the person sees them. A Mac may hide both: opening Faisselle again (Spotlight,
+ * Applications) brings its window back. */
+export type Visibility = { showInMenuBar: boolean; showInDock: boolean; recordingIndicator: RecordingIndicator }
 export function visibilityOf(s: Settings, os: string = process.platform): Visibility {
   const showInMenuBar = s.showInMenuBar !== false
-  return { showInMenuBar, showInDock: !showInMenuBar || s.showInDock !== false,
-    showRecordingPill: os !== 'darwin' || !showInMenuBar || s.showRecordingPill !== false }
+  const choice = isRecordingIndicator(s.recordingIndicator) ? s.recordingIndicator : s.showRecordingPill === false ? 'off' : 'pill'
+  return { showInMenuBar, showInDock: s.showInDock !== false, recordingIndicator: choice === 'notch' && os !== 'darwin' ? 'pill' : choice }
+}
+
+/** Upgrade the old switch and repair a conflicting indicator in one atomic write. */
+export function migrateVisibility(file: string, s: Settings, os: string): Visibility {
+  const visible = visibilityOf(s, os)
+  if (s.showRecordingPill !== undefined || (s.recordingIndicator && s.recordingIndicator !== visible.recordingIndicator)) {
+    updateSettings(file, { showRecordingPill: undefined, recordingIndicator: visible.recordingIndicator === 'pill' ? undefined : visible.recordingIndicator })
+  }
+  return visible
 }
 
 export function loadSettings(path: string): Settings {

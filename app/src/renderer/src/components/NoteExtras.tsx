@@ -41,7 +41,7 @@ function TemplatePicker({ id, current }: { id: string; current: string | null })
   const [tv, setTv] = useState<TemplatesView>()
   const [open, setOpen] = useState(false)
   const root = useRef<HTMLDivElement>(null), button = useRef<HTMLButtonElement>(null)
-  useEffect(() => { void window.yogurt.templates.get().then(setTv) }, [])
+  useEffect(() => { void window.yogurt.legacyTemplates.get().then(setTv) }, [])
   useEffect(() => {
     if (!open) return
     root.current?.querySelector<HTMLButtonElement>('[role="menuitemradio"][aria-checked="true"], [role="menuitemradio"]')?.focus()
